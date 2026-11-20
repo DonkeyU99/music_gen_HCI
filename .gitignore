@@ -1,0 +1,19 @@
+# model installs and weights (created by scripts/setup_*.sh, several GB)
+.ace/
+.sa3/
+checkpoints/
+
+# python / os
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+
+# study output and scratch
+*.log
+log_*.json
+v[0-9]*.wav
+
+# secrets: never commit tokens or keys
+.env
+*.pem

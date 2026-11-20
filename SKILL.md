@@ -1,0 +1,1 @@
+.claude/skills/music-gen-hci/SKILL.md
