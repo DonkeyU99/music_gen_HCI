@@ -18,12 +18,16 @@ regenerates everything; selecting 0:12 to 0:20 regenerates only that section.
 
 | Goal | Meaning | Implementation |
 |---|---|---|
-| **G1. The creator supplies the seed** | Video plus words (text alone sounds generic). Humming is a planned input. | Video card; `#prompt`; the prompt assistant (`/suggest`) turns intent + frames into prompts. **Humming is not implemented.** |
+| **G1. The creator supplies the seed** | Video plus words (text alone sounds generic), plus humming. | Video card; `#prompt`; the prompt assistant (`/suggest`) turns intent + frames into prompts; a hum (mic or file, `setHum`) goes through `/hum` (audio-to-audio) with a *Follow hum* setting. |
 | **G2. Adjust, don't regenerate** | Each turn edits the same track; only the selected range changes. | `backend.edit` + `splice()` in `index.html`: the model output is spliced into the previous version only inside `[start, end]`, so the rest is sample-identical. C3 only. |
 | **G3. Make choices visible** | Show what changed, where and why, and allow reverts. | `diff()` marks changed 0.1 s blocks (orange on the timeline, listed in the Versions panel); parent waveform drawn in gray; Before/After playback; `revertTo()`; the "What" line shows the backend's description of the change. |
 
 The "why" line is only rich for the mock synth (it states the parsed cues). Real models return their name
 and the instruction; a future version could ask a language model to explain the change.
+
+Edit controls beyond the proposal: an **abruptness** slider (smooth to abrupt) sets how sharply an edited range
+enters and how far it departs from the original; it is stored per edit in the log (`abrupt`, 0 to 1). It is part
+of the C3 interaction, so any study that uses it should say so.
 
 ## Study conditions
 
@@ -46,6 +50,7 @@ Defined in `index.html` (`HINTS`, `ui()`); all share model, seed inputs, prompt 
 | Before/after audio | `Export WAV` per version; `changedFrac` and `range` per version |
 | Requested change vs result | each edit's `instruction`, `range`, and `changedFrac` |
 | Prompt assistance | `suggest` (all alternatives shown), `use_suggestion` (which was picked), then `generate`/`edit` prompts (what was finally used) |
+| Humming as a seed | `hum` / `hum_clear` events (source, name, length; never the audio); `hum` and `follow` on each generated version |
 | Fit to video, quality, satisfaction, control (1 to 7 ratings) | **collected outside the tool** (questionnaire, interview) |
 
 ## Model choice
@@ -65,7 +70,8 @@ Treat it as part of the system under test: if it is on in one condition it must 
 
 ## Known gaps relative to the proposal
 
-- Humming/audio input as a seed (G1) is not built.
+- Humming is a seed for Generate only; a hum cannot guide a range edit. How closely the engines follow a hum
+  is unmeasured for real hums (weak for ACE-Step on one synthetic melody, see the README).
 - No explicit marker for the video's key moments; the creator uses the video strip and playhead.
 - The "why" explanation for real-model edits is minimal.
 - No built-in questionnaire; ratings are gathered separately.

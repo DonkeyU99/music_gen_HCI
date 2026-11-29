@@ -12,7 +12,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-ap
 header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
 h1{font-size:16px;margin:0}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:16px;max-width:1280px;margin:0 auto}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:16px;max-width:1760px;margin:0 auto}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
 .col{display:flex;flex-direction:column;gap:16px;min-width:0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
@@ -27,9 +27,9 @@ input[type=number]{width:76px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .muted{color:var(--muted);font-size:12px}
 #stage{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-#video{max-height:220px;max-width:100%;border-radius:6px;background:#000;display:none}
+#video{max-height:min(360px,34vh);max-width:100%;border-radius:6px;background:#000;display:none}
 #noVideo{flex:1;min-width:220px;padding:14px;border:1px dashed var(--line);border-radius:6px;color:var(--muted)}
-canvas{display:block;width:100%;height:210px;border-radius:6px;background:var(--bg);touch-action:none;cursor:crosshair}
+canvas{display:block;width:100%;height:clamp(280px,40vh,480px);border-radius:6px;background:var(--bg);touch-action:none;cursor:crosshair}
 #time{font-variant-numeric:tabular-nums;margin-left:auto}
 ul{list-style:none;margin:0;padding:0}
 #versions li{padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:6px;cursor:pointer}
@@ -69,8 +69,8 @@ ul{list-style:none;margin:0;padding:0}
         <video id="video" muted playsinline></video>
         <div id="noVideo">No clip loaded. Load a short video, or use a blank timeline of
           <input type="number" id="dur" value="30" min="5" max="90" step="1"> s.</div>
+        <input type="file" id="videoFile" accept="video/*">
       </div>
-      <div class="row"><input type="file" id="videoFile" accept="video/*"></div>
     </div>
 
     <div class="card">
@@ -97,6 +97,15 @@ ul{list-style:none;margin:0;padding:0}
         <span class="muted" id="suggestNote">needs server.py</span></div>
       <ul id="sugg"></ul>
       <textarea id="prompt" style="margin-top:8px" placeholder="Describe the music, e.g. chill, warm, 96 bpm, soft piano feel, no drums">upbeat, bright, energetic travel vlog</textarea>
+      <div class="row"><button id="recBtn">● Record hum</button>
+        <input type="file" id="humFile" accept="audio/*" style="max-width:190px">
+        <button id="humPlay" hidden>▶</button><button id="humClear" hidden>✕</button></div>
+      <div class="muted" id="humInfo" style="margin-top:4px"></div>
+      <div class="row" title="Loose uses the hum as a hint; close keeps its melody and rhythm.">
+        <label class="muted" for="follow">Loose</label>
+        <input type="range" id="follow" min="0" max="100" value="50" style="flex:1;min-width:80px" disabled>
+        <label class="muted" for="follow">Follow hum <span id="followVal">50%</span></label>
+      </div>
       <div class="row"><button id="gen" class="primary">Generate v1</button>
         <button id="reset">Reset</button><span id="busy">working…</span></div>
     </div>
@@ -104,6 +113,11 @@ ul{list-style:none;margin:0;padding:0}
     <div class="card">
       <h2>2 · Edit the selected range</h2>
       <textarea id="instr" placeholder="e.g. build up to a big peak, more intense with a riser" disabled></textarea>
+      <div class="row" title="Smooth blends the new music into its surroundings; abrupt cuts in sharply at the range edges and changes it more.">
+        <label class="muted" for="abrupt">Smooth</label>
+        <input type="range" id="abrupt" min="0" max="100" value="0" style="flex:1;min-width:80px" disabled>
+        <label class="muted" for="abrupt">Abrupt <span id="abruptVal">0%</span></label>
+      </div>
       <div class="row"><button id="edit" class="primary" disabled>Apply to range</button></div>
       <div class="muted" id="cues" style="margin-top:6px">Mock cues: peak/intense/energy · calm/soft/quiet · build/riser · add/no drums, bass, arp, pad.</div>
     </div>
@@ -147,10 +161,10 @@ function newScore(prompt, dur) {
           desc: `${tempo} bpm, ${minor ? 'minor' : 'major'}, base energy ${base}`};
 }
 
-function parseEdit(text) {
+function parseEdit(text, abrupt = 0) {
   const t = text.toLowerCase(), has = r => r.test(t), p = {}, notes = [];
-  if (has(/calm|soft|quiet|gentle|mellow|chill|subtle|relax|less (intense|energy)/)) { p.energy = .25; notes.push('energy → low (0.25)'); }
-  else if (has(/peak|climax|intens|energ|louder|bigger|punch|hype|epic|big/)) { p.energy = .95; notes.push('energy → high (0.95)'); }
+  if (has(/calm|soft|quiet|gentle|mellow|chill|subtle|relax|less (intense|energy)/)) { p.energy = +(.25 - .17 * abrupt).toFixed(2); notes.push(`energy → low (${p.energy})`); }
+  else if (has(/peak|climax|intens|energ|louder|bigger|punch|hype|epic|big/)) { p.energy = +(.95 + .05 * abrupt).toFixed(2); notes.push(`energy → high (${p.energy})`); }
   if (has(/build|rise|riser|tension|swell/)) { p.riser = true; notes.push('riser into the last bar of the range'); }
   for (const [k, re] of [['drums', 'drums?|percussion'], ['bass', 'bass'], ['arp', 'arp|arpeggio|melody'], ['pad', 'pad|strings']]) {
     if (has(new RegExp(`(no|remove|without|mute) (the )?(${re})`))) { p[k] = false; notes.push(`${k} off`); }
@@ -225,6 +239,7 @@ async function render(score) {
   return oc.startRendering();
 }
 
+const fadeFor = abrupt => .002 + .028 * (1 - abrupt);  // seconds: 30 ms smooth .. 2 ms abrupt (still click-free)
 function splice(oldBuf, newBuf, s, e, fade = .03) {
   const out = new AudioBuffer({length: oldBuf.length, sampleRate: oldBuf.sampleRate, numberOfChannels: 1});
   const o = out.getChannelData(0), a = oldBuf.getChannelData(0), b = newBuf.getChannelData(0);
@@ -237,24 +252,34 @@ function splice(oldBuf, newBuf, s, e, fade = .03) {
   return out;
 }
 
+function loopTo(buf, n) { // repeat (or cut) a buffer to exactly n samples
+  const out = new AudioBuffer({length: n, sampleRate: SR, numberOfChannels: 1}), o = out.getChannelData(0), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) o[i] = d[i % d.length];
+  return out;
+}
+
 const mockBackend = {
-  async generate({prompt, dur}) {
+  async generate({prompt, dur, hum = null, follow = .5}) {
     await sleep(LATENCY_MS.generate);
-    const {score, desc} = newScore(prompt, dur);
-    return {score, desc, buffer: await render(score)};
+    const {score, desc} = newScore(prompt, dur), buffer = await render(score);
+    if (!hum) return {score, desc, buffer};
+    // stand-in only: the synth can't follow a melody, so the hum is mixed in, louder the closer it should follow
+    const o = buffer.getChannelData(0), h = hum.getChannelData(0);
+    for (let i = 0; i < o.length; i++) o[i] = o[i] * (1 - .5 * follow) + h[i] * .8 * follow;
+    return {score: null, desc: `${desc}; hum mixed in (mock stand-in for following it)`, buffer};
   },
-  async edit({base, range: [s, e], instruction}) {
+  async edit({base, range: [s, e], instruction, abrupt = 0}) {
     await sleep(LATENCY_MS.edit);
-    const {patch, desc} = parseEdit(instruction);
+    const {patch, desc} = parseEdit(instruction, abrupt);
     const score = applyPatch(base.score, s, e, patch);
-    return {score, desc, buffer: splice(base.buffer, await render(score), s, e)};
+    return {score, desc, buffer: splice(base.buffer, await render(score), s, e, fadeFor(abrupt))};
   }
 };
 
 // Real model, via server.py (which wraps Stable Audio 3). Used automatically when the page is
 // served by server.py; open the page with ?mock to force the synth above.
-async function toMono(ab, n) { // decode (resampled to SR), mix to mono, fit to exactly n samples
-  const a = await new OfflineAudioContext(1, 1, SR).decodeAudioData(ab);
+async function toMono(ab, n) { // decode (resampled to SR), mix to mono, fit to exactly n samples (default: as decoded)
+  const a = await new OfflineAudioContext(1, 1, SR).decodeAudioData(ab); n ??= a.length;
   const out = new AudioBuffer({length: n, sampleRate: SR, numberOfChannels: 1}), o = out.getChannelData(0);
   for (let c = 0; c < a.numberOfChannels; c++) { const d = a.getChannelData(c); for (let i = 0; i < Math.min(n, d.length); i++) o[i] += d[i] / a.numberOfChannels; }
   return out;
@@ -266,17 +291,19 @@ async function call(url, opts) {
 }
 let modelName = '';
 const serverBackend = {
-  async generate({prompt, dur}) {
-    const r = await call('/generate', {method: 'POST', body: JSON.stringify({prompt, duration: dur})});
-    return {buffer: await toMono(await r.arrayBuffer(), Math.round(dur * SR)), desc: r.headers.get('X-Model'), score: null};
+  async generate({prompt, dur, hum = null, follow = .5}) {
+    const r = hum ? await call('/hum?' + new URLSearchParams({prompt, follow}), {method: 'POST', body: wavBlob(hum)})
+                  : await call('/generate', {method: 'POST', body: JSON.stringify({prompt, duration: dur})});
+    return {buffer: await toMono(await r.arrayBuffer(), Math.round(dur * SR)), score: null,
+            desc: hum ? `${r.headers.get('X-Model')}: from the hum, follow ${Math.round(follow * 100)}%` : r.headers.get('X-Model')};
   },
-  async edit({base, range: [s, e], instruction}) {
+  async edit({base, range: [s, e], instruction, abrupt = 0}) {
     // the model only sees the prompt, so keep the seed description for style and add the instruction
     const prompt = `${S.versions[0].prompt}. ${instruction}`;
-    const r = await call('/edit?' + new URLSearchParams({prompt, start: s, end: e}), {method: 'POST', body: wavBlob(base.buffer)});
+    const r = await call('/edit?' + new URLSearchParams({prompt, start: s, end: e, abrupt}), {method: 'POST', body: wavBlob(base.buffer)});
     const gen = await toMono(await r.arrayBuffer(), base.buffer.length);
     // keep everything outside the range sample-identical, whatever the model did to it
-    return {buffer: splice(base.buffer, gen, s, e), desc: `${r.headers.get('X-Model')}: “${instruction}”`, score: null};
+    return {buffer: splice(base.buffer, gen, s, e, fadeFor(abrupt)), desc: `${r.headers.get('X-Model')}: “${instruction}”`, score: null};
   }
 };
 let backend = mockBackend, canSuggest = false;
@@ -295,7 +322,8 @@ if (location.protocol.startsWith('http')) {
 // ---------------------------------------------------------------------------
 const $ = id => document.getElementById(id);
 const S = {cond: 'C3', dur: 30, versions: [], view: -1, sel: null, pos: 0, busy: false, playing: false,
-           thumbs: [], thumbTok: 0, log: [], t0: Date.now(), waitMs: 0, videoUrl: null, suggestions: [], chosen: -1, suggestErr: ''};
+           thumbs: [], thumbTok: 0, log: [], t0: Date.now(), waitMs: 0, videoUrl: null, suggestions: [], chosen: -1, suggestErr: '',
+           hum: null, humErr: ''};  // hum: {buffer, source: 'mic' | 'file', name, dur}
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const cur = () => S.versions[S.view];
 const log = (type, data = {}) => S.log.push({t: Date.now() - S.t0, type, ...data});
@@ -367,7 +395,7 @@ function seek(t) { S.pos = clamp(t, 0, S.dur); if (hasVideo && !S.playing) vid.c
 // ---------------------------------------------------------------------------
 // Timeline drawing and interaction
 // ---------------------------------------------------------------------------
-const cv = $('tl'), g = cv.getContext('2d'), THUMB_H = 48, RULER_H = 18;
+const cv = $('tl'), g = cv.getContext('2d'), THUMB_H = 84, RULER_H = 24;
 function draw() {
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
@@ -378,12 +406,12 @@ function draw() {
   // video thumbnails
   g.fillStyle = c('--sub'); g.fillRect(0, 0, W, THUMB_H);
   const nT = 12, tw = W / nT;
-  S.thumbs.forEach((im, i) => { const r = tw / THUMB_H, sw = Math.min(160, 90 * r), sh = sw / r; g.drawImage(im, (160 - sw) / 2, (90 - sh) / 2, sw, sh, i * tw, 0, tw, THUMB_H); });
-  if (!S.thumbs.length) { g.fillStyle = c('--muted'); g.font = '12px system-ui'; g.fillText('video strip', 8, 28); }
+  S.thumbs.forEach((im, i) => { const r = tw / THUMB_H, sw = Math.min(im.width, im.height * r), sh = sw / r; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, i * tw, 0, tw, THUMB_H); });
+  if (!S.thumbs.length) { g.fillStyle = c('--muted'); g.font = '12px system-ui'; g.fillText('video strip', 8, THUMB_H / 2 + 4); }
   // ruler
   const step = S.dur <= 20 ? 2 : S.dur <= 45 ? 5 : 10;
-  g.fillStyle = c('--muted'); g.font = '11px system-ui'; g.strokeStyle = c('--line');
-  for (let t = 0; t <= S.dur; t += step) { g.beginPath(); g.moveTo(x(t), THUMB_H); g.lineTo(x(t), THUMB_H + 6); g.stroke(); g.fillText(fmt(t).replace('.0', ''), x(t) + 3, THUMB_H + 14); }
+  g.fillStyle = c('--muted'); g.font = '12px system-ui'; g.strokeStyle = c('--line');
+  for (let t = 0; t <= S.dur; t += step) { g.beginPath(); g.moveTo(x(t), THUMB_H); g.lineTo(x(t), THUMB_H + 8); g.stroke(); g.fillText(fmt(t).replace('.0', ''), x(t) + 3, THUMB_H + 18); }
   // waveforms
   const v = cur();
   if (!v) { g.fillStyle = c('--muted'); g.font = '13px system-ui'; g.fillText('Generate a first version to see the waveform.', 12, mid); }
@@ -396,7 +424,7 @@ function draw() {
     g.fillStyle = c('--changed'); for (const [a, b] of v.diff.segs) g.fillRect(x(a), waveY, x(b) - x(a), waveH);
   }
   // selection and playhead
-  if (S.sel) { g.fillStyle = c('--accent-soft'); g.fillRect(x(S.sel[0]), 0, x(S.sel[1]) - x(S.sel[0]), H); g.fillStyle = c('--accent'); g.fillRect(x(S.sel[0]), 0, 2, H); g.fillRect(x(S.sel[1]) - 2, 0, 2, H); }
+  if (S.sel) { g.fillStyle = c('--accent-soft'); g.fillRect(x(S.sel[0]), 0, x(S.sel[1]) - x(S.sel[0]), H); g.fillStyle = c('--accent'); g.fillRect(x(S.sel[0]), 0, 4, H); g.fillRect(x(S.sel[1]) - 4, 0, 4, H); }
   g.fillStyle = c('--ink'); g.fillRect(x(S.pos) - 1, 0, 2, H);
   $('time').textContent = `${fmt(S.pos)} / ${fmt(S.dur)}`;
 }
@@ -423,15 +451,52 @@ async function run(kind, fn) {
 
 $('gen').onclick = async () => {
   stop(); const prompt = $('prompt').value.trim(), parent = S.versions.length ? S.view : null;
-  const r = await run('generate', () => backend.generate({prompt, dur: S.dur}));
-  addVersion({parent, kind: S.versions.length ? 'regenerate' : 'generate', prompt, desc: r.desc, score: r.score, buffer: r.buffer, label: 'full track'});
-  log('generate', {version: cur().id, prompt}); ui();
+  const h = S.hum, follow = h ? +$('follow').value / 100 : null, hum = h && {source: h.source, name: h.name, dur: h.dur};
+  const r = await run('generate', () => backend.generate({prompt, dur: S.dur, follow, hum: h && loopTo(h.buffer, Math.round(S.dur * SR))}));
+  addVersion({parent, kind: S.versions.length ? 'regenerate' : 'generate', prompt, hum, follow, desc: r.desc, score: r.score, buffer: r.buffer, label: h ? 'full track, from hum' : 'full track'});
+  log('generate', {version: cur().id, prompt, hum, follow}); ui();
 };
+
+// Humming / recording as a seed: recorded with the mic (the clip plays muted so the creator can hum along)
+// or loaded from a file. Generate turns it plus the prompt into the track; a short hum loops to fill it.
+// Only its source, name and length are logged, never the audio.
+async function setHum(ab, source, name) {
+  try {
+    const buffer = await toMono(ab), d = buffer.getChannelData(0);
+    let peak = 0; for (const x of d) peak = Math.max(peak, Math.abs(x));
+    if (peak < 1e-3) throw new Error('it is silent');
+    for (let i = 0; i < d.length; i++) d[i] *= .9 / peak;  // phone and laptop mics record quietly
+    S.hum = {buffer, source, name, dur: buffer.duration}; S.humErr = '';
+    log('hum', {source, name, dur: buffer.duration});
+  } catch (e) { S.humErr = `Couldn't use that audio: ${e.message}`; }
+  ui();
+}
+let rec = null;
+$('recBtn').onclick = async () => {
+  if (rec) return rec.stop();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
+  catch (e) { S.humErr = `Microphone unavailable: ${e.message}`; return ui(); }
+  const chunks = [], r = rec = new MediaRecorder(stream);
+  r.ondataavailable = e => chunks.push(e.data);
+  r.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop()); rec = null; if (hasVideo) vid.pause();
+    await setHum(await new Blob(chunks).arrayBuffer(), 'mic', 'recording');
+  };
+  stop(); r.start(); S.humErr = '';
+  if (hasVideo) { vid.currentTime = 0; vid.play().catch(() => {}); }
+  setTimeout(() => r.state === 'recording' && r.stop(), S.dur * 1000);  // no longer than the track
+  ui();
+};
+$('humFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await setHum(await f.arrayBuffer(), 'file', f.name); };
+$('humPlay').onclick = () => play(S.hum.buffer, 0, S.hum.dur, 'hum');
+$('humClear').onclick = () => { S.hum = null; log('hum_clear'); ui(); };
+$('follow').oninput = () => { $('followVal').textContent = $('follow').value + '%'; };
 $('edit').onclick = async () => {
-  stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim();
-  const r = await run('edit', () => backend.edit({base, range, instruction}));
-  addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`});
-  log('edit', {version: cur().id, parent: base.id, range, instruction}); ui();
+  stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100;
+  const r = await run('edit', () => backend.edit({base, range, instruction, abrupt}));
+  addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`});
+  log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt}); ui();
 };
 function revertTo(i) {
   stop(); const t = S.versions[i];
@@ -448,12 +513,14 @@ $('cond').onchange = e => {
 $('playBtn').onclick = () => S.playing ? stop() : play(cur().buffer, S.pos >= S.dur - .1 ? 0 : S.pos);
 $('rangeBtn').onclick = () => play(cur().buffer, S.sel[0], S.sel[1]);
 $('clearSel').onclick = () => { S.sel = null; ui(); };
-const setSel = () => { const a = +$('selS').value, b = +$('selE').value; S.sel = [clamp(Math.min(a, b), 0, S.dur), clamp(Math.max(a, b), 0, S.dur)]; ui(); };
+// an empty Range box means that edge of the track, so typing the start first doesn't pull the end to 0
+const setSel = () => { const a = $('selS').value === '' ? 0 : +$('selS').value, b = $('selE').value === '' ? S.dur : +$('selE').value; S.sel = [clamp(Math.min(a, b), 0, S.dur), clamp(Math.max(a, b), 0, S.dur)]; ui(); };
 $('selS').onchange = $('selE').onchange = setSel;
+$('abrupt').oninput = () => { $('abruptVal').textContent = $('abrupt').value + '%'; };
 $('exportWav').onclick = () => download(wavBlob(cur().buffer), `${cur().id}.wav`);
 $('exportLog').onclick = () => download(new Blob([JSON.stringify({
   participant: $('pid').value, condition: S.cond, sessionMs: Date.now() - S.t0, waitingMs: S.waitMs, backend: modelName || 'mock',
-  versions: S.versions.map(({id, parent, kind, prompt, range, desc, label, diff}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, range, desc, label, changedFrac: diff.frac})),
+  versions: S.versions.map(({id, parent, kind, prompt, range, abrupt, hum, follow, desc, label, diff}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, range, abrupt, hum, follow, desc, label, changedFrac: diff.frac})),
   events: S.log}, null, 2)], {type: 'application/json'}), `log_${$('pid').value || 'anon'}_${S.cond}.json`);
 $('dur').onchange = e => { if (S.versions.length) { e.target.value = S.dur; return; } S.dur = clamp(+e.target.value || 30, 5, 90); draw(); };
 
@@ -471,7 +538,7 @@ async function makeThumbs(url) {
   await new Promise(r => v.onloadeddata = r);
   for (let i = 0; i < 12 && tok === S.thumbTok; i++) {
     const seeked = new Promise(r => v.onseeked = r); v.currentTime = (i + .5) / 12 * S.dur; await seeked;
-    const c = document.createElement('canvas'); c.width = 160; c.height = 90; c.getContext('2d').drawImage(v, 0, 0, 160, 90);
+    const c = document.createElement('canvas'); c.width = 320; c.height = 180; c.getContext('2d').drawImage(v, 0, 0, 320, 180);
     S.thumbs.push(c); draw();
   }
 }
@@ -528,11 +595,20 @@ function ui() {
   $('gen').disabled = busy || (c !== 'C2' && has);
   $('busy').style.display = busy ? 'inline' : 'none';
   $('suggestBtn').disabled = !canSuggest || busy || (c !== 'C2' && has);
+  const canSeed = !busy && (c === 'C2' || !has), h = S.hum;
+  $('recBtn').disabled = !canSeed && !rec; $('recBtn').textContent = rec ? '■ Stop' : '● Record hum';
+  $('humFile').disabled = !canSeed || !!rec;
+  $('humPlay').hidden = $('humClear').hidden = !h || !!rec; $('humClear').disabled = !canSeed;
+  $('follow').disabled = !h || !canSeed; $('followVal').textContent = $('follow').value + '%';
+  $('humInfo').textContent = S.humErr || (rec ? `Recording… hum along, then press Stop (stops by itself at ${fmt(S.dur)}).`
+    : h ? `Hum: ${h.source === 'mic' ? 'mic recording' : h.name}, ${h.dur.toFixed(1)} s${h.dur < S.dur - .05 ? ', loops to fill the track' : h.dur > S.dur + .05 ? ', cut to the track length' : ''}.`
+    : 'Optional: hum a melody or load a recording to steer Generate.');
   $('suggestNote').textContent = S.suggestErr || (!canSuggest ? 'needs server.py with ANTHROPIC_API_KEY' : S.videoUrl ? '' : 'no video loaded, using the intent only');
   renderSugg();
   $('instr').disabled = !canEdit;
   $('edit').disabled = !canEdit || !S.sel || S.sel[1] - S.sel[0] < .5;
-  for (const id of ['selS', 'selE', 'clearSel']) $(id).disabled = !canEdit;
+  for (const id of ['selS', 'selE', 'clearSel', 'abrupt']) $(id).disabled = !canEdit;
+  $('abruptVal').textContent = $('abrupt').value + '%';
   $('selS').value = S.sel ? S.sel[0] : ''; $('selE').value = S.sel ? S.sel[1] : '';
   $('selS').max = $('selE').max = S.dur;
   $('dur').disabled = hasVideo || has;

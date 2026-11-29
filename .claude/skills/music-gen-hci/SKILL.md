@@ -16,7 +16,7 @@ Read `README.md` for usage and `docs/design.md` for the research intent behind t
 | `index.html` | The entire front end: one file, no build step, no dependencies. |
 | `server.py` | Local server (stdlib + numpy): serves the page, wraps the music model, calls Claude for prompt suggestions. |
 | `scripts/setup_ace.sh`, `setup_sa3.sh` | Install a model engine into `.ace/` or `.sa3/` (own venv, pinned commit). |
-| `tests/test_server.py` | Model-free server tests using the `Fake` engine. |
+| `tests/test_server.py` | Model-free server tests using the `Fake` engine, plus `StabilityAPI` against a local stand-in (no key, no charge). |
 | `samples/` | `tigers_dancing.mp4` (5 s test clip, jump at ~3.4 s) and `make_tigers.py` that draws it. |
 
 `index.html` sections, in order (search for the banner comments):
@@ -24,12 +24,12 @@ Read `README.md` for usage and `docs/design.md` for the research intent behind t
 2. **State and analysis**: the `S` state object, `peaks`, `diff`, `addVersion`, `wavBlob`.
 3. **Playback**: `play`, `stop`, `tick`, `seek` (music from an `AudioBuffer`, video kept in step).
 4. **Timeline**: `draw()` (canvas: video thumbs, ruler, waveforms, selection, playhead) and pointer handlers.
-5. **Actions**: `run()` (busy + waiting-time accounting), generate/edit/revert/reset handlers, export, `makeThumbs`, `sampleFrames`, the suggest handler.
+5. **Actions**: `run()` (busy + waiting-time accounting), generate/edit/revert/reset handlers, the hum seed (`setHum`, mic via `MediaRecorder`, file input; `loopTo` fits it to the track), export, `makeThumbs`, `sampleFrames`, the suggest handler.
 6. **UI state**: `ui()` (the single place that enables/disables controls per condition) and `renderVersions()`.
 
 ## Invariants: do not break these
 
-1. **Only the selected range changes.** `serverBackend.edit` and `mockBackend.edit` must return `splice(base, generated, start, end)`.
+1. **Only the selected range changes.** `serverBackend.edit` and `mockBackend.edit` must return `splice(base, generated, start, end, fadeFor(abrupt))`.
    Never return the model output as-is: models re-encode the whole clip and alter the outside slightly. The "Changed" line
    and the study's `changedFrac` depend on the rest being sample-identical.
 2. **Versions are immutable.** `addVersion` appends; a revert is a new version pointing at old audio. Never mutate an existing buffer.
@@ -60,7 +60,8 @@ There is no front-end test runner. Do not claim a UI change works without drivin
 ## Recipes
 
 **Add a music engine** (server side)
-1. Add a class to `server.py` with `name`, `generate(prompt, duration) -> (np.ndarray[channels, samples], sample_rate)` and `edit(audio, sr, prompt, start, end) -> same`. `audio` is `[channels, samples]` float32 in [-1, 1]; `start`/`end` are seconds. Import heavy libraries inside `__init__`.
+1. Add a class to `server.py` with `name`, `generate(prompt, duration) -> (np.ndarray[channels, samples], sample_rate)`, `edit(audio, sr, prompt, start, end, abrupt=0.0) -> same` and `from_audio(audio, sr, prompt, follow=0.5) -> same, same length as audio` (the hum seed, `/hum`). `audio` is `[channels, samples]` float32 in [-1, 1]; `start`/`end` are seconds. Import heavy libraries inside `__init__`.
+   `abrupt` (0 to 1, default 0) is the smooth-to-abrupt setting from the edit card; map it to whatever your model offers (blend width, aggressiveness) or ignore it.
 2. Add it to `--engine` choices and the `Handler.model = ...` selection in `__main__`.
 3. Add `scripts/setup_<engine>.sh` (own venv, pinned commit) and a row in the README engine table. The front end needs no change.
 
@@ -80,6 +81,7 @@ There is no front-end test runner. Do not claim a UI change works without drivin
 - The server does not serve videos or other static files; the page reads the video through the file chooser. A file picked in a different origin cannot be fetched by the page.
 - `requestAnimationFrame` pauses in hidden browser tabs, so playback position will not advance there; it is not a bug.
 - The page can be opened as a plain file (`file://`): there is no `/health`, so it uses the mock synth and the prompt assistant is disabled.
+- Abruptness: `fadeFor(abrupt)` sets the page's splice crossfade (30 ms to 2 ms; never 0, to avoid clicks). ACE-Step's own edge blend defaults to ~0.4 s (`repaint_latent_crossfade_frames=10`), which is why edits sound smooth without it.
 - `?mock` on the URL forces the mock synth even when a server model is connected.
 - Parameters that look like units: `S.sel` and all ranges are **seconds**; `diff()` works in 0.1 s blocks; `splice` crossfades 30 ms inside the range.
 

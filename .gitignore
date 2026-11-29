@@ -1,6 +1,6 @@
 # model installs and weights (created by scripts/setup_*.sh, several GB)
-.ace/
-.sa3/
+.ace
+.sa3
 checkpoints/
 
 # python / os
@@ -17,3 +17,4 @@ v[0-9]*.wav
 # secrets: never commit tokens or keys
 .env
 *.pem
+.cache/

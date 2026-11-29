@@ -2,7 +2,10 @@
 
     GET  /health                       -> {"model": name or null, "suggest": bool}
     POST /generate  {prompt, duration} -> WAV (text-to-music)
-    POST /edit?prompt=&start=&end=     (body: WAV) -> WAV, the model regenerates [start, end] (inpainting)
+    POST /edit?prompt=&start=&end=&abrupt=   (body: WAV) -> WAV, the model regenerates [start, end] (inpainting);
+        abrupt in [0, 1] (default 0): 0 blends smoothly into the surroundings, 1 cuts in sharply and changes more
+    POST /hum?prompt=&follow=   (body: WAV of a hum or recording, already looped to the track length) -> WAV of
+        the same length (audio-to-audio); follow in [0, 1] (default 0.5): 0 uses it as a loose hint, 1 stays close
     POST /suggest {intent, duration, frames:[{t, jpeg}]} -> {suggestions:[{prompt, why}]}
         Claude reads frames sampled from the clip and proposes starting prompts.
         Needs ANTHROPIC_API_KEY (ANTHROPIC_BASE_URL is honoured).
@@ -10,10 +13,11 @@
 Engines (each runs in its own virtual environment, see scripts/):
     .ace/.venv/bin/python server.py                 ACE-Step 1.5, MIT, no login (default)
     .sa3/.venv/bin/python server.py --engine sa3    Stable Audio 3, needs a Hugging Face login with the license accepted
+    python server.py --engine stability             Stable Audio 3 on Stability AI's paid API, needs STABILITY_API_KEY
     python server.py --no-music                     no music model: the page keeps its mock synth, /suggest still works
     python server.py --fake                         stand-in model for wiring tests (used by tests/)
 """
-import argparse, io, json, os, threading, urllib.error, urllib.request, wave
+import argparse, io, json, os, struct, sys, threading, time, urllib.error, urllib.request, uuid, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -24,10 +28,25 @@ ROOT = Path(__file__).parent
 
 
 def read_wav(data):
-    with wave.open(io.BytesIO(data)) as w:
-        assert w.getsampwidth() == 2, "expected 16-bit PCM"
-        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32768
-        return x.reshape(-1, w.getnchannels()).T, w.getframerate()  # (channels, samples), sr
+    """16/24/32-bit PCM or 32-bit float WAV -> ((channels, samples) float32, sr). Hosted APIs don't promise a format."""
+    pos, raw = 12, None
+    while pos + 8 <= len(data) and raw is None:
+        cid, n = data[pos:pos + 4], int.from_bytes(data[pos + 4:pos + 8], "little")
+        if cid == b"fmt ":
+            tag, ch, sr = struct.unpack_from("<HHI", data, pos + 8); bits = struct.unpack_from("<H", data, pos + 22)[0]
+            if tag == 0xFFFE: tag = struct.unpack_from("<H", data, pos + 32)[0]  # WAVE_FORMAT_EXTENSIBLE: real tag in the GUID
+        elif cid == b"data":
+            raw = data[pos + 8:pos + 8 + n]
+        pos += 8 + n + (n & 1)
+    raw = raw[:len(raw) - len(raw) % (ch * bits // 8)]
+    if tag == 3 and bits == 32: x = np.frombuffer(raw, "<f4").astype(np.float32)
+    elif tag == 1 and bits == 16: x = np.frombuffer(raw, "<i2") / np.float32(2 ** 15)
+    elif tag == 1 and bits == 24:
+        b = np.frombuffer(raw, np.uint8).reshape(-1, 3).astype(np.int32)
+        x = ((b[:, 0] | b[:, 1] << 8 | b[:, 2] << 16) << 8 >> 8) / np.float32(2 ** 23)
+    elif tag == 1 and bits == 32: x = np.frombuffer(raw, "<i4") / np.float32(2 ** 31)
+    else: raise ValueError(f"unsupported WAV format (tag {tag}, {bits} bit)")
+    return x.astype(np.float32).reshape(-1, ch).T, sr  # (channels, samples), sr
 
 
 def write_wav(x, sr):
@@ -47,10 +66,14 @@ class Fake:
         sr = 44100; t = np.arange(int(duration * sr)) / sr
         return 0.2 * np.sin(2 * np.pi * 220 * t)[None], sr
 
-    def edit(self, audio, sr, prompt, start, end):
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):
         out = audio.copy(); a, b = int(start * sr), int(end * sr)
         out[:, a:b] = 0.2 * np.random.default_rng(0).standard_normal((out.shape[0], b - a))
         return out, sr
+
+    def from_audio(self, audio, sr, prompt, follow=0.5):
+        t = np.arange(audio.shape[1]) / sr
+        return follow * audio + 0.2 * np.sin(2 * np.pi * 220 * t), sr
 
 
 class StableAudio3:
@@ -67,10 +90,15 @@ class StableAudio3:
     def generate(self, prompt, duration):
         return self.m.generate(prompt=prompt, duration=duration)[0].cpu().numpy(), self.sr
 
-    def edit(self, audio, sr, prompt, start, end):
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):  # abrupt: no matching control in this engine
         out = self.m.generate(prompt=prompt, duration=audio.shape[1] / sr,
                               inpaint_audio=(sr, self.torch.from_numpy(audio)),
                               inpaint_mask_start_seconds=start, inpaint_mask_end_seconds=end)
+        return out[0].cpu().numpy(), self.sr
+
+    def from_audio(self, audio, sr, prompt, follow=0.5):  # init_noise_level 1 = full noise, ignores the input
+        out = self.m.generate(prompt=prompt, duration=audio.shape[1] / sr,
+                              init_audio=(sr, self.torch.from_numpy(audio)), init_noise_level=0.9 - 0.3 * follow)
         return out[0].cpu().numpy(), self.sr
 
 
@@ -104,10 +132,77 @@ class AceStep:
     def generate(self, prompt, duration):  # the model's minimum length is 10 s; the page trims to the clip
         return self._generate(task_type="text2music", caption=prompt, duration=max(10.0, duration))
 
-    def edit(self, audio, sr, prompt, start, end):
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):
+        # abrupt 0 = ACE-Step's defaults (balanced, strength 0.5, ~0.4 s latent blend at the edges);
+        # towards 1 the blend shrinks to nothing and the repaint gets less conservative, fully "aggressive" from 0.75
         src = Path(self.tmp.name) / "src.wav"; src.write_bytes(write_wav(audio, sr))
         return self._generate(task_type="repaint", caption=prompt, src_audio=str(src),
-                              repainting_start=start, repainting_end=end, chunk_mask_mode="explicit")
+                              repainting_start=start, repainting_end=end, chunk_mask_mode="explicit",
+                              repaint_latent_crossfade_frames=round(10 * (1 - abrupt)),
+                              repaint_mode="aggressive" if abrupt >= 0.75 else "balanced",
+                              repaint_strength=0.5 * max(0.0, 1 - abrupt / 0.75))
+
+    def from_audio(self, audio, sr, prompt, follow=0.5):
+        # "cover" task: the source's structure guides the new track; audio_cover_strength 1 follows it fully,
+        # ACE-Step suggests 0.2 for style only. Short input loops to the model's 10 s minimum, then is cut back.
+        n = audio.shape[1]; m = max(n, int(10 * sr))
+        src = Path(self.tmp.name) / "hum.wav"; src.write_bytes(write_wav(np.tile(audio, (1, -(-m // n)))[:, :m], sr))
+        out, osr = self._generate(task_type="cover", caption=prompt, src_audio=str(src),
+                                  audio_cover_strength=0.2 + 0.8 * follow)
+        return out[:, :round(n * osr / sr)], osr
+
+
+class StabilityAPI:
+    """Stable Audio 3 on Stability AI's paid API (docs.stability.ai/api-reference/stable-audio): 8 credits
+    (US$0.08) per generate or edit; failed calls are not charged. Each call is a job: the POST answers 202 with
+    {"id"}, then GET results/{id} answers 202 until it returns the audio. Inpaint input must be 6 to 380 s long."""
+    name = "stable-audio-3/api"
+
+    def __init__(self, key, base="https://api.stability.ai"):
+        self.key, self.base = key, base.rstrip("/")
+
+    def _open(self, req):
+        try:
+            return urllib.request.urlopen(req, timeout=120)
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"Stability API {e.code}: {e.read().decode(errors='replace')[:300]}") from None
+
+    def _call(self, task, fields, audio=None):
+        bd = uuid.uuid4().hex
+        parts = [f'--{bd}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items()]
+        if audio is not None:
+            parts.append(f'--{bd}\r\nContent-Disposition: form-data; name="audio"; filename="in.wav"\r\n'
+                         f'Content-Type: audio/wav\r\n\r\n'.encode() + audio + b"\r\n")
+        hdr = {"authorization": f"Bearer {self.key}", "accept": "audio/*"}
+        job = self._open(urllib.request.Request(f"{self.base}/v2beta/audio/stable-audio/{task}",
+                                                b"".join(parts) + f"--{bd}--\r\n".encode(),
+                                                {**hdr, "content-type": f"multipart/form-data; boundary={bd}"}))
+        url = f"{self.base}/v2beta/audio/results/{json.loads(job.read())['id']}"
+        for _ in range(200):
+            r = self._open(urllib.request.Request(url, headers=hdr))
+            if r.status == 200: return read_wav(r.read())
+            time.sleep(3)
+        raise RuntimeError("Stability API: job still running after 10 minutes")
+
+    def generate(self, prompt, duration):
+        return self._call("text-to-audio", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
+                                            "duration": f"{max(1.0, duration):.2f}"})
+
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):  # abrupt: no matching control in this API
+        n = audio.shape[1]; src = np.pad(audio, ((0, 0), (0, max(0, int(6 * sr) - n))))  # pad short clips to 6 s
+        out, osr = self._call("inpaint", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
+                                          "duration": f"{src.shape[1] / sr:.2f}",
+                                          "mask_start": f"{start:.2f}", "mask_end": f"{end:.2f}"},
+                              write_wav(src, sr))
+        return out[:, :round(n * osr / sr)], osr  # drop the padding again
+
+    def from_audio(self, audio, sr, prompt, follow=0.5):
+        # strength: 0 returns the input, 1 ignores it; Stability suggests 0.6 to 0.9, so follow maps to 0.9..0.6
+        n = audio.shape[1]; m = max(n, int(6 * sr)); src = np.tile(audio, (1, -(-m // n)))[:, :m]  # loop to 6 s
+        out, osr = self._call("audio-to-audio", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
+                                                 "duration": f"{m / sr:.2f}", "strength": f"{0.9 - 0.3 * follow:.2f}"},
+                              write_wav(src, sr))
+        return out[:, :round(n * osr / sr)], osr
 
 
 LOCK = threading.Lock()  # one generation at a time
@@ -180,7 +275,11 @@ class Handler(BaseHTTPRequestHandler):
                     audio, sr = self.model.generate(req["prompt"], float(req["duration"]))
                 elif url.path == "/edit":
                     audio, sr = read_wav(body)
-                    audio, sr = self.model.edit(audio, sr, q["prompt"], float(q["start"]), float(q["end"]))
+                    audio, sr = self.model.edit(audio, sr, q["prompt"], float(q["start"]), float(q["end"]),
+                                                float(q.get("abrupt", 0)))
+                elif url.path == "/hum":
+                    audio, sr = read_wav(body)
+                    audio, sr = self.model.from_audio(audio, sr, q["prompt"], float(q.get("follow", 0.5)))
                 else:
                     return self.send(404, b"not found", "text/plain")
             self.send(200, write_wav(audio, sr), "audio/wav", **{"X-Model": self.model.name})
@@ -195,14 +294,18 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="small-music", help="Stable Audio 3 variant (--engine sa3 only)")
     ap.add_argument("--port", type=int, default=8770)
-    ap.add_argument("--engine", choices=["ace", "sa3"], default="ace", help="music model: ACE-Step 1.5 or Stable Audio 3")
+    ap.add_argument("--engine", choices=["ace", "sa3", "stability"], default="ace",
+                    help="music model: ACE-Step 1.5, Stable Audio 3 (local), or Stable Audio 3 on Stability AI's paid API")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--no-music", action="store_true", help="skip the music model; page keeps its mock synth")
     ap.add_argument("--device", default=None, help="cuda | mps | cpu (default: auto)")
     a = ap.parse_args()
     try:
         Handler.model = (None if a.no_music else Fake() if a.fake
-                         else AceStep() if a.engine == "ace" else StableAudio3(a.model, a.device))
+                         else AceStep() if a.engine == "ace"
+                         else StabilityAPI(os.environ.get("STABILITY_API_KEY") or sys.exit(
+                             "set STABILITY_API_KEY first: https://platform.stability.ai/dashboard/api-keys"))
+                         if a.engine == "stability" else StableAudio3(a.model, a.device))
     except Exception as e:
         if type(e).__name__ != "GatedRepoError":
             raise

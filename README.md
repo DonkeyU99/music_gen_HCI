@@ -68,6 +68,20 @@ scripts/setup_sa3.sh
 .sa3/.venv/bin/python server.py --engine sa3 [--device cpu]
 ```
 
+**Or: Stable Audio 3 on Stability AI's paid API** (no download, no Hugging Face access needed). Create an
+account at [platform.stability.ai](https://platform.stability.ai/) (25 free credits), buy credits under
+[Billing](https://platform.stability.ai/dashboard/billing), create a key under
+[API keys](https://platform.stability.ai/dashboard/api-keys), then run the server with any Python that has
+numpy:
+
+```bash
+STABILITY_API_KEY=sk-... python server.py --engine stability
+```
+
+Each Generate or range edit is one API call at 8 credits (US$0.08, per the
+[pricing page](https://docs.stability.ai/pricing) in November 2026); failed calls are not charged. Your audio
+and prompts are sent to Stability AI.
+
 **4. Optional: prompt assistant.** Set an Anthropic API key in the shell that runs the server (see
 [below](#prompt-assistant-video--intent--prompt)):
 
@@ -84,10 +98,19 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
    length you can set. The track length equals the clip length (max 90 s).
 2. **Seed.** Optionally type a rough intent and press *Suggest prompts from video* (needs the prompt
    assistant). Pick a suggestion or write your own description, then press *Generate v1*.
+   To steer it with a melody, press **● Record hum** (the clip plays muted from the start so you can hum
+   along; press *Stop*, or it stops at the track length) or choose an audio file. The hum is normalized,
+   loops to fill the track if it is shorter, and Generate turns it plus the description into the track
+   (audio-to-audio). **Loose to Follow hum** sets how closely the music should stay to it (default 50%).
+   ▶ plays the hum, ✕ removes it. Like the description, it can only change while generating is allowed
+   (before v1, or on every turn in C2).
 3. **Timeline.** Click to seek and play. Drag to select a range (condition C3), or type exact start/end
    seconds. Gray behind the waveform is the parent version and orange marks what changed.
 4. **Edit the selected range.** Describe the change in plain words and press *Apply to range*. Only the
    range is regenerated; the page splices the model output back so the rest is sample-identical.
+   The **Smooth to Abrupt** slider sets how the new music enters: smooth blends into its surroundings,
+   abrupt cuts in sharply at the range edges and changes more (useful to land a peak exactly on a moment).
+   The default (0%) is the smooth behavior.
 5. **Versions.** Each edit is a new version. The panel states what changed and where, and has *Before* /
    *After* playback of the changed region and *Revert*, which restores an older version as a new one.
 6. **Export.** *Export WAV* saves the current version. *Export log* saves the study log (below).
@@ -117,32 +140,36 @@ Type a participant id in the header, run a session, then press **Export log** to
   "waitingMs": 38000,           // total time spent waiting on the model (generation, edits, suggestions)
   "backend": "ace-step-1.5/turbo",   // or "mock"
   "versions": [                 // the version tree
-    {"id": "v1", "parent": null, "kind": "generate", "prompt": "...", "label": "full track", "changedFrac": 0},
-    {"id": "v2", "parent": "v1", "kind": "edit", "prompt": "build to a peak", "range": [12, 20], "changedFrac": 0.27}
+    {"id": "v1", "parent": null, "kind": "generate", "prompt": "...", "label": "full track, from hum", "changedFrac": 0,
+     "hum": {"source": "mic", "name": "recording", "dur": 7.4}, "follow": 0.5},   // hum and follow are null without a hum
+    {"id": "v2", "parent": "v1", "kind": "edit", "prompt": "build to a peak", "range": [12, 20], "abrupt": 0.0, "changedFrac": 0.27}
   ],
   "events": [                   // time-ordered, t = ms since page load
-    {"t": 5120, "type": "generate", "version": "v1", "prompt": "..."},
-    {"t": 61000, "type": "edit", "version": "v2", "parent": "v1", "range": [12, 20], "instruction": "..."},
+    {"t": 3900, "type": "hum", "source": "mic", "name": "recording", "dur": 7.4},
+    {"t": 5120, "type": "generate", "version": "v1", "prompt": "...", "hum": {"source": "mic", "name": "recording", "dur": 7.4}, "follow": 0.5},
+    {"t": 61000, "type": "edit", "version": "v2", "parent": "v1", "range": [12, 20], "instruction": "...", "abrupt": 0.0},
     {"t": 61000, "type": "wait", "kind": "edit", "ms": 9800}
   ]
 }
 ```
 
-Event types: `session_start`, `condition`, `reset`, `video`, `suggest`, `use_suggestion`, `generate`,
-`edit`, `revert`, `view`, `play`, `wait`. Active time can be derived as `sessionMs - waitingMs`;
+Event types: `session_start`, `condition`, `reset`, `video`, `suggest`, `use_suggestion`, `hum`,
+`hum_clear`, `generate`, `edit`, `revert`, `view`, `play` (`version: "hum"` when the hum is played), `wait`.
+The hum's audio is never put in the log, only its source, file name and length. Active time can be derived as `sessionMs - waitingMs`;
 before/after ratings and interviews are collected outside the tool.
 
 See [docs/design.md](docs/design.md) for how each design goal and measure maps to the code.
 
 ## Music backends
 
-The page only talks to two functions, `backend.generate({prompt, dur})` and
-`backend.edit({base, range, instruction})`, both returning an `AudioBuffer`. Two implementations ship:
+The page only talks to two functions, `backend.generate({prompt, dur, hum, follow})` and
+`backend.edit({base, range, instruction, abrupt})`, both returning an `AudioBuffer`. `hum` is null or an
+`AudioBuffer` already looped to the track length. Two implementations ship:
 
 | Backend | Where | Notes |
 |---|---|---|
 | Mock synth | `mockBackend` in `index.html` | Offline, deterministic cue-word synth. Used when no server model is connected. |
-| Server model | `serverBackend` in `index.html` + `server.py` | Calls `/generate` and `/edit`; the server wraps ACE-Step or Stable Audio 3. |
+| Server model | `serverBackend` in `index.html` + `server.py` | Calls `/generate` (or `/hum` with a hum) and `/edit`; the server wraps ACE-Step or Stable Audio 3. |
 
 Server engines:
 
@@ -150,10 +177,25 @@ Server engines:
 |---|---|---|---|---|---|
 | ACE-Step 1.5 turbo | `--engine ace` (default) | MIT | none | ~10 GB | `repaint` task with an explicit time mask |
 | Stable Audio 3 small-music | `--engine sa3` | Stability Community License + Gemma terms | Hugging Face, gated | about 2.4 GB (estimate) | `inpaint_audio` with start/end seconds |
+| Stable Audio 3 (hosted API) | `--engine stability` | Stability AI API terms | `STABILITY_API_KEY`, paid credits | none | `/v2beta/audio/stable-audio/inpaint` with `mask_start`/`mask_end`; inputs under 6 s are padded with silence and trimmed back |
 
-To add another engine, add a class to `server.py` with `generate(prompt, duration)` and
-`edit(audio, sr, prompt, start, end)` returning `(array[channels, samples], sample_rate)`, then register it in
-the `--engine` choices. See [SKILL.md](SKILL.md#recipes).
+How the **abruptness** slider (0 to 1) is applied: in the page it shortens the splice crossfade from 30 ms to
+2 ms; in the mock synth it also pushes the energy cues further; ACE-Step maps it to its repaint settings
+(blend at the edges shrinks from about 0.4 s to none, and the repaint turns from balanced to aggressive from
+75%). Stable Audio 3 (local or API) has no matching control, so there it only changes the crossfade.
+
+How **Follow hum** (0 to 1) is applied (`from_audio` in `server.py`, endpoint `POST /hum`):
+
+| Engine | Call | Mapping |
+|---|---|---|
+| ACE-Step | `cover` task with the hum as `src_audio` (looped to its 10 s minimum, cut back) | `audio_cover_strength` = 0.2 + 0.8 × follow (ACE-Step suggests 0.2 for style only) |
+| Stable Audio 3, local | `init_audio` | `init_noise_level` = 0.9 − 0.3 × follow (1 ignores the input) |
+| Stability API | `/v2beta/audio/stable-audio/audio-to-audio` (looped to its 6 s minimum, cut back) | `strength` = 0.9 − 0.3 × follow (Stability recommends 0.6 to 0.9) |
+| Mock synth | none: it can't follow a melody, so it mixes the hum into the synth | louder the closer it should follow |
+
+To add another engine, add a class to `server.py` with `generate(prompt, duration)`,
+`edit(audio, sr, prompt, start, end, abrupt=0.0)` and `from_audio(audio, sr, prompt, follow=0.5)`, each returning
+`(array[channels, samples], sample_rate)`, then register it in the `--engine` choices. See [SKILL.md](SKILL.md#recipes).
 
 ## Prompt assistant (video + intent → prompt)
 
@@ -184,7 +226,8 @@ suggestion was shown, chosen and finally used is logged. Without a key the butto
  │ video + canvas timeline  (thumbs, waveform) │ ─────────▶ │ GET  /health                   │
  │ versions[]  (immutable, parent pointers)    │            │ POST /generate  → music model  │
  │ study conditions C1/C2/C3  + event log      │ ◀───────── │ POST /edit      → inpainting   │
- │ splice(old, new, range)  keeps the rest     │    WAV     │ POST /suggest   → Claude vision│
+ │ hum: mic (MediaRecorder) or file, looped    │    WAV     │ POST /hum       → from audio   │
+ │ splice(old, new, range)  keeps the rest     │            │ POST /suggest   → Claude vision│
  │ backend = mockBackend | serverBackend       │            └───────────┬────────────────────┘
  └─────────────────────────────────────────────┘                        │ in-process
                                                           ACE-Step 1.5  or  Stable Audio 3
@@ -237,17 +280,39 @@ generate, drag a range, apply an edit, and confirm the "Changed" line reports on
 - **ACE-Step generates at least 10 s.** For shorter clips the page generates 10 s and trims, and range edits
   on a short clip use the short source directly.
 - **Stereo output is mixed down to mono** in the page.
-- **Stable Audio 3 access is gated.** If your Hugging Face account is not authorized, use ACE-Step.
+- **Stable Audio 3 access is gated.** If your Hugging Face account is not authorized, use ACE-Step or the paid API.
+- **The Stability API engine was checked with three real calls** (November 2026): one generate and two
+  inpaints on a 10 s track. `mask_start`/`mask_end` are in seconds. In a 4 to 6 s inpaint, the API's raw output
+  differed most inside 4 to 6 s (relative difference 0.5 to 1.3 per half second), spilled a little into
+  6 to 6.5 s (0.4), and also changed the last 0.5 s of the track (1.3). Elsewhere the difference was 0.1 to
+  0.2, which is re-encoding. The page keeps only the selected range, so the final track was sample-identical
+  outside 4 to 6 s. Audio quality has not been judged by listening.
+- **Hum following is weak in the one measured case.** With ACE-Step and a synthetic 6 s sine melody
+  (0.5 s notes), the hummed note's share of the output's pitch energy was 0.13 at Loose and 0.16 at Follow
+  100% (chance 0.08; the hum itself scored 0.76). Trying ACE-Step's `cover_noise_strength` gave 0.10 to
+  0.19 with one seed each, too noisy to justify. The Stability API went the other way: at Follow 100%
+  (`strength` 0.6) on the same melody it returned almost a copy of the input (waveform correlation 0.96 with
+  the hum, at about a quarter of its level, no added drums), so the close end of the slider is too close
+  there. Lower Follow settings, real hums and local Stable Audio 3 have not been measured or listened to.
+- **The microphone needs a normal browser.** Embedded browsers (such as the Claude desktop app's Browser pane)
+  may block it; the page then says "Microphone unavailable" and a file still works. Recording was tested with
+  a synthetic stream in place of the microphone.
 - **One generation at a time** per server (a lock serializes requests).
 - **The video is never served by the server.** Choose it with the file chooser; it stays in the browser.
-- **Range edges are not beat-aligned**, so an edit that starts mid-bar can sound abrupt.
+- **Range edges are not beat-aligned**, so an edit that starts mid-bar can sound abrupt even at 0%.
+- **Abruptness is lightly tested:** on one ACE-Step clip, 100% departed from the original faster and more
+  strongly right after the start edge than 0%, but its effect on how it sounds has not been evaluated.
 
 ## Privacy and safety
 
-- The server binds to `127.0.0.1` only. Your video and audio stay on your machine.
-- The only data that leaves the machine is the 8 downscaled frames and the intent text, sent to the
+- The server binds to `127.0.0.1` only. Your video stays on your machine, and so does your audio unless you use `--engine stability`.
+- With a local engine, the only data that leaves the machine is the 8 downscaled frames and the intent text, sent to the
   Anthropic API when you press *Suggest prompts from video*. Do not use participant footage you are not
   allowed to send to a third party.
+- With `--engine stability`, prompts and the current track's audio (or the hum) are sent to Stability AI on
+  every Generate and range edit.
+- A recorded hum is the participant's voice. It stays in the browser (and goes to the local server or the
+  chosen API on Generate); it is not saved or logged.
 - Tokens and API keys are read from the environment or the Hugging Face login only. They are never written
   to files or logs; `.gitignore` excludes `.env`.
 - Model weights and the cloned engines (`.ace/`, `.sa3/`) are git-ignored.
