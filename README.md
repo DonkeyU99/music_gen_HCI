@@ -18,6 +18,7 @@ the study needs, and can run against a real text-to-music model with time-range 
 
 ## Contents
 
+- [한국어 빠른 시작](#한국어-빠른-시작)
 - [Quick start](#quick-start)
 - [Using the interface](#using-the-interface)
 - [Running the study](#running-the-study)
@@ -30,6 +31,53 @@ the study needs, and can run against a real text-to-music model with time-range 
 - [Privacy and safety](#privacy-and-safety)
 - [Licenses and credits](#licenses-and-credits)
 - [Contributing and AI-assisted development](#contributing-and-ai-assisted-development)
+
+## 한국어 빠른 시작
+
+팀원이 저장소를 받아서 바로 쓰기 위한 요약입니다. 자세한 내용은 아래 영어 섹션을 보세요.
+
+**1. 받기.** 비공개 저장소라서 먼저 collaborator 초대를 받아야 합니다(저장소 Settings → Collaborators).
+
+```bash
+git clone https://github.com/DonkeyU99/music_gen_HCI.git
+cd music_gen_HCI
+```
+
+이미 받아 둔 경우에는 `git pull`로 최신 버전을 받습니다. **서버가 켜져 있었다면 `Ctrl+C`로 끄고 다시
+켜야** 새 코드가 적용됩니다(페이지도 새로고침).
+
+**2. 실행.** 아래 셋 중 하나를 고른 뒤 http://localhost:8770 을 엽니다.
+
+| 방법 | 명령 | 필요한 것 |
+|---|---|---|
+| 화면만 써 보기 (mock 합성기) | `python server.py --no-music` | numpy. 결과는 실제 모델이 아니므로 연구 결론에 쓰지 마세요. |
+| ACE-Step (무료, 로컬) | `scripts/setup_ace.sh` 후 `.ace/.venv/bin/python server.py` | [uv](https://docs.astral.sh/uv/), 디스크 약 10 GB (첫 실행 때 모델 다운로드) |
+| Stability 유료 API | `STABILITY_API_KEY=sk-본인키 python server.py --engine stability` | [platform.stability.ai](https://platform.stability.ai/)에서 각자 발급한 키와 크레딧. 호출 1회(Generate 또는 구간 편집)에 8 크레딧(US$0.08) |
+
+영상 분석(클립을 올리면 자동 실행)에는 `ffmpeg`/`ffprobe`가 PATH에 있어야 합니다. 프롬프트 추천과 편집
+추천은 실행 명령 앞에 `ANTHROPIC_API_KEY=...`를 붙이면 Anthropic API를, 키가 없으면 같은 컴퓨터에 로그인된
+Claude Code CLI(`claude`)를, 둘 다 없으면 규칙 기반 템플릿을 씁니다([아래](#prompt-assistant-video--intent--prompt)
+참고). 키는 코드, 파일, 채팅에 넣지 말고 실행할 때만 입력하세요.
+
+**3. 사용 순서.**
+
+1. **Video:** 클립을 고르거나 빈 타임라인 길이를 정합니다(예시: `samples/tigers_dancing.mp4`).
+2. **Seed:** 음악 설명을 쓰고, 원하면 **● Record hum**으로 허밍을 녹음하거나 오디오 파일을 올린 뒤
+   **Generate v1**을 누릅니다. *Follow hum* 슬라이더는 허밍을 얼마나 따를지 정합니다.
+3. **편집 (C3 조건):** 타임라인에서 구간을 드래그하거나 Range 칸에 초를 입력하고, 바꿀 내용을 쓴 뒤
+   Smooth↔Abrupt를 정하고 **Apply to range**를 누릅니다. 그 구간만 다시 만들어집니다. 눈금자의 주황색
+   삼각형은 영상에서 찾은 주요 순간이고, *Suggest edits for this range*는 선택한 구간에 맞는 편집 문구 세
+   가지를 제안합니다.
+4. **Versions:** Before/After로 비교하고, 필요하면 Revert합니다.
+5. 끝나면 **Export log**로 실험 기록(JSON)을 저장합니다.
+
+**참고.**
+
+- 마이크 녹음은 일반 Chrome에서 하세요. 앱 안에 들어간 브라우저(예: Claude 앱의 Browser pane)는 마이크를
+  막을 수 있습니다. 파일 업로드는 어디서나 됩니다.
+- Stability API에서 *Follow hum* 100%는 허밍을 거의 그대로 돌려줍니다. 그보다 낮게 쓰세요
+  ([Limitations](#limitations) 참고).
+- 모델 없이 동작을 확인하려면 `python -m unittest discover -s tests`를 실행합니다.
 
 ## Quick start
 
