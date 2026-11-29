@@ -14,9 +14,12 @@ Read `README.md` for usage and `docs/design.md` for the research intent behind t
 | File | What it is |
 |---|---|
 | `index.html` | The entire front end: one file, no build step, no dependencies. |
-| `server.py` | Local server (stdlib + numpy): serves the page, wraps the music model, calls Claude for prompt suggestions. |
+| `server.py` | Local server (stdlib + numpy): serves the page, wraps the music model, calls Claude for the video description, prompt suggestions and grounded edits. |
+| `video_features.py` | Video -> per-second features (ffmpeg + numpy) -> music spec by fixed rules; range facts and the rule-based wording for edits. Constants at the top are the tunable thresholds. |
+| `docs/video_to_prompt.md` | The pipeline (stages A-D), every mapping rule with threshold and citation. Change a rule here and in the code together. |
 | `scripts/setup_ace.sh`, `setup_sa3.sh` | Install a model engine into `.ace/` or `.sa3/` (own venv, pinned commit). |
-| `tests/test_server.py` | Model-free server tests using the `Fake` engine, plus `StabilityAPI` against a local stand-in (no key, no charge). |
+| `hum_features.py` | Hum -> tempo (onset autocorrelation) and key (Krumhansl-Kessler profiles); `merge_hum` puts them into the video spec where confident. |
+| `tests/test_server.py`, `tests/test_video_features.py` | Model-free, network-free tests: the `Fake` engine, `StabilityAPI` against a local stand-in (no key, no charge), the video pipeline and its routes (language-model stages skipped). |
 | `samples/` | `tigers_dancing.mp4` (5 s test clip, jump at ~3.4 s) and `make_tigers.py` that draws it. |
 
 `index.html` sections, in order (search for the banner comments):
@@ -24,7 +27,7 @@ Read `README.md` for usage and `docs/design.md` for the research intent behind t
 2. **State and analysis**: the `S` state object, `peaks`, `diff`, `addVersion`, `wavBlob`.
 3. **Playback**: `play`, `stop`, `tick`, `seek` (music from an `AudioBuffer`, video kept in step).
 4. **Timeline**: `draw()` (canvas: video thumbs, ruler, waveforms, selection, playhead) and pointer handlers.
-5. **Actions**: `run()` (busy + waiting-time accounting), generate/edit/revert/reset handlers, the hum seed (`setHum`, mic via `MediaRecorder`, file input; `loopTo` fits it to the track), export, `makeThumbs`, `sampleFrames`, the suggest handler.
+5. **Actions**: `run()` (busy + waiting-time accounting), generate/edit/revert/reset handlers, the hum seed (`setHum`, mic via `MediaRecorder`, file input; `loopTo` fits it to the track), export, `makeThumbs`, `analyzeClip` (`/analyze` once per clip, result in `S.analysis`), `ground` (`/augment` before a range edit), the `editSuggestBtn` handler (`/suggest_edit` for the selected range; cleared when the selection changes), `sampleFrames`, the suggest handler.
 6. **UI state**: `ui()` (the single place that enables/disables controls per condition) and `renderVersions()`.
 
 ## Invariants: do not break these
@@ -71,13 +74,16 @@ There is no front-end test runner. Do not claim a UI change works without drivin
 
 **Change the study conditions**: edit `HINTS`, the per-condition rules in `ui()` (`gen`/`edit`/range controls), and the table in `docs/design.md`.
 
-**Change the prompt assistant**: the instructions are `SUGGEST_SYSTEM` and `SUGGEST_TOOL` (forces structured output) in `server.py`; frames are sampled in `sampleFrames` (8 frames, 512 px, JPEG q0.7). Keep suggestions in all conditions or none.
+**Change the prompt assistant**: with a video analysis the prompts come from `WRITE_SYSTEM` (words the music spec in three fixed roles `ROLES`: typical/organic/contrast; `SUGGEST_TOOL` forces the shape, `style`/`role` optional so the frames path still works; template: `TEMPLATE_STYLES`) edit suggestions for a range from `EDIT_SUGGEST_SYSTEM`/`EDIT_SUGGEST_TOOL` (template: `template_edit_suggestions`) and grounded edits from `AUGMENT_SYSTEM`/`AUGMENT_TOOL`; the vision description uses `DESCRIBE_SYSTEM`/`DESCRIBE_TOOL`. Without an analysis the old path (`SUGGEST_SYSTEM`, frames from `sampleFrames`) runs. Keep suggestions in all conditions or none.
+
+**Change a video-to-music rule**: edit the constant or function in `video_features.py` (`music_spec`, `facts_for_range`, `template_instruction`) or `hum_features.py` (`hum_features`, `merge_hum`), update the matching row in `docs/video_to_prompt.md` (threshold + basis), and adjust `tests/test_video_features.py`. The language model must never be the source of a number the rules decide (tempo, levels, times).
 
 ## Known gotchas (learned the hard way)
 
 - **ACE-Step** (`AceStep`): minimum duration 10 s (the server generates 10 s, the page trims). Repaint needs `task_type="repaint"`, a `src_audio` file path, `repainting_start/end`, and `chunk_mask_mode="explicit"`. `thinking=False` plus an uninitialised `LLMHandler` skips the language model. Output tensors are stereo 48 kHz. First run downloads ~10 GB into `.ace/checkpoints`. Use Python 3.11 or 3.12 (`uv sync --python 3.12`).
 - **Stable Audio 3** (`StableAudio3`): `inpaint_audio` is a `(sample_rate, tensor[channels, samples])` tuple. The README example of the upstream repo shows `torchaudio.load` order, which is wrong; follow the source. `generate()` returns `[batch, channels, samples]` at `model.model.sample_rate`.
 - **Hugging Face gated access** fails with `GatedRepoError`/401 even when logged in if: the license was accepted on another account, or the token is a *fine-grained* token without "read access to public gated repos". A classic *Read* token avoids the second. `HfApi().auth_check(repo)` shows the real state. Never paste a token into chat or files.
+- **Language model fallback** (`llm_mode()` in `server.py`): API key, else the logged-in `claude` CLI, else templates. The CLI path (`claude_cli`) must not use `--bare` (it skips the stored login) and needs `--input-format stream-json` + `--output-format stream-json` to pass base64 images; `--json-schema` gives `structured_output` in the result line. Tests set `MUSIC_GEN_LLM=none` so they never call a model.
 - The server does not serve videos or other static files; the page reads the video through the file chooser. A file picked in a different origin cannot be fetched by the page.
 - `requestAnimationFrame` pauses in hidden browser tabs, so playback position will not advance there; it is not a bug.
 - The page can be opened as a plain file (`file://`): there is no `/health`, so it uses the mock synth and the prompt assistant is disabled.

@@ -50,7 +50,8 @@ Defined in `index.html` (`HINTS`, `ui()`); all share model, seed inputs, prompt 
 | Before/after audio | `Export WAV` per version; `changedFrac` and `range` per version |
 | Requested change vs result | each edit's `instruction`, `range`, and `changedFrac` |
 | Prompt assistance | `suggest` (all alternatives shown), `use_suggestion` (which was picked), then `generate`/`edit` prompts (what was finally used) |
-| Humming as a seed | `hum` / `hum_clear` events (source, name, length; never the audio); `hum` and `follow` on each generated version |
+| Edit assistance (C3) | `suggest_edit` (range + the three instructions shown), `use_edit_suggestion`, then `edit.instruction` and `edit.augmented` |
+| Humming as a seed | `hum` / `hum_clear` events (source, name, length; never the audio); `hum_analysis` (measured tempo/key) and `spec` (what the merged spec took from the hum); `hum` and `follow` on each generated version |
 | Fit to video, quality, satisfaction, control (1 to 7 ratings) | **collected outside the tool** (questionnaire, interview) |
 
 ## Model choice
@@ -68,10 +69,20 @@ guide prompt construction, refine automatically, show alternatives, explain the 
 assistant returns three alternatives with reasons and the creator stays in control of the final prompt.
 Treat it as part of the system under test: if it is on in one condition it must be on in all of them.
 
+## Video analysis
+
+The clip is measured once (`/analyze`): motion, cuts, colour and visual tempo per second, plus a
+schema-constrained vision-model description (people, facial affect, valence/arousal per segment, key
+moments). Fixed rules turn these into a music spec (tempo, mode, energy arc, hit points, sections,
+density), and the language model only words that spec, for v1 prompts and for range edits, where the
+creator's words stay verbatim and one grounding clause is added. Every rule and its literature is in
+[video_to_prompt.md](video_to_prompt.md). This serves G1 (the video is the seed in a measurable way) and
+G3 (the "Grounded" line shows what the system added and why). It runs in all conditions.
+
 ## Known gaps relative to the proposal
 
 - Humming is a seed for Generate only; a hum cannot guide a range edit. How closely the engines follow a hum
   is unmeasured for real hums (weak for ACE-Step on one synthetic melody, see the README).
-- No explicit marker for the video's key moments; the creator uses the video strip and playhead.
-- The "why" explanation for real-model edits is minimal.
+- Key moments are marked and labelled on the timeline ruler, but long labels are cut short.
+- The "why" explanation for real-model edits is the grounding clause only; the model's own change is not explained.
 - No built-in questionnaire; ratings are gathered separately.

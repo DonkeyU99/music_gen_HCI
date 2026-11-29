@@ -82,11 +82,13 @@ Each Generate or range edit is one API call at 8 credits (US$0.08, per the
 [pricing page](https://docs.stability.ai/pricing) in November 2026); failed calls are not charged. Your audio
 and prompts are sent to Stability AI.
 
-**4. Optional: prompt assistant.** Set an Anthropic API key in the shell that runs the server (see
+**4. Optional: prompt assistant and video analysis.** Set an Anthropic API key in the shell that runs the
+server, or just be logged in to Claude Code on that machine (see
 [below](#prompt-assistant-video--intent--prompt)):
 
 ```bash
-ANTHROPIC_API_KEY=... .ace/.venv/bin/python server.py
+ANTHROPIC_API_KEY=... .ace/.venv/bin/python server.py     # API key
+.ace/.venv/bin/python server.py                           # no key: uses `claude` if logged in, else templates
 ```
 
 A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "peak" (the jump at about
@@ -105,12 +107,15 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
    ▶ plays the hum, ✕ removes it. Like the description, it can only change while generating is allowed
    (before v1, or on every turn in C2).
 3. **Timeline.** Click to seek and play. Drag to select a range (condition C3), or type exact start/end
-   seconds. Gray behind the waveform is the parent version and orange marks what changed.
+   seconds. Gray behind the waveform is the parent version; the regenerated part is drawn in orange with
+   its edges marked. Orange triangles on the ruler are key moments found in the video.
 4. **Edit the selected range.** Describe the change in plain words and press *Apply to range*. Only the
    range is regenerated; the page splices the model output back so the rest is sample-identical.
    The **Smooth to Abrupt** slider sets how the new music enters: smooth blends into its surroundings,
    abrupt cuts in sharply at the range edges and changes more (useful to land a peak exactly on a moment).
-   The default (0%) is the smooth behavior.
+   The default (0%) is the smooth behavior. With a video analysis, *Suggest edits for this range* proposes
+   three instructions tied to what happens in the selected seconds (a key moment, a rise or drop in
+   energy, a scene change); pick one or type your own.
 5. **Versions.** Each edit is a new version. The panel states what changed and where, and has *Before* /
    *After* playback of the changed region and *Revert*, which restores an older version as a new one.
 6. **Export.** *Export WAV* saves the current version. *Export log* saves the study log (below).
@@ -153,10 +158,17 @@ Type a participant id in the header, run a session, then press **Export log** to
 }
 ```
 
-Event types: `session_start`, `condition`, `reset`, `video`, `suggest`, `use_suggestion`, `hum`,
-`hum_clear`, `generate`, `edit`, `revert`, `view`, `play` (`version: "hum"` when the hum is played), `wait`.
-The hum's audio is never put in the log, only its source, file name and length. Active time can be derived as `sessionMs - waitingMs`;
+Event types: `session_start`, `condition`, `reset`, `video`, `analyze`, `suggest`, `use_suggestion`, `hum`,
+`hum_clear`, `generate`, `hum_analysis`, `spec`, `suggest_edit`, `use_edit_suggestion`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
+the hum is played), `wait`. The hum's audio is never put in the log, only its source, file name and length.
+Active time can be derived as `sessionMs - waitingMs`;
 before/after ratings and interviews are collected outside the tool.
+
+With the video analysis (below) the log also carries `analysis` (the music spec, the vision model's
+description and the per-second numbers), `analyze` events (`ms`, `spec`, `vlm`), `suggest.source`
+(`llm` or `template`) and, per edit, `augmented` and `augmentSource`: the instruction that actually went
+to the model and whether it was worded by the language model or by the rules. `prompt` on an edit stays the
+creator's own words.
 
 See [docs/design.md](docs/design.md) for how each design goal and measure maps to the code.
 
@@ -215,8 +227,43 @@ Explain: Strategies for Reducing Prompt Uncertainty In Multimodal Generative Sys
 refining prompts automatically, showing alternatives, and explaining how a prompt was interpreted. That
 paper is a review of 71 systems, not a specification of this pipeline.
 
-Requires `ANTHROPIC_API_KEY` in the server's environment (`ANTHROPIC_BASE_URL` is honoured). Which
-suggestion was shown, chosen and finally used is logged. Without a key the button is disabled.
+Which suggestion was shown, chosen and finally used is logged. The language model is picked in this order:
+
+1. `ANTHROPIC_API_KEY` in the server's environment (`ANTHROPIC_BASE_URL` is honoured): the Anthropic API.
+2. Otherwise, a logged-in [Claude Code](https://docs.anthropic.com/en/docs/claude-code) CLI on the same
+   machine (`claude login` once): the server runs `claude -p` with no tools and the same prompts and
+   schemas, billed to that account. The page header's `/health` shows `"llm": "api"` or `"cli"`.
+3. Otherwise, rule-based templates (one prompt from the video analysis; no vision description).
+
+`MUSIC_GEN_LLM=api|cli|none` forces one of them. For a study, fix it and note it in the report.
+
+### Video analysis (features → music spec → prompt)
+
+When the page is served by `server.py`, loading a clip also sends it once to `POST /analyze` (local only).
+The server measures motion, cuts, colour and a visual tempo per second (`video_features.py`), asks the
+vision model for a schema-constrained description (people, actions, facial affect, valence/arousal per
+segment, key moments; skipped without a key), and maps both to a **music spec** with fixed, cited rules:
+tempo, mode, a 5-level energy arc, hit points with a build-up, section boundaries and density. The Seed
+card shows a one-line summary. The spec then drives two things:
+
+- **Suggest prompts from video** words the spec as three prompts that share tempo, mode and arc and differ
+  in style, in fixed roles: *typical* (the conventional choice for this kind of video), *organic* (acoustic,
+  warmer) and *contrast* (a deliberately different mood). Each card shows the style label, the prompt and
+  why that style fits this clip. Without a language model three rule-based prompts are returned.
+- **Suggest edits for this range** (C3) proposes three short instructions from the facts of the selected
+  range only (energy at entry/exit, key moments inside it with their offset, scene changes), differing in
+  direction; without a language model three rule-based ones are returned.
+- **Apply to range** (C3) grounds the creator's words in the same range facts. The creator's words stay
+  verbatim and at most one clause is appended; the Versions panel shows the grounded instruction and why.
+- **A hum** (mic or file) is measured locally too (`hum_features.py`: tempo and key, numbers only). Where the
+  measurement is confident, its tempo and key replace the video's guess in the spec, since the track will be
+  generated from that hum; the energy arc and key moments still come from the video. The analysis line says
+  what followed the hum, and the three prompts all state its tempo and key.
+- The **mock synth** also reads the spec directly: its bar energy follows the arc and a riser leads into each
+  key moment, so the arc is audible even without a music model. Real models get it through the prompt text.
+
+The rules, their thresholds and the literature behind each are in [docs/video_to_prompt.md](docs/video_to_prompt.md).
+Needs `ffmpeg`/`ffprobe` on the PATH; the analysis runs in all conditions.
 
 ## Architecture
 
@@ -250,11 +297,15 @@ Key decisions:
 
 ```
 index.html              the whole front end: UI, timeline, versions, conditions, log, mock synth
-server.py               local server + engines (ACE-Step, Stable Audio 3) + prompt assistant
+server.py               local server + engines (ACE-Step, Stable Audio 3) + prompt assistant + video analysis routes
+video_features.py       video -> per-second features -> music spec (rules); range facts for grounded edits
+hum_features.py         hum -> tempo and key (numpy); merges them into the video's music spec
+docs/video_to_prompt.md the pipeline, every mapping rule with its threshold and literature
 scripts/setup_ace.sh    install ACE-Step 1.5 into .ace/ (pinned commit)
 scripts/setup_sa3.sh    install Stable Audio 3 into .sa3/ (pinned commit)
 samples/                tigers_dancing.mp4 test clip and the script that draws it
 tests/test_server.py    model-free tests for the server (fake engine)
+tests/test_video_features.py  feature extraction, mapping rules, hum analysis and the /analyze, /suggest, /augment, /suggest_edit, /analyze_hum, /spec routes (no network)
 docs/design.md          design goals, conditions and measures mapped to the code
 SKILL.md                guide for AI coding assistants and new contributors
 CLAUDE.md               short pointer to SKILL.md plus working rules
@@ -306,9 +357,11 @@ generate, drag a range, apply an edit, and confirm the "Changed" line reports on
 ## Privacy and safety
 
 - The server binds to `127.0.0.1` only. Your video stays on your machine, and so does your audio unless you use `--engine stability`.
-- With a local engine, the only data that leaves the machine is the 8 downscaled frames and the intent text, sent to the
-  Anthropic API when you press *Suggest prompts from video*. Do not use participant footage you are not
-  allowed to send to a third party.
+- The video is uploaded only to the local server (`127.0.0.1`) for analysis and deleted after it. With a local
+  engine, the only data that leaves the machine is downscaled frames (about 12, sampled at motion peaks and
+  cuts), the per-second numbers, the intent text and edit instructions, sent to the Anthropic API when a key is
+  set (or through the logged-in Claude Code CLI). Do not use participant footage you are not allowed to send
+  to a third party.
 - With `--engine stability`, prompts and the current track's audio (or the hum) are sent to Stability AI on
   every Generate and range edit.
 - A recorded hum is the participant's voice. It stays in the browser (and goes to the local server or the

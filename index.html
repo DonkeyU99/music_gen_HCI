@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Timeline Music Editor</title>
 <style>
-:root{--bg:#f6f6f4;--panel:#fff;--ink:#1b1b1a;--muted:#6b6b66;--line:#dcdcd6;--accent:#2f6fed;--accent-soft:rgba(47,111,237,.16);--changed:rgba(217,72,15,.24);--wave:#2f6fed;--ghost:#b8b8b0;--sub:#efefea}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--panel:#212120;--ink:#ecece8;--muted:#9a9a93;--line:#3a3a37;--accent:#6c9bff;--accent-soft:rgba(108,155,255,.2);--changed:rgba(255,138,80,.28);--wave:#6c9bff;--ghost:#5b5b55;--sub:#2a2a28}}
+:root{--bg:#f6f6f4;--panel:#fff;--ink:#1b1b1a;--muted:#6b6b66;--line:#dcdcd6;--accent:#2f6fed;--accent-soft:rgba(47,111,237,.16);--changed:rgba(217,72,15,.18);--changed-wave:#d9480f;--wave:#2f6fed;--ghost:#b8b8b0;--sub:#efefea}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--panel:#212120;--ink:#ecece8;--muted:#9a9a93;--line:#3a3a37;--accent:#6c9bff;--accent-soft:rgba(108,155,255,.2);--changed:rgba(255,138,80,.2);--changed-wave:#ff8a50;--wave:#6c9bff;--ghost:#5b5b55;--sub:#2a2a28}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,sans-serif}
 header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
@@ -38,10 +38,10 @@ ul{list-style:none;margin:0;padding:0}
 #detail p{margin:4px 0}
 #hint{background:var(--accent-soft);border-radius:6px;padding:6px 8px;margin-bottom:8px}
 #busy{display:none;color:var(--accent)}
-#sugg li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-top:6px;cursor:pointer}
-#sugg li:hover{border-color:var(--accent)}
-#sugg li.on{border-color:var(--accent);background:var(--accent-soft)}
-#sugg em{display:block;color:var(--muted);font-style:normal;font-size:12px;margin-top:2px}
+.sugg li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-top:6px;cursor:pointer}
+.sugg li:hover{border-color:var(--accent)}
+.sugg li.on{border-color:var(--accent);background:var(--accent-soft)}
+.sugg em{display:block;color:var(--muted);font-style:normal;font-size:12px;margin-top:2px}
 </style>
 </head>
 <body>
@@ -84,7 +84,7 @@ ul{list-style:none;margin:0;padding:0}
         <button id="clearSel" disabled>Clear</button>
         <span id="time" class="muted">0:00.0 / 0:00.0</span>
       </div>
-      <div class="muted" style="margin-top:6px">Click to seek. In C3, drag to select a range. Gray = parent version, orange = what changed.</div>
+      <div class="muted" style="margin-top:6px">Click to seek. In C3, drag to select a range. Gray = parent version, orange = the part that was regenerated. ▲ marks a key moment in the video.</div>
     </div>
   </div>
 
@@ -92,10 +92,11 @@ ul{list-style:none;margin:0;padding:0}
     <div class="card">
       <h2>1 · Seed</h2>
       <div id="hint"></div>
+      <div id="analysis" class="muted" style="margin-bottom:6px;display:none"></div>
       <input id="intent" style="width:100%" placeholder="Rough intent (optional), e.g. calm, nostalgic, peak when she jumps">
       <div class="row"><button id="suggestBtn" disabled>Suggest prompts from video</button>
         <span class="muted" id="suggestNote">needs server.py</span></div>
-      <ul id="sugg"></ul>
+      <ul id="sugg" class="sugg"></ul>
       <textarea id="prompt" style="margin-top:8px" placeholder="Describe the music, e.g. chill, warm, 96 bpm, soft piano feel, no drums">upbeat, bright, energetic travel vlog</textarea>
       <div class="row"><button id="recBtn">● Record hum</button>
         <input type="file" id="humFile" accept="audio/*" style="max-width:190px">
@@ -112,6 +113,10 @@ ul{list-style:none;margin:0;padding:0}
 
     <div class="card">
       <h2>2 · Edit the selected range</h2>
+      <div class="row" style="margin:0 0 6px"><button id="editSuggestBtn" disabled>Suggest edits for this range</button>
+        <span class="muted" id="editSuggestNote"></span></div>
+      <ul id="editSugg" class="sugg" style="margin-bottom:6px"></ul>
+      <label class="muted" for="instr">Describe the change for the selected range (type here)</label>
       <textarea id="instr" placeholder="e.g. build up to a big peak, more intense with a riser" disabled></textarea>
       <div class="row" title="Smooth blends the new music into its surroundings; abrupt cuts in sharply at the range edges and changes it more.">
         <label class="muted" for="abrupt">Smooth</label>
@@ -145,25 +150,38 @@ const mtof = m => 440 * 2 ** ((m - 69) / 12);
 function mulberry32(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
-function newScore(prompt, dur) {
+const LEVEL_ENERGY = {1: .15, 2: .3, 3: .5, 4: .72, 5: .92};  // the 5 dynamics levels of video_features.py
+const LEVEL_RE = [[/sparse and quiet/, 1], [/soft and laid back/, 2], [/steady groove/, 3], [/driving and building/, 4], [/full and climactic/, 5]];
+function newScore(prompt, dur, spec = null) {
   const t = prompt.toLowerCase(), has = r => r.test(t), seed = newSeed(), rng = mulberry32(seed);
   const bpm = t.match(/(\d{2,3})\s*bpm/);
-  const tempo = bpm ? clamp(+bpm[1], 60, 180)
+  const tempo = bpm ? clamp(+bpm[1], 60, 180) : spec ? spec.bpm
     : has(/fast|upbeat|energetic|dance|punchy/) ? 124 : has(/slow|chill|calm|relax|lo-?fi|ambient/) ? 84 : 104;
   const base = has(/energetic|upbeat|intense|dance|driving|epic/) ? .7 : has(/calm|chill|soft|ambient|relax|gentle/) ? .3 : .5;
   const n = Math.ceil(dur / (240 / tempo));
-  const bars = Array.from({length: n}, (_, i) => ({
-    energy: clamp(base + (rng() - .5) * .2 - (i === 0 ? .2 : 0) - (i === n - 1 ? .2 : 0), .05, 1),
-    drums: !has(/no drums|without drums|ambient|no percussion/), bass: true,
-    arp: !has(/no arp|no melody/), pad: true, riser: false, seed: (rng() * 2 ** 31) | 0}));
-  const minor = has(/sad|dark|moody|melanch|minor|tense|cinematic/);
+  const barDur = 240 / tempo;
+  // with a video analysis the bar energy follows the spec's arc (level 1-5 per time span) and a riser
+  // leads into each key moment; otherwise a flat base read from the prompt words
+  const levelAt = tm => { const seg = spec && spec.arc.find(([a, b]) => a <= tm && tm < b); return seg ? seg[2] : null; };
+  const hitBars = new Set((spec ? spec.hits : []).map(h => clamp(Math.floor(h.t / barDur), 0, n - 1)));
+  const bars = Array.from({length: n}, (_, i) => {
+    const lv = levelAt((i + .5) * barDur), e = lv ? LEVEL_ENERGY[lv] : base;
+    return {energy: clamp(e + (rng() - .5) * .1 - (!lv && i === 0 ? .2 : 0) - (!lv && i === n - 1 ? .2 : 0), .05, 1),
+            drums: !has(/no drums|without drums|ambient|no percussion/), bass: true,
+            arp: !has(/no arp|no melody/), pad: true, riser: hitBars.has(i + 1), seed: (rng() * 2 ** 31) | 0}; });
+  const minor = spec ? spec.mode === 'minor' : has(/sad|dark|moody|melanch|minor|tense|cinematic/);
   return {score: {tempo, root: 48 + seed % 12, minor, dur, bars},
-          desc: `${tempo} bpm, ${minor ? 'minor' : 'major'}, base energy ${base}`};
+          desc: spec ? `${tempo} bpm, ${minor ? 'minor' : 'major'}, energy follows the video's arc (levels ${spec.arc.map(a => a[2]).join('→')}), risers into ${hitBars.size} key moment(s)`
+                     : `${tempo} bpm, ${minor ? 'minor' : 'major'}, base energy ${base}`};
 }
 
 function parseEdit(text, abrupt = 0) {
   const t = text.toLowerCase(), has = r => r.test(t), p = {}, notes = [];
-  if (has(/calm|soft|quiet|gentle|mellow|chill|subtle|relax|less (intense|energy)/)) { p.energy = +(.25 - .17 * abrupt).toFixed(2); notes.push(`energy → low (${p.energy})`); }
+  // the controlled energy words of the analysis: "from X to Y" becomes a ramp across the range
+  const lv = LEVEL_RE.filter(([re]) => re.test(t)).map(([re, l]) => [t.search(re), l]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  if (lv.length >= 2 && has(/\b(from|rises?|settles?|build up|up to)\b/)) { p.energyFrom = LEVEL_ENERGY[lv[0]]; p.energy = LEVEL_ENERGY[lv[lv.length - 1]]; notes.push(`energy ramps ${p.energyFrom} → ${p.energy}`); }
+  else if (lv.length) { p.energy = LEVEL_ENERGY[lv[lv.length - 1]]; notes.push(`energy → level ${lv[lv.length - 1]} (${p.energy})`); }
+  else if (has(/calm|soft|quiet|gentle|mellow|chill|subtle|relax|less (intense|energy)/)) { p.energy = +(.25 - .17 * abrupt).toFixed(2); notes.push(`energy → low (${p.energy})`); }
   else if (has(/peak|climax|intens|energ|louder|bigger|punch|hype|epic|big/)) { p.energy = +(.95 + .05 * abrupt).toFixed(2); notes.push(`energy → high (${p.energy})`); }
   if (has(/build|rise|riser|tension|swell/)) { p.riser = true; notes.push('riser into the last bar of the range'); }
   for (const [k, re] of [['drums', 'drums?|percussion'], ['bass', 'bass'], ['arp', 'arp|arpeggio|melody'], ['pad', 'pad|strings']]) {
@@ -177,15 +195,16 @@ function parseEdit(text, abrupt = 0) {
 function applyPatch(score, s, e, patch) {
   const barDur = 240 / score.tempo, n = score.bars.length;
   const first = clamp(Math.floor(s / barDur), 0, n - 1), last = clamp(Math.ceil(e / barDur) - 1, first, n - 1);
-  const {riser, ...rest} = patch;
+  const {riser, energyFrom, ...rest} = patch;
+  const ramp = i => energyFrom == null || last === first ? rest.energy : energyFrom + (rest.energy - energyFrom) * (i - first) / (last - first);
   return {...score, bars: score.bars.map((b, i) => i < first || i > last ? b
-    : {...b, ...rest, seed: newSeed(), riser: riser && i === last ? true : b.riser})};
+    : {...b, ...rest, ...(rest.energy != null ? {energy: ramp(i)} : {}), seed: newSeed(), riser: riser && i === last ? true : b.riser})};
 }
 
 async function render(score) {
   const oc = new OfflineAudioContext(1, Math.ceil(score.dur * SR), SR);
   const master = oc.createGain(); master.gain.value = .55;
-  const comp = oc.createDynamicsCompressor(); master.connect(comp); comp.connect(oc.destination);
+  const comp = oc.createDynamicsCompressor(); comp.threshold.value = -6; comp.ratio.value = 2; master.connect(comp); comp.connect(oc.destination);
   const nb = oc.createBuffer(1, SR * 4, SR), nd = nb.getChannelData(0), nr = mulberry32(7);
   for (let i = 0; i < nd.length; i++) nd[i] = nr() * 2 - 1;
   const beat = 60 / score.tempo, barDur = beat * 4;
@@ -196,26 +215,28 @@ async function render(score) {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + atk);
     g.gain.setValueAtTime(peak, t + Math.max(atk, dur - rel)); g.gain.linearRampToValueAtTime(0, t + dur);
   }
+  let dest = master;  // the current bar's gain stage; bar energy scales everything in it
   function tone(type, f, t, dur, peak, {atk = .01, rel = .1, lp = 0} = {}) {
     const o = oc.createOscillator(), g = oc.createGain(); o.type = type; o.frequency.value = f;
     let out = o;
     if (lp) { const l = oc.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = lp; o.connect(l); out = l; }
-    out.connect(g); g.connect(master); env(g, t, atk, dur, rel, peak); o.start(t); o.stop(t + dur + .05);
+    out.connect(g); g.connect(dest); env(g, t, atk, dur, rel, peak); o.start(t); o.stop(t + dur + .05);
   }
   function noise(t, dur, peak, type, freq, rng, {loop = false, sweep = 0} = {}) {
     const s = oc.createBufferSource(), f = oc.createBiquadFilter(), g = oc.createGain();
     s.buffer = nb; s.loop = loop; f.type = type; f.frequency.value = freq;
     if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + dur);
-    s.connect(f); f.connect(g); g.connect(master);
+    s.connect(f); f.connect(g); g.connect(dest);
     g.gain.setValueAtTime(peak, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
     s.start(t, rng() * 3, dur);
   }
 
   score.bars.forEach((b, i) => {
     const t0 = i * barDur, rng = mulberry32(b.seed), e = b.energy;
+    dest = oc.createGain(); dest.gain.value = .3 + .7 * e; dest.connect(master);   // quiet bars are quiet, loud bars loud
     const root = score.root + prog[i % 4], chord = qual[i % 4].map(x => root + x);
     if (b.pad) for (const m of chord) tone('sawtooth', mtof(m + 12), t0, barDur + .2, .035 * (.5 + e), {atk: .25, rel: .3, lp: 700 + 1800 * e});
-    if (b.bass) for (let k = 0; k < 4; k += e > .7 ? .5 : 2) tone('triangle', mtof(root - 12), t0 + k * beat, beat * .45, .22, {atk: .01, rel: .1});
+    if (b.bass) for (let k = 0; k < 4; k += e > .7 ? .5 : e > .4 ? 1 : 2) tone('triangle', mtof(root - 12), t0 + k * beat, beat * .45, .1 + .14 * e, {atk: .01, rel: .1});
     if (b.arp) {
       const step = e > .6 ? beat / 4 : beat / 2;
       for (let k = 0; k < 4 * beat / step; k++) {
@@ -224,15 +245,15 @@ async function render(score) {
         tone('triangle', mtof(m), t0 + k * step, step * 1.4, .05 + .07 * e, {atk: .005, rel: step, lp: 2500 + 3000 * e});
       }
     }
-    if (b.drums && e > .2) for (let k = 0; k < 4; k++) {
+    if (b.drums && e > .3) for (let k = 0; k < 4; k++) {   // no drums at all in the quietest bars
       const t = t0 + k * beat;
       if (e > .45 || k % 2 === 0) { // kick
         const o = oc.createOscillator(), g = oc.createGain(); o.frequency.setValueAtTime(130, t);
         o.frequency.exponentialRampToValueAtTime(45, t + .12); o.connect(g); g.connect(master);
         g.gain.setValueAtTime(.45 * (.5 + e * .5), t); g.gain.exponentialRampToValueAtTime(.001, t + .22); o.start(t); o.stop(t + .25);
       }
-      if (e > .5 && k % 2 === 1) noise(t, .15, .22, 'bandpass', 1800, rng);
-      for (let h = 0; h < (e > .8 ? 4 : 2); h++) noise(t + h * beat / (e > .8 ? 4 : 2), .05, .03 + .07 * e, 'highpass', 7000, rng);
+      if (e > .5 && k % 2 === 1) noise(t, .15, .22 + .15 * e, 'bandpass', 1800, rng);   // snare from level 4 up
+      if (e > .4) for (let h = 0; h < (e > .8 ? 4 : 2); h++) noise(t + h * beat / (e > .8 ? 4 : 2), .05, .03 + .07 * e, 'highpass', 7000, rng);
     }
     if (b.riser) noise(t0, barDur, .5, 'bandpass', 400, rng, {loop: true, sweep: 6000});
   });
@@ -259,9 +280,9 @@ function loopTo(buf, n) { // repeat (or cut) a buffer to exactly n samples
 }
 
 const mockBackend = {
-  async generate({prompt, dur, hum = null, follow = .5}) {
+  async generate({prompt, dur, spec = null, hum = null, follow = .5}) {
     await sleep(LATENCY_MS.generate);
-    const {score, desc} = newScore(prompt, dur), buffer = await render(score);
+    const {score, desc} = newScore(prompt, dur, spec), buffer = await render(score);
     if (!hum) return {score, desc, buffer};
     // stand-in only: the synth can't follow a melody, so the hum is mixed in, louder the closer it should follow
     const o = buffer.getChannelData(0), h = hum.getChannelData(0);
@@ -306,14 +327,14 @@ const serverBackend = {
     return {buffer: splice(base.buffer, gen, s, e, fadeFor(abrupt)), desc: `${r.headers.get('X-Model')}: “${instruction}”`, score: null};
   }
 };
-let backend = mockBackend, canSuggest = false;
+let backend = mockBackend, canSuggest = false, canAnalyze = false;
 if (location.protocol.startsWith('http')) {
   fetch('/health').then(r => r.json()).then(h => {
     if (h.model && !location.search.includes('mock')) {
       backend = serverBackend; modelName = h.model;
       $('backendLabel').textContent = `· ${h.model}`; $('cues').style.display = 'none';
     }
-    canSuggest = h.suggest; ui();
+    canSuggest = h.suggest || h.analyze; canAnalyze = !!h.analyze; ui();
   }).catch(() => {});
 }
 
@@ -323,7 +344,8 @@ if (location.protocol.startsWith('http')) {
 const $ = id => document.getElementById(id);
 const S = {cond: 'C3', dur: 30, versions: [], view: -1, sel: null, pos: 0, busy: false, playing: false,
            thumbs: [], thumbTok: 0, log: [], t0: Date.now(), waitMs: 0, videoUrl: null, suggestions: [], chosen: -1, suggestErr: '',
-           hum: null, humErr: ''};  // hum: {buffer, source: 'mic' | 'file', name, dur}
+           analysis: null, analysisNote: '', editSuggestions: [], editChosen: -1, editSuggestRange: null, editSuggestErr: '',
+           hum: null, humErr: '', humFeatures: null};  // hum: {buffer, source: 'mic' | 'file', name, dur}; humFeatures: tempo/key from /analyze_hum
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const cur = () => S.versions[S.view];
 const log = (type, data = {}) => S.log.push({t: Date.now() - S.t0, type, ...data});
@@ -421,7 +443,19 @@ function draw() {
     const bars = (p, col) => { g.fillStyle = col; for (let px = 0; px < W; px++) { const a = p[Math.min(N - 1, Math.floor(px / W * N))] * scale; g.fillRect(px, mid - a, 1, 2 * a || 1); } };
     if (par) bars(par.peaks, c('--ghost'));
     bars(v.peaks, c('--wave'));
-    g.fillStyle = c('--changed'); for (const [a, b] of v.diff.segs) g.fillRect(x(a), waveY, x(b) - x(a), waveH);
+    for (const [a, b] of v.diff.segs) {  // the regenerated part: tinted band, its new waveform in orange, edges and a label
+      g.save(); g.beginPath(); g.rect(x(a), waveY, x(b) - x(a), waveH); g.clip(); bars(v.peaks, c('--changed-wave')); g.restore();
+      g.fillStyle = c('--changed'); g.fillRect(x(a), waveY, x(b) - x(a), waveH);
+      g.fillStyle = c('--changed-wave'); g.fillRect(x(a), waveY, 2, waveH); g.fillRect(x(b) - 2, waveY, 2, waveH);
+      if (x(b) - x(a) > 70) { g.font = 'bold 11px system-ui'; g.fillText(`${v.id} regenerated`, x(a) + 6, waveY + 13); }
+    }
+  }
+  // key moments from the video analysis
+  if (S.analysis) for (const h of S.analysis.spec.hits) {
+    const px = x(h.t); g.fillStyle = c('--changed-wave'); g.beginPath(); g.moveTo(px, THUMB_H + 2); g.lineTo(px - 5, THUMB_H + RULER_H - 2); g.lineTo(px + 5, THUMB_H + RULER_H - 2); g.fill();
+    const label = h.event.length > 22 ? h.event.slice(0, 21) + '…' : h.event; g.font = '10px system-ui';
+    const w = g.measureText(label).width + 6, lx = Math.min(px + 7, W - w);
+    g.fillStyle = c('--sub'); g.fillRect(lx - 3, THUMB_H + 3, w, RULER_H - 6); g.fillStyle = c('--changed-wave'); g.fillText(label, lx, THUMB_H + 13);
   }
   // selection and playhead
   if (S.sel) { g.fillStyle = c('--accent-soft'); g.fillRect(x(S.sel[0]), 0, x(S.sel[1]) - x(S.sel[0]), H); g.fillStyle = c('--accent'); g.fillRect(x(S.sel[0]), 0, 4, H); g.fillRect(x(S.sel[1]) - 4, 0, 4, H); }
@@ -452,7 +486,7 @@ async function run(kind, fn) {
 $('gen').onclick = async () => {
   stop(); const prompt = $('prompt').value.trim(), parent = S.versions.length ? S.view : null;
   const h = S.hum, follow = h ? +$('follow').value / 100 : null, hum = h && {source: h.source, name: h.name, dur: h.dur};
-  const r = await run('generate', () => backend.generate({prompt, dur: S.dur, follow, hum: h && loopTo(h.buffer, Math.round(S.dur * SR))}));
+  const r = await run('generate', () => backend.generate({prompt, dur: S.dur, spec: S.analysis ? S.analysis.spec : null, follow, hum: h && loopTo(h.buffer, Math.round(S.dur * SR))}));
   addVersion({parent, kind: S.versions.length ? 'regenerate' : 'generate', prompt, hum, follow, desc: r.desc, score: r.score, buffer: r.buffer, label: h ? 'full track, from hum' : 'full track'});
   log('generate', {version: cur().id, prompt, hum, follow}); ui();
 };
@@ -466,8 +500,9 @@ async function setHum(ab, source, name) {
     let peak = 0; for (const x of d) peak = Math.max(peak, Math.abs(x));
     if (peak < 1e-3) throw new Error('it is silent');
     for (let i = 0; i < d.length; i++) d[i] *= .9 / peak;  // phone and laptop mics record quietly
-    S.hum = {buffer, source, name, dur: buffer.duration}; S.humErr = '';
+    S.hum = {buffer, source, name, dur: buffer.duration}; S.humErr = ''; S.humFeatures = null;
     log('hum', {source, name, dur: buffer.duration});
+    if (canAnalyze) analyzeHum(buffer);
   } catch (e) { S.humErr = `Couldn't use that audio: ${e.message}`; }
   ui();
 }
@@ -490,20 +525,46 @@ $('recBtn').onclick = async () => {
 };
 $('humFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await setHum(await f.arrayBuffer(), 'file', f.name); };
 $('humPlay').onclick = () => play(S.hum.buffer, 0, S.hum.dur, 'hum');
-$('humClear').onclick = () => { S.hum = null; log('hum_clear'); ui(); };
+$('humClear').onclick = () => { S.hum = null; S.humFeatures = null; log('hum_clear'); refreshSpec(); };
+// The hum's tempo and key are measured locally (numbers only) and, where confident, override the video's guess
+// in the music spec (hum_features.py, docs/video_to_prompt.md 4.3). The spec the page uses is always S.analysis.spec.
+async function analyzeHum(buffer) {
+  const t = Date.now();
+  try {
+    const h = await (await call('/analyze_hum', {method: 'POST', body: wavBlob(buffer)})).json();
+    if (S.hum && S.hum.buffer === buffer) { S.humFeatures = h; log('hum_analysis', {ms: Date.now() - t, ...h, pitch_classes: undefined}); }
+  } catch (e) { log('hum_analysis', {ms: Date.now() - t, error: e.message}); }
+  refreshSpec();
+}
+async function refreshSpec() {
+  const a = S.analysis;
+  if (a) {
+    try {
+      const r = S.humFeatures ? await (await call('/spec', {method: 'POST', body: JSON.stringify({spec: a.videoSpec, hum: S.humFeatures})})).json()
+                              : {spec: a.videoSpec, summary: a.videoSummary};
+      a.spec = r.spec; a.summary = r.summary;
+      if (S.humFeatures) log('spec', {bpm: r.spec.bpm, bpm_source: r.spec.bpm_source, mode: r.spec.mode, key: r.spec.key, humApplied: r.spec.hum && r.spec.hum.applied});
+    } catch (e) { a.spec = a.videoSpec; a.summary = a.videoSummary; }
+  }
+  ui();
+}
 $('follow').oninput = () => { $('followVal').textContent = $('follow').value + '%'; };
 $('edit').onclick = async () => {
   stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100;
-  const r = await run('edit', () => backend.edit({base, range, instruction, abrupt}));
-  addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`});
-  log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt}); ui();
+  const r = await run('edit', async () => {
+    // ground the creator's words in the facts of this range (docs/video_to_prompt.md, stage D); the words stay verbatim
+    const g = S.analysis ? await ground(range, instruction) : null;
+    return {...await backend.edit({base, range, instruction: g ? g.instruction : instruction, abrupt}), grounded: g};
+  });
+  addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`, grounded: r.grounded});
+  log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source}); ui();
 };
 function revertTo(i) {
   stop(); const t = S.versions[i];
   addVersion({parent: S.view, kind: 'revert', prompt: '', desc: `restored ${t.id}`, score: t.score, buffer: t.buffer, label: `revert to ${t.id}`});
   log('revert', {version: cur().id, to: t.id}); ui();
 }
-function reset() { stop(); S.versions = []; S.view = -1; S.sel = null; S.pos = 0; log('reset'); ui(); }
+function reset() { stop(); S.versions = []; S.view = -1; S.sel = null; S.pos = 0; S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; log('reset'); ui(); }
 
 $('reset').onclick = reset;
 $('cond').onchange = e => {
@@ -520,19 +581,58 @@ $('abrupt').oninput = () => { $('abruptVal').textContent = $('abrupt').value + '
 $('exportWav').onclick = () => download(wavBlob(cur().buffer), `${cur().id}.wav`);
 $('exportLog').onclick = () => download(new Blob([JSON.stringify({
   participant: $('pid').value, condition: S.cond, sessionMs: Date.now() - S.t0, waitingMs: S.waitMs, backend: modelName || 'mock',
-  versions: S.versions.map(({id, parent, kind, prompt, range, abrupt, hum, follow, desc, label, diff}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, range, abrupt, hum, follow, desc, label, changedFrac: diff.frac})),
+  versions: S.versions.map(({id, parent, kind, prompt, range, abrupt, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, range, abrupt, hum, follow, desc, label, changedFrac: diff.frac,
+    augmented: grounded ? grounded.instruction : undefined, augmentSource: grounded ? grounded.source : undefined})),
+  analysis: S.analysis ? {spec: {...S.analysis.spec, fused: undefined}, vlm: S.analysis.vlm, low: S.analysis.low} : null,
+  hum: S.humFeatures,
   events: S.log}, null, 2)], {type: 'application/json'}), `log_${$('pid').value || 'anon'}_${S.cond}.json`);
 $('dur').onchange = e => { if (S.versions.length) { e.target.value = S.dur; return; } S.dur = clamp(+e.target.value || 30, 5, 90); draw(); };
 
 $('videoFile').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   reset(); const url = S.videoUrl = URL.createObjectURL(f); vid.src = url;
-  S.suggestions = []; S.chosen = -1; S.suggestErr = '';
+  S.suggestions = []; S.chosen = -1; S.suggestErr = ''; S.analysis = null; S.analysisNote = '';
   vid.onloadedmetadata = () => {
     hasVideo = true; S.dur = Math.min(90, Math.round(vid.duration * 10) / 10);
     vid.style.display = 'block'; $('noVideo').style.display = 'none'; makeThumbs(url); log('video', {name: f.name, dur: S.dur}); ui();
+    if (canAnalyze) analyzeClip(f);
   };
 };
+// Video analysis: the clip goes to the local server once; stage A (numbers), B (vision model, if a key is
+// set) and C (rules) produce a music spec that /suggest and /augment then word. Runs in the background.
+async function analyzeClip(f) {
+  const t = Date.now(); S.analysisNote = 'analysing the clip…'; ui();
+  try {
+    const a = await (await call('/analyze?' + new URLSearchParams({name: f.name}), {method: 'POST', body: f})).json();
+    a.videoSpec = a.spec; a.videoSummary = a.summary; S.analysis = a; S.analysisNote = '';
+    log('analyze', {ms: Date.now() - t, spec: {...a.spec, fused: undefined}, vlm: !!a.vlm, vlmError: a.vlm_error, summary: a.summary});
+  } catch (e) { S.analysisNote = 'analysis failed: ' + e.message; log('analyze', {ms: Date.now() - t, error: e.message}); }
+  refreshSpec();
+}
+$('editSuggestBtn').onclick = async () => {
+  const range = [...S.sel]; S.editSuggestErr = '';
+  try {
+    const r = await run('suggest_edit', async () =>
+      (await call('/suggest_edit', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, seed_prompt: S.versions[0].prompt})})).json());
+    S.editSuggestions = r.suggestions; S.editChosen = -1; S.editSuggestRange = range;
+    log('suggest_edit', {range, suggestions: r.suggestions, source: r.source});
+  } catch (e) { S.editSuggestErr = e.message; }
+  ui();
+};
+function renderEditSugg() {
+  const ul = $('editSugg'); ul.textContent = '';
+  S.editSuggestions.forEach((s, i) => {
+    const li = document.createElement('li'); li.className = i === S.editChosen ? 'on' : ''; li.append(s.instruction);
+    const em = document.createElement('em'); em.textContent = s.why; li.append(em);
+    li.onclick = () => { S.editChosen = i; $('instr').value = s.instruction; log('use_edit_suggestion', {index: i, instruction: s.instruction, range: S.editSuggestRange}); ui(); };
+    ul.append(li);
+  });
+}
+async function ground(range, instruction) {
+  try {
+    return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, instruction, seed_prompt: S.versions[0].prompt})})).json();
+  } catch (e) { return null; }
+}
 async function makeThumbs(url) {
   const tok = ++S.thumbTok, v = document.createElement('video'); v.muted = true; v.src = url; S.thumbs = [];
   await new Promise(r => v.onloadeddata = r);
@@ -560,19 +660,23 @@ $('suggestBtn').onclick = async () => {
   const intent = $('intent').value.trim(); S.suggestErr = '';
   try {
     const r = await run('suggest', async () => {
-      const frames = S.videoUrl ? await sampleFrames(S.videoUrl) : [];
-      return (await call('/suggest', {method: 'POST', body: JSON.stringify({intent, duration: S.dur, frames})})).json();
+      // with an analysis the server words the music spec; without, it reads frames sampled here
+      const frames = S.videoUrl && !S.analysis ? await sampleFrames(S.videoUrl) : [];
+      const analysis = S.analysis ? {spec: S.analysis.spec} : null;
+      return (await call('/suggest', {method: 'POST', body: JSON.stringify({intent, duration: S.dur, frames, analysis})})).json();
     });
-    S.suggestions = r.suggestions; S.chosen = -1; log('suggest', {intent, suggestions: r.suggestions});
+    S.suggestions = r.suggestions; S.chosen = -1; log('suggest', {intent, suggestions: r.suggestions, source: r.source || 'frames', withAnalysis: !!S.analysis});
   } catch (e) { S.suggestErr = e.message; }
   ui();
 };
 function renderSugg() {
   const ul = $('sugg'); ul.textContent = '';
   S.suggestions.forEach((s, i) => {
-    const li = document.createElement('li'); li.className = i === S.chosen ? 'on' : ''; li.append(s.prompt);
+    const li = document.createElement('li'); li.className = i === S.chosen ? 'on' : '';
+    if (s.style) { const b = document.createElement('b'); b.textContent = s.style; li.append(b, s.role ? ` · ${s.role}` : ''); }
+    const pr = document.createElement('span'); pr.className = s.style ? 'muted' : ''; pr.style.display = 'block'; pr.textContent = s.prompt; li.append(pr);
     const em = document.createElement('em'); em.textContent = s.why; li.append(em);
-    li.onclick = () => { S.chosen = i; $('prompt').value = s.prompt; log('use_suggestion', {index: i, prompt: s.prompt}); ui(); };
+    li.onclick = () => { S.chosen = i; $('prompt').value = s.prompt; log('use_suggestion', {index: i, prompt: s.prompt, role: s.role, style: s.style}); ui(); };
     ul.append(li);
   });
 }
@@ -602,11 +706,20 @@ function ui() {
   $('follow').disabled = !h || !canSeed; $('followVal').textContent = $('follow').value + '%';
   $('humInfo').textContent = S.humErr || (rec ? `Recording… hum along, then press Stop (stops by itself at ${fmt(S.dur)}).`
     : h ? `Hum: ${h.source === 'mic' ? 'mic recording' : h.name}, ${h.dur.toFixed(1)} s${h.dur < S.dur - .05 ? ', loops to fill the track' : h.dur > S.dur + .05 ? ', cut to the track length' : ''}.`
-    : 'Optional: hum a melody or load a recording to steer Generate.');
-  $('suggestNote').textContent = S.suggestErr || (!canSuggest ? 'needs server.py with ANTHROPIC_API_KEY' : S.videoUrl ? '' : 'no video loaded, using the intent only');
+    : 'Optional: hum a melody or load a recording to steer Generate.')
+    + (h && S.humFeatures ? ` Measured: ${S.humFeatures.bpm ? S.humFeatures.bpm + ' bpm' : 'tempo unclear'}, ${S.humFeatures.key || 'key unclear'}${S.analysis ? ' (merged into the video analysis below)' : ''}.` : '');
+  $('suggestNote').textContent = S.suggestErr || (!canSuggest ? 'needs server.py with ANTHROPIC_API_KEY or a Claude Code login' : S.videoUrl ? '' : 'no video loaded, using the intent only');
+  const an = $('analysis'), a = S.analysis;
+  an.style.display = a || S.analysisNote ? 'block' : 'none';
+  an.textContent = a ? `Video analysis${a.vlm ? '' : ' (numbers only, no vision model)'}: ${a.summary}` : S.analysisNote;
   renderSugg();
+  const selOk = !!S.sel && S.sel[1] - S.sel[0] >= .5;
+  if (S.editSuggestRange && (!S.sel || S.sel[0] !== S.editSuggestRange[0] || S.sel[1] !== S.editSuggestRange[1])) { S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; }
+  $('editSuggestBtn').disabled = !canEdit || !selOk || !S.analysis;
+  $('editSuggestNote').textContent = S.editSuggestErr || (canEdit && !S.analysis ? 'needs a video analysis' : canEdit && !selOk ? 'select a range first' : '');
+  renderEditSugg();
   $('instr').disabled = !canEdit;
-  $('edit').disabled = !canEdit || !S.sel || S.sel[1] - S.sel[0] < .5;
+  $('edit').disabled = !canEdit || !selOk;
   for (const id of ['selS', 'selE', 'clearSel', 'abrupt']) $(id).disabled = !canEdit;
   $('abruptVal').textContent = $('abrupt').value + '%';
   $('selS').value = S.sel ? S.sel[0] : ''; $('selE').value = S.sel ? S.sel[1] : '';
@@ -631,6 +744,7 @@ function renderVersions() {
   if (!v) { d.textContent = 'Nothing generated yet.'; return; }
   const p = (label, text) => { const e = document.createElement('p'); const b = document.createElement('b'); b.textContent = label + ' '; e.append(b, text); d.append(e); };
   p('What:', v.desc);
+  if (v.grounded) p('Grounded:', `${v.grounded.instruction} (${v.grounded.source.startsWith('llm') ? 'worded by the language model' : 'rule-based'}: ${v.grounded.why})`);
   if (v.parent != null) {
     const par = S.versions[v.parent], pct = Math.round(v.diff.frac * 100);
     p('Changed:', v.diff.segs.length ? `${v.diff.segs.map(([a, b]) => `${fmt(a)}–${fmt(b)}`).join(', ')} (${pct}% of the track). ${pct > 90 ? 'Everything changed.' : 'The rest is identical.'}` : `nothing differs from ${par.id}.`);

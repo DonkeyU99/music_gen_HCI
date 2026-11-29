@@ -6,9 +6,21 @@
         abrupt in [0, 1] (default 0): 0 blends smoothly into the surroundings, 1 cuts in sharply and changes more
     POST /hum?prompt=&follow=   (body: WAV of a hum or recording, already looped to the track length) -> WAV of
         the same length (audio-to-audio); follow in [0, 1] (default 0.5): 0 uses it as a loose hint, 1 stays close
-    POST /suggest {intent, duration, frames:[{t, jpeg}]} -> {suggestions:[{prompt, why}]}
-        Claude reads frames sampled from the clip and proposes starting prompts.
-        Needs ANTHROPIC_API_KEY (ANTHROPIC_BASE_URL is honoured).
+    POST /analyze   (body: the video file)  -> {low, vlm, spec, summary}   see docs/video_to_prompt.md
+        Stage A (numpy) + B (Claude vision, if a key is set) + C (rules) once per clip.
+    POST /suggest {intent, duration, analysis?, frames?:[{t, jpeg}]} -> {suggestions:[{prompt, why, style, role}]}
+        With `analysis`, Claude words the music spec (stage D); without, the older frames-only path.
+        Without a language model it returns three template prompts built from the spec.
+    POST /augment {analysis, range:[s, e], instruction, seed_prompt} -> {instruction, used_facts, why, source}
+        Grounds a range edit in the facts of that range. Falls back to a rule-based sentence without a model.
+    POST /suggest_edit {analysis, range:[s, e], seed_prompt} -> {suggestions:[{instruction, why}], source}
+        Three edit instructions derived from the facts of the selected range.
+    POST /analyze_hum (body: WAV of the hum) -> {bpm, bpm_conf, key, mode, mode_conf, ...}   numbers only, local
+    POST /spec {spec, hum} -> {spec, summary}   the video spec with the hum's tempo and key applied where confident
+
+    Language model for the Claude stages, in order: the Anthropic API when ANTHROPIC_API_KEY is set
+    (ANTHROPIC_BASE_URL is honoured), else the locally logged-in Claude Code CLI (`claude -p`), else rule-based
+    templates. MUSIC_GEN_LLM=api|cli|none forces one of them (default: auto).
 
 Engines (each runs in its own virtual environment, see scripts/):
     .ace/.venv/bin/python server.py                 ACE-Step 1.5, MIT, no login (default)
@@ -17,12 +29,15 @@ Engines (each runs in its own virtual environment, see scripts/):
     python server.py --no-music                     no music model: the page keeps its mock synth, /suggest still works
     python server.py --fake                         stand-in model for wiring tests (used by tests/)
 """
-import argparse, io, json, os, struct, sys, threading, time, urllib.error, urllib.request, uuid, wave
+import argparse, base64, io, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import numpy as np
+
+import hum_features as hf
+import video_features as vf
 
 ROOT = Path(__file__).parent
 
@@ -219,19 +234,38 @@ SUGGEST_TOOL = {
     "name": "propose_prompts", "description": "Return the alternative music prompts.",
     "input_schema": {"type": "object", "required": ["suggestions"], "properties": {"suggestions": {
         "type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "object", "required": ["prompt", "why"],
-        "properties": {"prompt": {"type": "string"}, "why": {"type": "string"}}}}}}}
+        "properties": {"prompt": {"type": "string"}, "why": {"type": "string"},
+                       "style": {"type": "string", "description": "2-4 word label of the style, e.g. 'Playful funk'"},
+                       "role": {"type": "string", "enum": ["typical", "organic", "contrast"]}}}}}}}
+ROLES = {"typical": "the conventional choice for this kind of video", "organic": "an acoustic or warmer, more hand-played alternative",
+         "contrast": "a deliberately different mood or production that still follows the arc"}
 
 
-def suggest(req):
+def llm_mode():
+    """'api' (Anthropic API key), 'cli' (logged-in Claude Code) or None. MUSIC_GEN_LLM=api|cli|none forces one."""
+    pref = os.environ.get("MUSIC_GEN_LLM", "auto")
+    api = bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_BASE_URL"))
+    cli = bool(shutil.which("claude"))
+    if pref == "none": return None
+    if pref == "api": return "api" if api else None
+    if pref == "cli": return "cli" if cli else None
+    return "api" if api else "cli" if cli else None
+
+
+def has_llm():
+    return llm_mode() is not None
+
+
+def claude(system, tool, content, max_tokens=1024):
+    """One structured call: the model must answer through `tool`; returns the tool input dict."""
+    mode = llm_mode()
+    if mode is None:
+        raise RuntimeError("no language model: set ANTHROPIC_API_KEY or log in to Claude Code (`claude login`)")
+    if mode == "cli":
+        return claude_cli(system, tool, content)
     key, base = os.environ.get("ANTHROPIC_API_KEY"), os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
-    frames = req.get("frames", [])
-    content = [{"type": "text", "text": f"Creator's rough intent: {req.get('intent') or '(none given)'}\n"
-                f"Clip length: {float(req['duration']):.0f} s. {len(frames)} frame(s) follow."}]
-    for f in frames:
-        content += [{"type": "text", "text": f"Frame at {float(f['t']):.1f} s"},
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": f["jpeg"]}}]
-    body = {"model": SUGGEST_MODEL, "max_tokens": 1024, "system": SUGGEST_SYSTEM, "tools": [SUGGEST_TOOL],
-            "tool_choice": {"type": "tool", "name": "propose_prompts"}, "messages": [{"role": "user", "content": content}]}
+    body = {"model": SUGGEST_MODEL, "max_tokens": max_tokens, "temperature": 0, "system": system, "tools": [tool],
+            "tool_choice": {"type": "tool", "name": tool["name"]}, "messages": [{"role": "user", "content": content}]}
     headers = {"content-type": "application/json", "anthropic-version": "2023-06-01", **({"x-api-key": key} if key else {})}
     r = urllib.request.Request(base.rstrip("/") + "/v1/messages", json.dumps(body).encode(), headers)
     try:
@@ -239,6 +273,243 @@ def suggest(req):
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Anthropic API {e.code}: {e.read().decode()[:300]}") from None
     return next(b["input"] for b in resp["content"] if b["type"] == "tool_use")
+
+
+def claude_cli(system, tool, content):
+    """The same call through the logged-in Claude Code CLI: the content blocks (text and base64 images) go in as
+    one stream-json user message, the tool's input schema becomes --json-schema, and the result's
+    structured_output is returned. No tools, no session, an empty working directory (so no project instructions
+    are picked up). Note: --bare would skip the stored login, so it is not used."""
+    cmd = [shutil.which("claude"), "-p", "--no-session-persistence", "--tools", "", "--model", SUGGEST_MODEL,
+           "--system-prompt", system, "--json-schema", json.dumps(tool["input_schema"]),
+           "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+    msg = {"type": "user", "message": {"role": "user", "content": content}}
+    with tempfile.TemporaryDirectory() as d:
+        p = subprocess.run(cmd, input=json.dumps(msg).encode(), capture_output=True, cwd=d, timeout=300)
+    res = None
+    for line in p.stdout.decode(errors="replace").splitlines():
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(j, dict) and j.get("type") == "result":
+            res = j
+    if res is None:
+        raise RuntimeError(f"claude CLI gave no result (exit {p.returncode}): {p.stderr.decode(errors='replace')[:300]}")
+    if res.get("is_error") or "structured_output" not in res:
+        raise RuntimeError(f"claude CLI: {str(res.get('result'))[:300]}")
+    return res["structured_output"]
+
+
+def suggest(req):
+    if req.get("analysis"):
+        return write_prompts(req["analysis"], req.get("intent") or "", float(req["duration"]))
+    if not has_llm():
+        raise RuntimeError("no video analysis yet and no ANTHROPIC_API_KEY: load a clip (analysed locally) or set a key")
+    frames = req.get("frames", [])
+    content = [{"type": "text", "text": f"Creator's rough intent: {req.get('intent') or '(none given)'}\n"
+                f"Clip length: {float(req['duration']):.0f} s. {len(frames)} frame(s) follow."}]
+    for f in frames:
+        content += [{"type": "text", "text": f"Frame at {float(f['t']):.1f} s"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": f["jpeg"]}}]
+    return claude(SUGGEST_SYSTEM, SUGGEST_TOOL, content)
+
+
+# ---- video -> prompt pipeline (docs/video_to_prompt.md). Stage A and C live in video_features.py. ----
+DESCRIBE_SYSTEM = """You describe a short video for a downstream system that will later choose music. You do NOT talk about
+music, genre, tempo or instruments. Describe only what is visible.
+You receive frames with timestamps, sampled densely around detected motion peaks and cuts, and a numeric
+summary per second (motion 0-1, cuts, brightness) computed by code. Use the numbers to anchor timing; use
+the frames for meaning: setting, people, actions, facial expression, camera work.
+Rate affect on fixed anchors so ratings are comparable across videos:
+  valence: -1 clearly negative (sad, tense, grim), 0 neutral or ambiguous, +1 clearly positive (joy, warmth, triumph)
+  arousal: 0 still or calm (static shot, resting), 0.5 ordinary activity (walking, talking), 1 maximal (jumping, sprinting, fast cuts)
+Split the clip into segments: runs of seconds with one scene and one affect; split at cuts or clear changes.
+Report a key moment only when one visible event would be a natural place for music to react (a jump, a
+reveal, a landing, something dropped), with the exact second and what happens. If no people are visible,
+say so and rate affect from the setting and the motion. Do not guess identities."""
+DESCRIBE_TOOL = {
+    "name": "describe_video", "description": "Structured description of the clip.",
+    "input_schema": {"type": "object", "required": ["global", "segments", "key_moments"], "properties": {
+        "global": {"type": "object", "required": ["setting", "subject", "people_count", "activity", "camera", "facial_affect", "valence", "arousal", "mood_tags"],
+                   "properties": {"setting": {"type": "string"}, "subject": {"type": "string"}, "people_count": {"type": "integer"},
+                                  "activity": {"type": "string"}, "camera": {"type": "string", "enum": ["static", "handheld", "pan", "fast-cut"]},
+                                  "facial_affect": {"type": "string", "enum": ["none", "neutral", "smiling", "laughing", "focused", "tense", "sad"]},
+                                  "valence": {"type": "number", "minimum": -1, "maximum": 1}, "arousal": {"type": "number", "minimum": 0, "maximum": 1},
+                                  "mood_tags": {"type": "array", "maxItems": 5, "items": {"type": "string"}}}},
+        "segments": {"type": "array", "items": {"type": "object", "required": ["start", "end", "description", "valence", "arousal"],
+                     "properties": {"start": {"type": "number"}, "end": {"type": "number"}, "description": {"type": "string"},
+                                    "valence": {"type": "number", "minimum": -1, "maximum": 1}, "arousal": {"type": "number", "minimum": 0, "maximum": 1}}}},
+        "key_moments": {"type": "array", "items": {"type": "object", "required": ["t", "event", "confidence"],
+                        "properties": {"t": {"type": "number"}, "event": {"type": "string"}, "confidence": {"type": "number", "minimum": 0, "maximum": 1}}}}}}}
+
+WRITE_SYSTEM = """You write the first text prompt for an instrumental text-to-music model, for a non-musician short-form
+video creator. You get the creator's rough intent (may be empty) and a MUSIC SPEC computed from the video.
+Propose 3 prompts, each at most 40 words, that ALL state the spec's tempo in bpm, its mode (unless "open")
+and its energy arc using only the energy words given, and that differ ONLY in genre, instrumentation or
+production style. Start each prompt with the style (genre, instruments, production), then the tempo, mode
+and arc. No artist names, no lyrics, no mention of the video itself.
+The three take fixed roles, in this order: "typical" = the conventional choice for this kind of video;
+"organic" = an acoustic or warmer, more hand-played alternative; "contrast" = a deliberately different mood
+or production that still follows the arc. Give each a 2-4 word "style" label and a one-sentence "why" that
+says what in the video (scene, activity, mood, people) this style fits and how it differs from the others;
+do not repeat the tempo or the key moments in "why", they are the same for all three. If the intent names a
+genre, all three follow it and differ in instrumentation and production. If the intent conflicts with the
+spec, follow the intent and say so in "why". If the tempo or key comes from the creator's own hum, every prompt
+states both (e.g. "100 bpm, A minor"): the track will be generated from that hum and must not fight it."""
+
+AUGMENT_SYSTEM = """A creator selected a time range of a music track and typed what should change there. Rewrite it as ONE
+instruction for the music model: the creator's words FIRST and UNCHANGED, then at most one clause that places
+the change in time using only the RANGE FACTS given, in relative terms ("rise over the first four seconds,
+hit on the jump, then hold"). Use only the energy words given. Add no genre, tempo or instruments unless the
+creator asked. If the facts add nothing useful, return the creator's words alone."""
+EDIT_SUGGEST_SYSTEM = """A creator selected a time range of a generated music track for a short video and has not decided yet what
+to change there. Propose 3 short edit instructions (at most 12 words each) that a non-musician could type, each
+tied to the RANGE FACTS given: the energy at entry and exit, key moments with their seconds into the range,
+scene changes. Use only the energy words given; no tempo, no genre, no instruments unless the facts name an
+action that suggests one. Make the three differ in direction (e.g. build, settle, accent a moment). Each gets
+a one-sentence "why" citing the fact it uses."""
+EDIT_SUGGEST_TOOL = {
+    "name": "suggest_edits", "description": "Edit instructions for the selected range.",
+    "input_schema": {"type": "object", "required": ["suggestions"], "properties": {
+        "suggestions": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "object", "required": ["instruction", "why"],
+                        "properties": {"instruction": {"type": "string"}, "why": {"type": "string"}}}}}}}
+
+AUGMENT_TOOL = {
+    "name": "ground_instruction", "description": "The grounded instruction.",
+    "input_schema": {"type": "object", "required": ["instruction", "used_facts", "why"], "properties": {
+        "instruction": {"type": "string"}, "used_facts": {"type": "array", "items": {"type": "string"}}, "why": {"type": "string"}}}}
+
+
+def analyze(video, name="clip"):
+    """Stage A + B + C for an uploaded clip (bytes). Returns a JSON-serialisable analysis."""
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / ("clip" + (Path(name).suffix or ".mp4"))
+        p.write_bytes(video)
+        low = vf.low_level(p)
+        vlm, vlm_error = None, None
+        if has_llm():
+            try:
+                vlm = describe(p, low)
+            except Exception as e:  # the pipeline still works on stage A alone
+                vlm_error = str(e)[:300]
+    spec = vf.music_spec(low, vlm)
+    return {"low": low, "vlm": vlm, "vlm_error": vlm_error, "spec": spec, "summary": vf.spec_summary(spec)}
+
+
+def describe(path, low):
+    """Stage B: the VLM describes frames sampled at the stage A event times."""
+    frames = vf.jpeg_frames(path, vf.vlm_sample_times(low))
+    nums = "\n".join(f"{s:3d}s motion {a:.2f} brightness {b:.2f}" for s, (a, b) in enumerate(zip(low["arousal"], low["brightness"])))
+    content = [{"type": "text", "text": f"Clip length {low['duration']:.1f} s. Cuts at: {low['cuts'] or 'none'}. "
+                f"Motion peaks at: {[p['t'] for p in low['peaks']] or 'none'}.\nPer second:\n{nums}\n{len(frames)} frames follow."}]
+    for t, jpg in frames:
+        content += [{"type": "text", "text": f"Frame at {t:.1f} s"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}}]
+    return claude(DESCRIBE_SYSTEM, DESCRIBE_TOOL, content, max_tokens=2048)
+
+
+def spec_text(spec):
+    lines = [f"tempo: {spec['bpm']} bpm (from {spec['bpm_source']}" + (", the creator's own hum" if spec['bpm_source'] == 'hum' else "") + ")",
+             f"key: {spec['key']} (from the creator's hum)" if spec.get("key") else f"mode: {spec['mode']}",
+             f"colour: {spec['brightness']}, {spec['warmth']}", f"density: {vf.DENSITY_WORDS[spec['density']]}",
+             "energy arc: " + "; ".join(f"{a:.0f}-{b:.0f} s {vf.LEVEL_WORDS[l]}" for a, b, l in spec["arc"]),
+             "key moments: " + ("; ".join(f"{h['t']:.1f} s {h['event']} (build from {h['build_from']:.1f} s)" for h in spec["hits"]) or "none")]
+    if spec.get("mood_tags"): lines.append("mood: " + ", ".join(spec["mood_tags"]))
+    if spec.get("setting"): lines.append(f"scene: {spec['setting']}; {spec['activity']}; people: {spec['people_count']}, faces: {spec['facial_affect']}")
+    return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
+
+
+TEMPLATE_STYLES = [  # (role, style label, instrumentation) for the no-language-model path; mood and pace pick the row
+    ("typical", "Electronic pop", "clean synth pop with punchy drums, bright synth leads and a tight bass"),
+    ("organic", "Acoustic warmth", "acoustic guitar, upright bass, light percussion and warm piano, hand-played feel"),
+    ("contrast", "Cinematic strings", "cinematic string ensemble with soft piano and distant percussion, wide reverb")]
+
+
+def template_prompt(spec):
+    """Three rule-based prompts (typical, organic, contrast) that share the spec and differ in instrumentation."""
+    mode = f", {spec['key']}" if spec.get("key") else "" if spec["mode"] == "open" else f", {spec['mode']} key"
+    arc = ", then ".join(vf.LEVEL_WORDS[l] for _, _, l in spec["arc"])
+    hit = f", accent at {spec['hits'][0]['t']:.0f} s" if spec["hits"] else ""
+    mood = ", ".join(spec.get("mood_tags") or [spec["brightness"], spec["warmth"]])
+    return [{"role": role, "style": style,
+             "prompt": f"{instr}, instrumental, {mood}, {spec['bpm']} bpm{mode}, {vf.DENSITY_WORDS[spec['density']]}, {arc}{hit}",
+             "why": f"Rule-based: {ROLES[role]}; shared part from the video: {vf.spec_summary(spec)}"}
+            for role, style, instr in TEMPLATE_STYLES]
+
+
+def write_prompts(analysis, intent, duration):
+    """Stage D for v1: three prompts that all carry the spec, validated for tempo."""
+    spec = analysis["spec"]
+    if not has_llm():
+        return {"suggestions": template_prompt(spec), "source": "template"}
+    content = [{"type": "text", "text": f"Creator's rough intent: {intent or '(none given)'}\nClip length: {duration:.0f} s.\nMUSIC SPEC:\n{spec_text(spec)}"}]
+    try:
+        for attempt in range(2):
+            out = claude(WRITE_SYSTEM, SUGGEST_TOOL, content)
+            bad = [s for s in out["suggestions"] if any(abs(int(m) - spec["bpm"]) > 6 for m in re.findall(r"(\d{2,3})\s*bpm", s["prompt"], re.I))]
+            if not bad or intent:   # an explicit intent may legitimately override the tempo
+                break
+            content.append({"type": "text", "text": f"Rejected: the tempo must be {spec['bpm']} bpm. Try again."})
+        for s, role in zip(out["suggestions"], ROLES):   # labels the page shows; filled in if the model left them out
+            s.setdefault("role", role); s.setdefault("style", " ".join(s["prompt"].split(",")[0].split()[:4]).capitalize())
+        out["source"] = "llm:" + llm_mode(); return out
+    except Exception as e:  # the model failed (not logged in, network): the rule-based prompts still work
+        t = template_prompt(spec); t[0]["why"] += f" (language model unavailable: {str(e)[:120]})"
+        return {"suggestions": t, "source": "template", "error": str(e)[:300]}
+
+
+def analyze_hum(wav):
+    """Tempo and key of a hum or recording (WAV bytes). Numbers only; nothing leaves the machine."""
+    audio, sr = read_wav(wav)
+    return hf.hum_features(audio, sr)
+
+
+def merged_spec(req):
+    """{spec, hum} -> the spec with the hum's tempo and key applied where confident, plus its summary line."""
+    spec = hf.merge_hum(req["spec"], req["hum"]) if req.get("hum") else req["spec"]
+    return {"spec": spec, "summary": vf.spec_summary(spec)}
+
+
+def fact_lines(facts):
+    """The range facts as plain lines for the language model (stage D)."""
+    a, b = facts["start"], facts["end"]
+    lines = [f"range {a:.1f}-{b:.1f} s ({b - a:.1f} s long)", f"energy at entry: {vf.LEVEL_WORDS[facts['level_in']]}; at exit: {vf.LEVEL_WORDS[facts['level_out']]}"]
+    lines += [f"key moment {h['at']:.1f} s into the range: {h['event']}" for h in facts["hits"]]
+    lines += [f"scene change {c - a:.1f} s into the range" for c in facts["cuts"]]
+    return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
+
+
+def suggest_edit(req):
+    """Edit instructions for a selected range, derived from the range facts; template fallback."""
+    spec, (a, b) = req["analysis"]["spec"], req["range"]
+    facts = vf.facts_for_range(spec, float(a), float(b))
+    fallback = {"suggestions": vf.template_edit_suggestions(facts), "source": "template", "facts": facts}
+    if not has_llm():
+        return fallback
+    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nRANGE FACTS:\n{fact_lines(facts)}"}]
+    try:
+        out = claude(EDIT_SUGGEST_SYSTEM, EDIT_SUGGEST_TOOL, content, max_tokens=500)
+        out.update(source="llm:" + llm_mode(), facts=facts); return out
+    except Exception as e:
+        fallback["error"] = str(e)[:300]; return fallback
+
+
+def augment(req):
+    """Stage D for a range edit: the creator's words plus one grounded clause; template fallback."""
+    spec, (a, b), instr = req["analysis"]["spec"], req["range"], (req.get("instruction") or "").strip()
+    facts = vf.facts_for_range(spec, float(a), float(b))
+    fallback = {"instruction": vf.template_instruction(instr, facts), "used_facts": [json.dumps(facts)], "why": "rule-based wording of the range facts", "source": "template", "facts": facts}
+    if not has_llm():
+        return fallback
+    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nCreator's words: {instr}\nRANGE FACTS:\n{fact_lines(facts)}"}]
+    try:
+        out = claude(AUGMENT_SYSTEM, AUGMENT_TOOL, content, max_tokens=400)
+        if instr and instr.lower() not in out["instruction"].lower():
+            return fallback
+        out.update(source="llm:" + llm_mode(), facts=facts); return out
+    except Exception as e:
+        fallback["error"] = str(e)[:300]; return fallback
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -253,9 +524,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/health":
-            self.send(200, json.dumps({"model": self.model and self.model.name,
-                                       "suggest": bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_BASE_URL"))}).encode(),
-                      "application/json")
+            self.send(200, json.dumps({"model": self.model and self.model.name, "suggest": has_llm(), "analyze": True,
+                                       "llm": llm_mode()}).encode(), "application/json")
         elif path in ("/", "/index.html"):
             self.send(200, (ROOT / "index.html").read_bytes(), "text/html; charset=utf-8")
         else:
@@ -267,6 +537,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/suggest":
                 return self.send(200, json.dumps(suggest(json.loads(body))).encode(), "application/json")
+            if url.path == "/analyze":
+                return self.send(200, json.dumps(analyze(body, q.get("name", "clip"))).encode(), "application/json")
+            if url.path == "/augment":
+                return self.send(200, json.dumps(augment(json.loads(body))).encode(), "application/json")
+            if url.path == "/suggest_edit":
+                return self.send(200, json.dumps(suggest_edit(json.loads(body))).encode(), "application/json")
+            if url.path == "/analyze_hum":
+                return self.send(200, json.dumps(analyze_hum(body)).encode(), "application/json")
+            if url.path == "/spec":
+                return self.send(200, json.dumps(merged_spec(json.loads(body))).encode(), "application/json")
             if self.model is None:
                 return self.send(404, b"no music model loaded (started with --no-music)", "text/plain")
             with LOCK:
@@ -311,5 +591,6 @@ if __name__ == "__main__":
             raise
         raise SystemExit("Hugging Face access missing: accept the license on the model page and run "
                          ".sa3/.venv/bin/hf auth login, or use the default engine (ACE-Step, no login).")
-    print(f"{Handler.model.name if Handler.model else 'no music model'} ready at http://localhost:{a.port}", flush=True)
+    print(f"{Handler.model.name if Handler.model else 'no music model'} ready at http://localhost:{a.port}; "
+          f"language model: {llm_mode() or 'none (rule-based templates)'}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()
