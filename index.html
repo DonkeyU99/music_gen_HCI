@@ -529,7 +529,7 @@ $('humFile').onchange = async e => { const f = e.target.files[0]; e.target.value
 $('humPlay').onclick = () => play(S.hum.buffer, 0, S.hum.dur, 'hum');
 $('humClear').onclick = () => { S.hum = null; S.humFeatures = null; log('hum_clear'); refreshSpec(); };
 // The hum's tempo and key are measured locally (numbers only) and, where confident, override the video's guess
-// in the music spec (hum_features.py, docs/video_to_prompt.md 4.3). The spec the page uses is always S.analysis.spec.
+// in the music spec (hum_features.py, docs/video_to_prompt.md, "Adding a hum"). The spec the page uses is always S.analysis.spec.
 async function analyzeHum(buffer) {
   const t = Date.now();
   try {

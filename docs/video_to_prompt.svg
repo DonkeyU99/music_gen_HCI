@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 600" width="1280" height="600" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="15" fill="#1f2328">
+  <title id="t">From video to music prompt in four steps</title>
+  <desc id="d">The video goes to step A, where code measures motion, and to step B, where Claude describes the scene. Step C, fixed rules in code, combines both into a music spec with tempo, mode, energy and key moments. An optional hum sets tempo and key. Step D, Claude, words the spec together with the creator's own words. The text goes to the music model, for the first track or for an edit of one range.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#57606a"/></marker>
+    <style>
+      .code{fill:#e8f0fe;stroke:#2f6fed} .llm{fill:#fff1e5;stroke:#c2570c} .human{fill:#e6f6ec;stroke:#2e7d4f} .data{fill:#fff;stroke:#8c959f}
+      rect{stroke-width:2} .h{font-size:20px;font-weight:700} .q{font-style:italic} .s{font-size:14px;fill:#424a53}
+      .pill{font-size:13px;font-weight:700;fill:#fff;text-anchor:middle} .m{text-anchor:middle} .b{font-weight:700}
+      .w{stroke:#57606a;stroke-width:2;fill:none;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1278" height="598" rx="14" fill="#f6f8fa" stroke="#d0d7de"/>
+
+  <text x="640" y="42" class="m" font-size="20"><tspan class="b" fill="#1f56c4">Code decides the numbers.</tspan><tspan dx="10" class="b" fill="#a84a08">Claude describes the scene and writes the sentences.</tspan></text>
+
+  <!-- input -->
+  <g><rect class="human" x="28" y="186" width="142" height="130" rx="10"/>
+    <text x="99" y="216" class="h m">Video</text>
+    <g fill="#2e7d4f"><rect x="48" y="232" width="102" height="46" rx="4"/><g fill="#fff"><rect x="54" y="244" width="27" height="22"/><rect x="86" y="244" width="27" height="22"/><rect x="118" y="244" width="27" height="22"/></g></g>
+    <text x="99" y="302" class="s m">one short clip</text></g>
+  <path class="w" d="M170 236C196 236 188 150 214 150"/><path class="w" d="M170 266C196 266 188 356 214 356"/>
+
+  <!-- A -->
+  <rect class="code" x="216" y="76" width="250" height="148" rx="10"/>
+  <text x="234" y="108" class="h">A. Measure</text><rect x="396" y="90" width="56" height="24" rx="12" fill="#2f6fed" stroke="none"/><text x="424" y="107" class="pill">code</text>
+  <text x="234" y="140" class="q">How much moves, when?</text>
+  <text x="234" y="170" class="s">motion, cuts, colour,</text><text x="234" y="192" class="s">visual beat, motion peaks</text>
+  <path class="w" d="M302 224V280"/><text x="314" y="257" class="s">picks the frames</text>
+
+  <!-- B -->
+  <rect class="llm" x="216" y="282" width="250" height="148" rx="10"/>
+  <text x="234" y="314" class="h">B. Describe</text><rect x="386" y="296" width="66" height="24" rx="12" fill="#c2570c" stroke="none"/><text x="419" y="313" class="pill">Claude</text>
+  <text x="234" y="346" class="q">What happens, what mood?</text>
+  <text x="234" y="376" class="s">scene, people, faces, mood,</text><text x="234" y="398" class="s">key moments (no music talk)</text>
+  <path class="w" d="M466 150C494 150 486 128 514 128"/><path class="w" d="M466 356C500 356 478 140 514 140"/>
+
+  <!-- C + spec -->
+  <rect class="code" x="516" y="76" width="270" height="104" rx="10"/>
+  <text x="534" y="108" class="h">C. Decide</text><rect x="716" y="90" width="56" height="24" rx="12" fill="#2f6fed" stroke="none"/><text x="744" y="107" class="pill">code</text>
+  <text x="534" y="138" class="q">What should the music do?</text><text x="534" y="163" class="s">fixed rules, same in, same out</text>
+  <path class="w" d="M651 180V204"/>
+  <rect class="data" x="516" y="206" width="270" height="224" rx="10"/>
+  <text x="534" y="236" class="h">Music spec</text><text x="772" y="236" class="s" text-anchor="end">(sample clip)</text>
+  <path d="M534 248H768" stroke="#d0d7de" stroke-width="1.5"/>
+  <text x="534" y="274" class="s">Tempo</text><text x="768" y="274" class="b" text-anchor="end">120 bpm</text>
+  <text x="534" y="300" class="s">Mode</text><text x="768" y="300" class="b" text-anchor="end">major</text>
+  <text x="534" y="326" class="s">Density</text><text x="768" y="326" class="b" text-anchor="end">medium</text>
+  <text x="534" y="358" class="s">Energy</text>
+  <path d="M606 388V360H703V344H768V388Z" fill="#cfe0fd" stroke="#2f6fed" stroke-width="2"/>
+  <text x="654" y="380" class="s m">level 3</text><text x="736" y="380" class="s m">4</text>
+  <text x="534" y="414" class="s">Key moment</text><path d="M741 390l7 12h-14z" fill="#c2570c"/><text x="768" y="418" class="b" text-anchor="end">jump, 4.2 s</text>
+
+  <!-- D -->
+  <path class="w" d="M786 310H818"/>
+  <rect class="llm" x="820" y="206" width="200" height="224" rx="10"/>
+  <text x="838" y="238" class="h">D. Write</text><rect x="942" y="220" width="64" height="24" rx="12" fill="#c2570c" stroke="none"/><text x="974" y="237" class="pill">Claude</text>
+  <text x="838" y="274" class="q">How do we say it</text><text x="838" y="295" class="q">to the music model?</text>
+  <text x="838" y="330" class="s">words the spec,</text><text x="838" y="352" class="s">adds style and</text><text x="838" y="374" class="s">instruments</text>
+  <text x="838" y="408" class="s">(soft by default)</text>
+
+  <!-- outputs -->
+  <path class="w" d="M1020 270C1042 270 1030 150 1054 150"/><path class="w" d="M1020 340H1054"/>
+  <rect class="data" x="1056" y="76" width="198" height="148" rx="10"/>
+  <text x="1072" y="106" class="h">First track</text>
+  <text x="1072" y="134" class="s">3 prompts to pick from:</text><text x="1072" y="160" class="s b">typical</text><text x="1072" y="182" class="s b">organic</text><text x="1072" y="204" class="s b">contrast</text>
+  <rect class="data" x="1056" y="262" width="198" height="168" rx="10"/>
+  <text x="1072" y="292" class="h">Range edit <tspan font-size="15">(C3)</tspan></text>
+  <text x="1072" y="320" class="s">3 ideas to pick from:</text><text x="1072" y="346" class="s b">accent</text><text x="1072" y="368" class="s b">contrast</text><text x="1072" y="390" class="s b">follow</text><text x="1072" y="416" class="s">+ when in the range</text>
+
+  <!-- human inputs, music model, legend -->
+  <rect class="human" x="546" y="490" width="210" height="76" rx="10"/><text x="651" y="522" class="h m">Hum <tspan font-size="15" font-weight="400">(optional)</tspan></text><text x="651" y="548" class="s m">sets tempo and key</text>
+  <path class="w" d="M651 490V432"/>
+  <rect class="human" x="820" y="490" width="200" height="76" rx="10"/><text x="920" y="522" class="h m">Creator's words</text><text x="920" y="548" class="s m">come first</text>
+  <path class="w" d="M920 490V432"/>
+  <rect x="1056" y="490" width="198" height="76" rx="10" fill="#1f2328" stroke="#1f2328"/><text x="1155" y="522" class="h m" fill="#fff">Music model</text><text x="1155" y="548" class="m" font-size="14" fill="#d0d7de">text, plus hum or track</text>
+  <path class="w" d="M1155 430V488"/><path class="w" d="M1254 150H1266V528H1256"/>
+  <g font-size="14"><rect class="code" x="30" y="496" width="20" height="20" rx="4"/><text x="60" y="511">code: no AI, repeatable</text>
+    <rect class="llm" x="30" y="524" width="20" height="20" rx="4"/><text x="60" y="539">Claude: answers in a fixed form</text>
+    <rect class="human" x="30" y="552" width="20" height="20" rx="4"/><text x="60" y="567">from the creator</text></g>
+</svg>

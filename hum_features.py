@@ -1,4 +1,4 @@
-"""Hum / recording -> tempo and key, and their fusion into the video's music spec (docs/video_to_prompt.md, section 4.3).
+"""Hum / recording -> tempo and key, and their fusion into the video's music spec (docs/video_to_prompt.md, "Adding a hum").
 
 The creator's hum is an explicit input, so where it is measurable it overrides what was inferred from the video:
 tempo (the audio-to-audio engines keep the hum's pulse anyway, so the prompt must agree with it) and mode / key
