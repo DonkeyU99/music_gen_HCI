@@ -295,12 +295,15 @@ tempo, mode, a 5-level energy arc, hit points with a build-up, section boundarie
 card shows a one-line summary. The spec then drives two things:
 
 - **Suggest prompts from video** words the spec as three prompts that share tempo, mode and arc and differ
-  in style, in fixed roles: *typical* (the conventional choice for this kind of video), *organic* (acoustic,
-  warmer) and *contrast* (a deliberately different mood). Each card shows the style label, the prompt and
+  in style, in fixed roles: *typical* (the conventional choice for this kind of video), *organic* (smaller,
+  more intimate) and *contrast* (a deliberately different mood). All are soft and human-played by default
+  (`SOUND` in `server.py`); the creator's own words override that. Each card shows the style label, the prompt and
   why that style fits this clip. Without a language model three rule-based prompts are returned.
-- **Suggest edits for this range** (C3) proposes three short instructions from the facts of the selected
-  range only (energy at entry/exit, key moments inside it with their offset, scene changes), differing in
-  direction; without a language model three rule-based ones are returned.
+- **Suggest edits for this range** (C3) proposes three instructions from the facts of the selected range
+  (what is on screen there, key moments with their offset, scene changes, energy at entry/exit, the range's
+  mood against the clip), in three roles: *accent* a concrete on-screen moment with a sound that is not in the
+  seed, *contrast* the track's overall mood on purpose, or *follow* the energy direction. Each says why, from the
+  video. Without a language model three rule-based ones are returned.
 - **Apply to range** (C3) grounds the creator's words in the same range facts. The creator's words stay
   verbatim and at most one clause is appended; the Versions panel shows the grounded instruction and why.
 - **A hum** (mic or file) is measured locally too (`hum_features.py`: tempo and key, numbers only). Where the

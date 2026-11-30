@@ -97,7 +97,7 @@ ul{list-style:none;margin:0;padding:0}
       <div class="row"><button id="suggestBtn" disabled>Suggest prompts from video</button>
         <span class="muted" id="suggestNote">needs server.py</span></div>
       <ul id="sugg" class="sugg"></ul>
-      <textarea id="prompt" style="margin-top:8px" placeholder="Describe the music, e.g. chill, warm, 96 bpm, soft piano feel, no drums">upbeat, bright, energetic travel vlog</textarea>
+      <textarea id="prompt" style="margin-top:8px" placeholder="Describe the music, e.g. chill, warm, 96 bpm, soft piano feel, no drums">warm, soft acoustic travel vlog, fingerpicked guitar, light brushes</textarea>
       <div class="row"><button id="recBtn">● Record hum</button>
         <input type="file" id="humFile" accept="audio/*" style="max-width:190px">
         <button id="humPlay" hidden>▶</button><button id="humClear" hidden>✕</button></div>
@@ -318,9 +318,11 @@ const serverBackend = {
     return {buffer: await toMono(await r.arrayBuffer(), Math.round(dur * SR)), score: null,
             desc: hum ? `${r.headers.get('X-Model')}: from the hum, follow ${Math.round(follow * 100)}%` : r.headers.get('X-Model')};
   },
-  async edit({base, range: [s, e], instruction, abrupt = 0}) {
+  async edit({base, range: [s, e], instruction, abrupt = 0, role = null}) {
     // the model only sees the prompt, so keep the seed description for style and add the instruction
-    const prompt = `${S.versions[0].prompt}. ${instruction}`;
+    // the change comes first. A chosen "contrast" keeps only the seed's tempo and key: its instruments and arc would undo the contrast
+    const seed = S.versions[0].prompt, keep = (seed.match(/\d{2,3}\s*bpm|\b[A-G]#? (?:major|minor)\b|\b(?:major|minor) key\b/gi) || []).join(', ');
+    const prompt = role === 'contrast' ? `${instruction}.${keep ? ` ${keep}.` : ''}` : `${instruction}. Same track as: ${seed}`;
     const r = await call('/edit?' + new URLSearchParams({prompt, start: s, end: e, abrupt}), {method: 'POST', body: wavBlob(base.buffer)});
     const gen = await toMono(await r.arrayBuffer(), base.buffer.length);
     // keep everything outside the range sample-identical, whatever the model did to it
@@ -551,13 +553,14 @@ async function refreshSpec() {
 $('follow').oninput = () => { $('followVal').textContent = $('follow').value + '%'; };
 $('edit').onclick = async () => {
   stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100;
+  const picked = S.editSuggestions[S.editChosen], role = picked && picked.instruction === instruction ? picked.role : null;  // null once reworded
   const r = await run('edit', async () => {
     // ground the creator's words in the facts of this range (docs/video_to_prompt.md, stage D); the words stay verbatim
-    const g = S.analysis ? await ground(range, instruction) : null;
-    return {...await backend.edit({base, range, instruction: g ? g.instruction : instruction, abrupt}), grounded: g};
+    const g = S.analysis ? await ground(range, instruction, role) : null;
+    return {...await backend.edit({base, range, instruction: g ? g.instruction : instruction, abrupt, role}), grounded: g};
   });
   addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`, grounded: r.grounded});
-  log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source}); ui();
+  log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, role, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source}); ui();
 };
 function revertTo(i) {
   stop(); const t = S.versions[i];
@@ -622,15 +625,17 @@ $('editSuggestBtn').onclick = async () => {
 function renderEditSugg() {
   const ul = $('editSugg'); ul.textContent = '';
   S.editSuggestions.forEach((s, i) => {
-    const li = document.createElement('li'); li.className = i === S.editChosen ? 'on' : ''; li.append(s.instruction);
+    const li = document.createElement('li'); li.className = i === S.editChosen ? 'on' : '';
+    if (s.role) { const b = document.createElement('b'); b.textContent = {accent: 'Accent a moment', contrast: 'Contrast', follow: 'Follow the video'}[s.role] || s.role; li.append(b); }
+    const pr = document.createElement('span'); pr.style.display = 'block'; pr.textContent = s.instruction; li.append(pr);
     const em = document.createElement('em'); em.textContent = s.why; li.append(em);
-    li.onclick = () => { S.editChosen = i; $('instr').value = s.instruction; log('use_edit_suggestion', {index: i, instruction: s.instruction, range: S.editSuggestRange}); ui(); };
+    li.onclick = () => { S.editChosen = i; $('instr').value = s.instruction; log('use_edit_suggestion', {index: i, role: s.role, instruction: s.instruction, range: S.editSuggestRange}); ui(); };
     ul.append(li);
   });
 }
-async function ground(range, instruction) {
+async function ground(range, instruction, role = null) {
   try {
-    return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, instruction, seed_prompt: S.versions[0].prompt})})).json();
+    return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, instruction, role, seed_prompt: S.versions[0].prompt})})).json();
   } catch (e) { return null; }
 }
 async function makeThumbs(url) {

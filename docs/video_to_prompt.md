@@ -161,8 +161,8 @@ written for a hum states its tempo and key in all three prompts.
 return three prompts that **all** state the spec's tempo, mode (if not "open") and energy arc, and differ
 only in genre, instrumentation or production. The three take fixed roles so that they are genuinely
 different alternatives rather than three near-copies: **typical** (the conventional choice for this kind
-of video), **organic** (an acoustic, warmer, hand-played alternative) and **contrast** (a deliberately
-different mood or production that still follows the arc). Showing a spread of alternatives side by side
+of video, softly played), **organic** (a smaller, more intimate arrangement) and **contrast** (a deliberately
+different mood or genre that still follows the arc). Showing a spread of alternatives side by side
 supports exploration and comparison better than variants of one idea (Marks et al., 1997, Design Galleries;
 Dow et al., 2010, parallel prototyping). Each prompt starts with the style, carries a 2-4 word `style`
 label and a `why` that says what in the video this style fits and how it differs from the other two; the
@@ -172,6 +172,11 @@ with the spec, the intent wins and the `why` says so. The server checks every pr
 by "bpm" must be within ±6 of the spec; otherwise the prompt is rejected and the call retried once.
 Without a language model, `/suggest` returns three template prompts (one per role) built from the spec.
 Which role the creator picks is logged (`use_suggestion.role`).
+
+**House sound.** Pilot listening found the tracks too mechanical, so `SOUND` in `server.py` is appended to the
+v1 and range-suggestion instructions: soft, human-played acoustic instruments, gentle attacks, loose timing, no
+synths or programmed drums, and the excluded sounds are not named in the prompt. The creator's own words override
+it. This is a design choice for the study, not a rule derived from the literature; it is the same in C1 to C3.
 
 ### 5.2 Range edits (C3)
 
@@ -190,13 +195,31 @@ without an API key. Example on the bundled clip, range 2.5–4.5 s, instruction 
 The augmented instruction, the facts used and the reason are shown in the Versions panel and logged, so
 the creator sees what was added and the analysis can separate the creator's intent from the system's.
 
-Before typing, the creator can ask for suggestions for the selected range (`/suggest_edit`): three short
-instructions built from the same `facts_for_range()` output, differing in direction (accent the key moment,
-follow the energy change, or the opposite, for comparison). The language model words them under the same
-constraints (allowed energy words only, no tempo or genre); `template_edit_suggestions()` is the rule-based
-fallback. Picking one fills the instruction box; the grounding step above still runs on it, and the template
-grounding skips a key moment the instruction already names. Shown and chosen suggestions are logged
-(`suggest_edit`, `use_edit_suggestion`).
+Before typing, the creator can ask for suggestions for the selected range (`/suggest_edit`). A pilot showed
+that suggestions made from the same energy facts as v1 restate what the track already does, so the regenerated
+range sounds almost unchanged. The suggestions therefore have three fixed roles, each meant to be audibly
+different from the seed prompt and each justified by a fact of the range (`facts_for_range()` also carries
+what is on screen, from the VLM segments, and the range's valence/arousal compared with the clip mean):
+
+- **accent**: sound a concrete thing or action on screen in the range (the object, the move, the moment, with
+  its second) through a sonic gesture that is not in the seed: an instrument, a texture, a hit, a silence.
+  Basis: audiovisual accent structure, where a musical event coinciding with a visual event is perceived as
+  belonging to it (Lipscomb & Kendall, 1994; Cohen, 2001).
+- **contrast**: deliberately depart from the seed's mood or instrumentation (texture, density, character),
+  justified by the range's own mood differing from the clip (`MOOD_SHIFT`), a scene change, or a moment; if
+  nothing differs it is offered as a deliberate counterpoint. Basis: music that runs against the picture is a
+  recognised expressive device, not an error (Chion's anempathetic effect, 1994; Cook's contest model, 1998),
+  and offering it keeps the creator's control over fit (G3) rather than always maximising congruence.
+- **follow**: the range's energy direction, in the allowed energy words (the earlier behaviour).
+
+The language model names instruments and textures here (unlike v1 and grounding), because the point is a
+change the creator can hear; it still may not set tempo or key. `template_edit_suggestions()` is the rule-based
+fallback with the same roles. Picking one fills the instruction box; the grounding step above still runs on
+it, and the template grounding skips a key moment or energy level the instruction already names. For the
+model, the page sends the instruction first and the seed prompt after it ("…. Same track as: <seed>"), so the
+change is not buried behind the seed. A contrast taken unchanged keeps only the seed's tempo and key, and its
+grounding adds timing but no energy words, since the seed's instruments and arc would undo the contrast. Shown and chosen suggestions are logged (`suggest_edit`,
+`use_edit_suggestion`, with the role).
 
 ### 5.3 Where consistency comes from
 
@@ -226,7 +249,9 @@ assistant). C1 and C2 use it through `/suggest` for every generation; C3 additio
 
 ## References
 
+- Chion, M. (1994). *Audio-vision: Sound on screen* (C. Gorbman, Trans.). Columbia University Press.
 - Cohen, A. J. (2001). Music as a source of emotion in film. In P. N. Juslin & J. A. Sloboda (Eds.), *Music and emotion: Theory and research* (pp. 249–272). Oxford University Press.
+- Cook, N. (1998). *Analysing musical multimedia*. Oxford University Press.
 - Davis, A., & Agrawala, M. (2018). Visual rhythm and beat. *ACM Transactions on Graphics, 37*(4), 122. (SIGGRAPH 2018)
 - Di, S., Jiang, Z., Liu, S., Wang, Z., Zhu, L., He, Z., Liu, H., & Yan, S. (2021). Video background music generation with controllable music transformer. *ACM Multimedia 2021*. arXiv:2111.08380.
 - Gabrielsson, A., & Lindström, E. (2010). The role of structure in the musical expression of emotions. In P. N. Juslin & J. A. Sloboda (Eds.), *Handbook of music and emotion* (pp. 367–400). Oxford University Press.

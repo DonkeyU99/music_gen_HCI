@@ -223,13 +223,21 @@ class StabilityAPI:
 LOCK = threading.Lock()  # one generation at a time
 
 SUGGEST_MODEL = "claude-sonnet-5-5"
+# House sound: soft, human-played. Appended to every instruction that writes music text; the creator's words override it.
+SOUND = """
+Sound: unless the creator's own words ask for something else, everything is soft and played by people on real
+instruments (felt or upright piano, nylon or fingerpicked guitar, upright bass, brushes, hand percussion, cello,
+strings, clarinet, flute, Rhodes), with gentle attacks, loose human timing and a warm natural room. Do not use
+synths, synth bass, pads, EDM, electro, synth pop, drum machines, programmed or four-on-the-floor beats, risers,
+whooshes, glitch, distortion or heavy compression, and do not name them even to exclude them. High energy comes
+from fuller playing and more players, not from electronic or aggressive sounds."""
 SUGGEST_SYSTEM = """You help non-musician short-form video creators write the first text prompt for a text-to-music model.
 You get the creator's rough intent (it may be empty) and frames sampled evenly from their clip, each with a timestamp.
 Propose 3 alternative prompts that differ in a meaningful way (for example mood, energy arc or instrumentation), so the creator can choose.
 Each prompt: instrumental, at most 40 words, naming genre, mood, tempo in bpm, key instruments and how the energy moves over time, matched to what the frames show.
 No artist names, no lyrics, no mention of the video itself.
 For each, give a one-sentence "why" that points at what you saw (cite timestamps) and at the creator's intent.
-If the intent conflicts with the visuals, follow the intent and say so. If there are no frames, rely on the intent alone and say so."""
+If the intent conflicts with the visuals, follow the intent and say so. If there are no frames, rely on the intent alone and say so.""" + SOUND
 SUGGEST_TOOL = {
     "name": "propose_prompts", "description": "Return the alternative music prompts.",
     "input_schema": {"type": "object", "required": ["suggestions"], "properties": {"suggestions": {
@@ -237,8 +245,8 @@ SUGGEST_TOOL = {
         "properties": {"prompt": {"type": "string"}, "why": {"type": "string"},
                        "style": {"type": "string", "description": "2-4 word label of the style, e.g. 'Playful funk'"},
                        "role": {"type": "string", "enum": ["typical", "organic", "contrast"]}}}}}}}
-ROLES = {"typical": "the conventional choice for this kind of video", "organic": "an acoustic or warmer, more hand-played alternative",
-         "contrast": "a deliberately different mood or production that still follows the arc"}
+ROLES = {"typical": "the conventional choice for this kind of video, softly played", "organic": "a smaller, more intimate arrangement",
+         "contrast": "a deliberately different mood or genre that still follows the arc"}
 
 
 def llm_mode():
@@ -349,31 +357,42 @@ Propose 3 prompts, each at most 40 words, that ALL state the spec's tempo in bpm
 and its energy arc using only the energy words given, and that differ ONLY in genre, instrumentation or
 production style. Start each prompt with the style (genre, instruments, production), then the tempo, mode
 and arc. No artist names, no lyrics, no mention of the video itself.
-The three take fixed roles, in this order: "typical" = the conventional choice for this kind of video;
-"organic" = an acoustic or warmer, more hand-played alternative; "contrast" = a deliberately different mood
-or production that still follows the arc. Give each a 2-4 word "style" label and a one-sentence "why" that
+The three take fixed roles, in this order: "typical" = the conventional genre for this kind of video, softly played;
+"organic" = a smaller, more intimate arrangement (one to three instruments); "contrast" = a deliberately
+different mood or genre that still follows the arc. Give each a 2-4 word "style" label and a one-sentence "why" that
 says what in the video (scene, activity, mood, people) this style fits and how it differs from the others;
 do not repeat the tempo or the key moments in "why", they are the same for all three. If the intent names a
 genre, all three follow it and differ in instrumentation and production. If the intent conflicts with the
 spec, follow the intent and say so in "why". If the tempo or key comes from the creator's own hum, every prompt
-states both (e.g. "100 bpm, A minor"): the track will be generated from that hum and must not fight it."""
+states both (e.g. "100 bpm, A minor"): the track will be generated from that hum and must not fight it.""" + SOUND
 
 AUGMENT_SYSTEM = """A creator selected a time range of a music track and typed what should change there. Rewrite it as ONE
 instruction for the music model: the creator's words FIRST and UNCHANGED, then at most one clause that places
 the change in time using only the RANGE FACTS given, in relative terms ("rise over the first four seconds,
 hit on the jump, then hold"). Use only the energy words given. Add no genre, tempo or instruments unless the
-creator asked. If the facts add nothing useful, return the creator's words alone."""
-EDIT_SUGGEST_SYSTEM = """A creator selected a time range of a generated music track for a short video and has not decided yet what
-to change there. Propose 3 short edit instructions (at most 12 words each) that a non-musician could type, each
-tied to the RANGE FACTS given: the energy at entry and exit, key moments with their seconds into the range,
-scene changes. Use only the energy words given; no tempo, no genre, no instruments unless the facts name an
-action that suggests one. Make the three differ in direction (e.g. build, settle, accent a moment). Each gets
-a one-sentence "why" citing the fact it uses."""
+creator asked. Never add an energy that works against the creator's words: if they already set the energy, density
+or character, or ask to thin out, calm down or contrast, add timing only and no energy words. If the facts add
+nothing useful, return the creator's words alone."""
+EDIT_SUGGEST_SYSTEM = """A creator selected a time range of a generated music track for a short video and wants that range to sound
+clearly different from the rest of the track, for a reason that comes from the video. You get the seed prompt
+the whole track was made from and the RANGE FACTS: what is on screen in the range, key moments with their seconds
+into the range, scene changes, the energy at entry and exit, and how the range's mood compares with the clip.
+Propose exactly 3 edit instructions (at most 16 words each, plain words a non-musician could type), in these roles:
+- "accent": sound a concrete thing or action that is on screen in this range. Name it (the object, the move, the
+  moment) and give it a sonic gesture: an instrument, a texture, a hit, a silence. It must be absent from the seed prompt.
+- "contrast": deliberately depart from the seed prompt's overall mood or instrumentation (different texture,
+  density or character), justified by the range's own mood, a scene change or a moment in the facts. If nothing
+  in the facts differs, say it is a deliberate counterpoint.
+- "follow": follow the range's energy direction using only the energy words given.
+No tempo, no key. Each gets a one-sentence "why" that quotes the fact it uses (the on-screen thing, the second,
+or the mood difference) and says how the result will differ from the seed. Make the difference through
+instrument, register, density, silence or playing style.""" + SOUND
 EDIT_SUGGEST_TOOL = {
     "name": "suggest_edits", "description": "Edit instructions for the selected range.",
     "input_schema": {"type": "object", "required": ["suggestions"], "properties": {
-        "suggestions": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "object", "required": ["instruction", "why"],
-                        "properties": {"instruction": {"type": "string"}, "why": {"type": "string"}}}}}}}
+        "suggestions": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "object", "required": ["role", "instruction", "why"],
+                        "properties": {"role": {"type": "string", "enum": ["accent", "contrast", "follow"]},
+                                       "instruction": {"type": "string"}, "why": {"type": "string"}}}}}}}
 
 AUGMENT_TOOL = {
     "name": "ground_instruction", "description": "The grounded instruction.",
@@ -421,9 +440,9 @@ def spec_text(spec):
 
 
 TEMPLATE_STYLES = [  # (role, style label, instrumentation) for the no-language-model path; mood and pace pick the row
-    ("typical", "Electronic pop", "clean synth pop with punchy drums, bright synth leads and a tight bass"),
-    ("organic", "Acoustic warmth", "acoustic guitar, upright bass, light percussion and warm piano, hand-played feel"),
-    ("contrast", "Cinematic strings", "cinematic string ensemble with soft piano and distant percussion, wide reverb")]
+    ("typical", "Soft acoustic folk", "soft acoustic folk with fingerpicked guitar, upright bass and brushed drums, loose human timing, warm room"),
+    ("organic", "Intimate felt piano", "intimate felt piano with a quiet cello, close and gentle, warm room"),
+    ("contrast", "Mellow jazz trio", "mellow jazz trio with Rhodes, clarinet and upright bass, light brushes, warm room")]
 
 
 def template_prompt(spec):
@@ -477,6 +496,12 @@ def fact_lines(facts):
     lines = [f"range {a:.1f}-{b:.1f} s ({b - a:.1f} s long)", f"energy at entry: {vf.LEVEL_WORDS[facts['level_in']]}; at exit: {vf.LEVEL_WORDS[facts['level_out']]}"]
     lines += [f"key moment {h['at']:.1f} s into the range: {h['event']}" for h in facts["hits"]]
     lines += [f"scene change {c - a:.1f} s into the range" for c in facts["cuts"]]
+    lines += [f"on screen {s['at']:.1f}-{s['until']:.1f} s into the range: {s['description']} (valence {s['valence']:+.1f}, arousal {s['arousal']:.1f})"
+              for s in facts.get("scenes", []) if s.get("description")]
+    if "range_valence" in facts:
+        lines.append(f"mood of this range vs the whole clip: valence {facts['range_valence']:+.2f} vs {facts['clip_valence']:+.2f}, "
+                     f"arousal {facts['range_arousal']:.2f} vs {facts['clip_arousal']:.2f}"
+                     + (f" -> this range is {facts['mood_shift']}" if facts.get("mood_shift") else " -> about the same"))
     return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
 
 
@@ -499,13 +524,15 @@ def augment(req):
     """Stage D for a range edit: the creator's words plus one grounded clause; template fallback."""
     spec, (a, b), instr = req["analysis"]["spec"], req["range"], (req.get("instruction") or "").strip()
     facts = vf.facts_for_range(spec, float(a), float(b))
-    fallback = {"instruction": vf.template_instruction(instr, facts), "used_facts": [json.dumps(facts)], "why": "rule-based wording of the range facts", "source": "template", "facts": facts}
+    fallback = {"instruction": vf.template_instruction(instr, facts, req.get("role")), "used_facts": [json.dumps(facts)], "why": "rule-based wording of the range facts", "source": "template", "facts": facts}
     if not has_llm():
         return fallback
     content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nCreator's words: {instr}\nRANGE FACTS:\n{fact_lines(facts)}"}]
+    if req.get("role") == "contrast":   # the point is to leave the video's energy curve, so keep timing facts only
+        content[0]["text"] += "\nThis is a deliberate contrast: add timing only, no energy words and no other moments than the one named."
     try:
         out = claude(AUGMENT_SYSTEM, AUGMENT_TOOL, content, max_tokens=400)
-        if instr and instr.lower() not in out["instruction"].lower():
+        if instr and instr.lower().rstrip(" .!") not in out["instruction"].lower():  # closing punctuation may change
             return fallback
         out.update(source="llm:" + llm_mode(), facts=facts); return out
     except Exception as e:

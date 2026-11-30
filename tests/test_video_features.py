@@ -109,15 +109,27 @@ class MusicSpecTest(unittest.TestCase):
         # a suggestion that already names the key moment is not grounded with the same moment twice
         self.assertNotIn("hit the accent", vf.template_instruction("build to a peak on the motion peak", f))
 
-    def test_edit_suggestions_follow_the_range_facts(self):
+    def test_edit_suggestions_take_three_roles(self):
         spec = vf.music_spec(synthetic_low())
-        s = vf.template_edit_suggestions(vf.facts_for_range(spec, 15.0, 22.0))
-        self.assertEqual(len(s), 3); self.assertTrue(all(x["instruction"] and x["why"] for x in s))
-        self.assertEqual(s[0]["instruction"], "build to a peak on the motion peak")      # the hit inside the range comes first
-        self.assertTrue(s[-1]["instruction"].startswith("calmer"))                         # always one opposite direction
+        f = vf.facts_for_range(spec, 15.0, 22.0)
+        self.assertGreater(f["range_arousal"], f["clip_arousal"]); self.assertEqual(f["mood_shift"], "more agitated")   # the build + peak sit here
+        s = vf.template_edit_suggestions(f)
+        self.assertEqual([x["role"] for x in s], ["accent", "contrast", "follow"]); self.assertTrue(all(x["instruction"] and x["why"] for x in s))
+        self.assertIn("motion peak", s[0]["instruction"]); self.assertIn("cymbal", s[0]["instruction"])   # the moment, with a sonic gesture
+        self.assertIn("more agitated", s[1]["why"]); self.assertIn("full and climactic", s[1]["instruction"])  # the clip is calm overall, so contrast = a burst
+        busy = dict(f, clip_arousal=0.8); self.assertIn("sparse and quiet", vf.template_edit_suggestions(busy)[1]["instruction"])
         s2 = vf.template_edit_suggestions(vf.facts_for_range(spec, 10.0, 14.0))
-        self.assertIn("scene change", s2[0]["instruction"])
-        self.assertEqual(len({x["instruction"] for x in s2}), 3)
+        self.assertIn("scene change", s2[0]["instruction"]); self.assertEqual(len({x["instruction"] for x in s2}), 3)
+        # with a vision description the accent names what is on screen, and the facts carry the scene
+        vlm = {"global": {"valence": 0.2, "arousal": 0.5, "people_count": 1, "facial_affect": "none"},
+               "segments": [{"start": 0, "end": 12, "description": "a cyclist weaves through traffic", "valence": 0.1, "arousal": 0.7}], "key_moments": []}
+        f3 = vf.facts_for_range(vf.music_spec(synthetic_low(), vlm), 2.0, 8.0)
+        self.assertEqual(f3["scenes"][0]["description"], "a cyclist weaves through traffic"); self.assertEqual(f3["scenes"][0]["at"], 0.0)
+        self.assertIn("cyclist", vf.template_edit_suggestions(f3)[0]["instruction"])
+        # grounding leaves an instruction that already names an energy level alone
+        self.assertNotIn("keep the energy", vf.template_instruction("sparse and quiet, no drums", f3))
+        self.assertNotIn("energy", vf.template_instruction("solo piano only", f3, role="contrast"))   # nor a contrast
+        self.assertNotIn("building", vf.template_instruction("solo piano only", f, role="contrast"))
 
 
 def hummed_scale(notes, bpm, sr=22050):
@@ -204,7 +216,7 @@ class RoutesTest(unittest.TestCase):
         self.assertIn("into the range", g["instruction"])
         e = self.post("/suggest_edit", json.dumps({"analysis": {"spec": a["spec"]}, "range": [2.5, 4.5], "seed_prompt": "x"}).encode())
         self.assertEqual(e["source"], "template"); self.assertEqual(len(e["suggestions"]), 3)
-        self.assertIn("peak", e["suggestions"][0]["instruction"])
+        self.assertEqual([x["role"] for x in e["suggestions"]], ["accent", "contrast", "follow"]); self.assertIn("peak", e["suggestions"][0]["instruction"])
         # a hum: measured locally, then merged into the spec; the prompts then carry its tempo and key
         wav = server.write_wav(hummed_scale(HumTest.A_MINOR, 100)[None], 22050)
         h = self.post("/analyze_hum", wav, "audio/wav")
@@ -213,6 +225,15 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual((m["spec"]["bpm"], m["spec"]["bpm_source"], m["spec"]["key"]), (100, "hum", "A minor")); self.assertIn("follow the hum", m["summary"])
         s2 = self.post("/suggest", json.dumps({"intent": "", "duration": 5, "frames": [], "analysis": {"spec": m["spec"]}}).encode())
         self.assertTrue(all("100 bpm" in x["prompt"] and "A minor" in x["prompt"] for x in s2["suggestions"]))
+
+    def test_house_sound_is_soft_and_acoustic(self):
+        for sys_prompt in (server.SUGGEST_SYSTEM, server.WRITE_SYSTEM, server.EDIT_SUGGEST_SYSTEM):
+            self.assertTrue(sys_prompt.endswith(server.SOUND))
+        spec = vf.music_spec(synthetic_low())
+        texts = [x["prompt"] for x in server.template_prompt(spec)]
+        texts += [x["instruction"] for a, b in ((0, 5), (10, 14), (15, 22)) for x in vf.template_edit_suggestions(vf.facts_for_range(spec, a, b))]
+        for t in texts:
+            self.assertNotRegex(t.lower(), r"synth|electro|edm|drum machine|distort|riser|\bpads?\b")
 
     def test_llm_mode_resolution(self):
         env = dict(os.environ)

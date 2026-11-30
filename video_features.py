@@ -30,6 +30,7 @@ BPM_CONF = 0.3     # autocorrelation needed to trust the visual tempo
 # ---- stage C constants -------------------------------------------------------------------------------
 BPM_SLOW, BPM_FAST = 70, 150        # tempo at arousal 0 and 1 (linear in between)
 MODE_T = 0.3                        # |valence| above this picks major/minor; below is left open
+MOOD_SHIFT = 0.15                   # a range whose valence/arousal differs from the clip mean by more than this is "a different mood"
 LEVELS = 5                          # dynamics levels; 1 = sparse/quiet, 5 = full/climactic
 MIN_SEG = 2.0                       # seconds; shorter dynamics segments are merged into a neighbour
 BUILD = 3.0                         # seconds of build-up before a hit point
@@ -303,6 +304,9 @@ def music_spec(low, vlm=None):
             "brightness": "bright" if np.mean(low["brightness"]) > 0.5 else "dark",
             "warmth": "warm" if np.mean(low["warmth"]) > 0.52 else "cool" if np.mean(low["warmth"]) < 0.48 else "neutral",
             "arc": arc, "hits": hits, "sections": bounds, "density": density,
+            "scenes": [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "description": s.get("description", ""),
+                        "valence": float(s.get("valence", g.get("valence", 0))), "arousal": float(s.get("arousal", g.get("arousal", 0.5)))}
+                       for s in (vlm or {}).get("segments", [])],
             "cut_rate": round(len(low["cuts"]) / max(dur, 1e-6), 3),
             "mood_tags": list(g.get("mood_tags", []))[:5], "setting": g.get("setting", ""), "activity": g.get("activity", ""),
             "people_count": int(g.get("people_count", 0) or 0), "facial_affect": g.get("facial_affect", "none"),
@@ -323,37 +327,69 @@ def facts_for_range(spec, start, end):
     peak_lv = max([l for a, b, l in spec["arc"] if a < end and b > start] or [lv_in])
     hits = [h for h in spec["hits"] if start <= h["t"] <= end]
     cuts = [b[0] for b in spec["sections"][1:] if start < b[0] < end]
+    scenes = [{"at": round(max(0.0, s["start"] - start), 1), "until": round(min(end, s["end"]) - start, 1), "description": s["description"],
+               "valence": s["valence"], "arousal": s["arousal"]} for s in spec.get("scenes", []) if s["start"] < end and s["end"] > start]
+    fused = spec.get("fused") or {}
+    a, b = int(max(0, np.floor(start))), int(max(np.ceil(end), np.floor(start) + 1))
+    rv = float(np.mean(fused["valence"][a:b])) if fused.get("valence") and len(fused["valence"]) > a else spec["valence"]
+    ra = float(np.mean(fused["arousal"][a:b])) if fused.get("arousal") and len(fused["arousal"]) > a else spec["arousal"]
+    shift = []
+    if rv - spec["valence"] > MOOD_SHIFT: shift.append("brighter")
+    elif spec["valence"] - rv > MOOD_SHIFT: shift.append("darker")
+    if ra - spec["arousal"] > MOOD_SHIFT: shift.append("more agitated")
+    elif spec["arousal"] - ra > MOOD_SHIFT: shift.append("calmer")
     return {"start": start, "end": end, "level_in": lv_in, "level_out": lv_out, "level_peak": peak_lv,
             "hits": [{"t": h["t"], "at": round(h["t"] - start, 1), "event": h["event"], "build_from": h["build_from"]} for h in hits],
-            "cuts": [round(c, 1) for c in cuts], "bpm": spec["bpm"], "mode": spec["mode"]}
+            "cuts": [round(c, 1) for c in cuts], "bpm": spec["bpm"], "mode": spec["mode"], "scenes": scenes,
+            "range_valence": round(rv, 2), "range_arousal": round(ra, 2), "clip_valence": spec["valence"], "clip_arousal": spec["arousal"],
+            "mood_shift": " and ".join(shift)}
 
 
 def template_edit_suggestions(facts):
-    """Three rule-based edit instructions for a range: one per direction the facts support (the no-language-model path)."""
-    lo, hi = LEVEL_WORDS[max(1, min(facts["level_in"], facts["level_out"]) - 1)], LEVEL_WORDS[min(LEVELS, facts["level_peak"] + 1)]
-    out = []
+    """Three rule-based edit instructions for a range, one per role (the no-language-model path):
+    accent = sound a concrete on-screen moment; contrast = deliberately depart from the track's overall mood;
+    follow = the energy direction of the range."""
+    # accent: the key moment if there is one, else the scene description, else the scene change
     if facts["hits"]:
         h = facts["hits"][0]
-        out.append({"instruction": f"build to a peak on the {h['event']}", "why": f"key moment {h['at']:.1f} s into the range"})
+        accent = {"instruction": f"a soft cymbal swell into one warm piano chord on the {h['event']}, then a beat of silence",
+                  "why": f"key moment {h['at']:.1f} s into the range: {h['event']}"}
+    elif facts["scenes"] and facts["scenes"][0]["description"]:
+        d = facts["scenes"][0]["description"]
+        accent = {"instruction": f"add light hand percussion that follows this: {d[:60].rstrip('.')}",
+                  "why": f"on screen here: {d}"}
     elif facts["cuts"]:
-        out.append({"instruction": "mark the scene change with an accent", "why": f"scene change {facts['cuts'][0] - facts['start']:.1f} s into the range"})
-    if facts["level_out"] > facts["level_in"]:
-        out.append({"instruction": f"build up from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}", "why": "the video's energy rises across this range"})
-    elif facts["level_out"] < facts["level_in"]:
-        out.append({"instruction": f"settle from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}", "why": "the video's energy drops across this range"})
+        accent = {"instruction": "mark the scene change with a soft cymbal swell and a low cello note",
+                  "why": f"scene change {facts['cuts'][0] - facts['start']:.1f} s into the range"}
     else:
-        out.append({"instruction": f"more intense, {hi}", "why": f"the video stays {LEVEL_WORDS[facts['level_in']]} here; a lift is one option"})
-    out.append({"instruction": f"calmer, {lo}", "why": "the opposite direction, to compare"})
-    return out[:3]
+        accent = {"instruction": "add a gentle plucked guitar counter-melody on top", "why": "no distinct moment in this range; a new layer makes the change audible"}
+    # contrast: go against the clip's overall mood, with the range's own mood or a scene change as the reason
+    busy_track = facts["clip_arousal"] >= 0.5                 # go against the track's overall character, not the range's
+    contrast = {"instruction": ("strip everything back to solo felt piano, sparse and quiet, no drums" if busy_track
+                                else "open into a full and climactic string ensemble with warm low drums"),
+                "why": (f"this range reads {facts['mood_shift']} than the clip as a whole; a deliberate contrast with the track's overall mood" if facts["mood_shift"]
+                        else "a deliberate counterpoint to the track's overall mood, so the change is unmistakable")}
+    # follow: the energy direction inside the range
+    if facts["level_out"] > facts["level_in"]:
+        follow = {"instruction": f"build up from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}", "why": "the video's energy rises across this range"}
+    elif facts["level_out"] < facts["level_in"]:
+        follow = {"instruction": f"settle from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}", "why": "the video's energy drops across this range"}
+    else:
+        hi = LEVEL_WORDS[min(LEVELS, facts["level_peak"] + 1)]
+        follow = {"instruction": f"lift the whole range to {hi} with brushed drums and upright bass", "why": f"the video stays {LEVEL_WORDS[facts['level_in']]} here; one level up keeps the shape but is audible"}
+    return [dict(accent, role="accent"), dict(contrast, role="contrast"), dict(follow, role="follow")]
 
 
-def template_instruction(instruction, facts):
+def template_instruction(instruction, facts, role=None):
     """Rule-based grounding clause appended to the user's words (the no-language-model path)."""
     parts = []
-    if facts["hits"] and facts["hits"][0]["event"].lower() not in instruction.lower():
+    if role != "contrast" and facts["hits"] and facts["hits"][0]["event"].lower() not in instruction.lower():
         h = facts["hits"][0]
         parts.append(f"hit the accent on the {h['event']} {h['at']:.1f} s into the range, building for about {min(BUILD, h['at']):.0f} s before it")
-    if facts["level_out"] > facts["level_in"]:
+    names_level = role == "contrast" or any(w in instruction.lower() for w in LEVEL_WORDS.values())
+    if names_level:
+        pass                                                    # the creator (or a suggestion) already set the energy
+    elif facts["level_out"] > facts["level_in"]:
         parts.append(f"energy rises from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}")
     elif facts["level_out"] < facts["level_in"]:
         parts.append(f"energy settles from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}")
