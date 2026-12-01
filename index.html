@@ -102,10 +102,11 @@ ul{list-style:none;margin:0;padding:0}
         <input type="file" id="humFile" accept="audio/*" style="max-width:190px">
         <button id="humPlay" hidden>▶</button><button id="humClear" hidden>✕</button></div>
       <div class="muted" id="humInfo" style="margin-top:4px"></div>
-      <div class="row" title="Loose uses the hum as a hint; close keeps its melody and rhythm.">
-        <label class="muted" for="follow">Loose</label>
+      <div class="muted" style="margin-top:8px"><b>How closely should the music follow your hum?</b> <span id="followVal">halfway</span></div>
+      <div class="row" style="margin-top:2px" title="Just a hint borrows the feel of your hum; keep my melody stays close to its tune and rhythm.">
+        <label class="muted" for="follow">Just a hint</label>
         <input type="range" id="follow" min="0" max="100" value="50" style="flex:1;min-width:80px" disabled>
-        <label class="muted" for="follow">Follow hum <span id="followVal">50%</span></label>
+        <label class="muted" for="follow">Keep my melody</label>
       </div>
       <div class="row"><button id="gen" class="primary">Generate v1</button>
         <button id="reset">Reset</button><span id="busy">working…</span></div>
@@ -268,6 +269,7 @@ async function render(score) {
 }
 
 const fadeFor = abrupt => .005 + .295 * (1 - abrupt);  // seconds: 300 ms 'blend in' .. 5 ms 'switch at the edges' (still click-free)
+const followWord = f => f < .34 ? 'just a hint' : f < .67 ? 'halfway' : 'keep my melody';
 const changeWord = c => c < .34 ? 'a little' : c < .67 ? 'some' : 'a lot';
 const joinWord = a => a < .34 ? 'blend in' : a < .67 ? 'quick blend' : 'switch at the edges';
 function splice(oldBuf, newBuf, s, e, fade = .03) {
@@ -558,7 +560,7 @@ async function refreshSpec() {
   }
   ui();
 }
-$('follow').oninput = () => { $('followVal').textContent = $('follow').value + '%'; };
+$('follow').oninput = () => ui();
 $('edit').onclick = async () => {
   stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100, change = +$('change').value / 100;
   const r = await run('edit', async () => {
@@ -713,7 +715,7 @@ function ui() {
   $('recBtn').disabled = !canSeed && !rec; $('recBtn').textContent = rec ? '■ Stop' : '● Record hum';
   $('humFile').disabled = !canSeed || !!rec;
   $('humPlay').hidden = $('humClear').hidden = !h || !!rec; $('humClear').disabled = !canSeed;
-  $('follow').disabled = !h || !canSeed; $('followVal').textContent = $('follow').value + '%';
+  $('follow').disabled = !h || !canSeed; $('followVal').textContent = followWord($('follow').value / 100);
   $('humInfo').textContent = S.humErr || (rec ? `Recording… hum along, then press Stop (stops by itself at ${fmt(S.dur)}).`
     : h ? `Hum: ${h.source === 'mic' ? 'mic recording' : h.name}, ${h.dur.toFixed(1)} s${h.dur < S.dur - .05 ? ', loops to fill the track' : h.dur > S.dur + .05 ? ', cut to the track length' : ''}.`
     : 'Optional: hum a melody or load a recording to steer Generate.')

@@ -63,7 +63,8 @@ Claude Code CLI(`claude`)를, 둘 다 없으면 규칙 기반 템플릿을 씁�
 
 1. **Video:** 클립을 고르거나 빈 타임라인 길이를 정합니다(예시: `samples/tigers_dancing.mp4`).
 2. **Seed:** 음악 설명을 쓰고, 원하면 **● Record hum**으로 허밍을 녹음하거나 오디오 파일을 올린 뒤
-   **Generate v1**을 누릅니다. *Follow hum* 슬라이더는 허밍을 얼마나 따를지 정합니다.
+   **Generate v1**을 누릅니다. *How closely should the music follow your hum?* 슬라이더(Just a hint ↔ Keep my
+   melody)는 허밍을 얼마나 따를지 정합니다.
 3. **편집 (C3 조건):** 타임라인에서 구간을 드래그하거나 Range 칸에 초를 입력하고, 바꿀 내용을 쓴 뒤
    *How much should change?*(조금 바꾸기 ↔ 크게 바꾸기)와 *How should it come in?*(부드럽게 섞여 들어오기 ↔ 경계에서
    바로 바뀌기)를 정하고 **Apply to range**를 누릅니다. 그 구간만 다시 만들어집니다. 눈금자의 주황색
@@ -76,7 +77,7 @@ Claude Code CLI(`claude`)를, 둘 다 없으면 규칙 기반 템플릿을 씁�
 
 - 마이크 녹음은 일반 Chrome에서 하세요. 앱 안에 들어간 브라우저(예: Claude 앱의 Browser pane)는 마이크를
   막을 수 있습니다. 파일 업로드는 어디서나 됩니다.
-- Stability API에서 *Follow hum* 100%는 허밍을 거의 그대로 돌려줍니다. 그보다 낮게 쓰세요
+- Stability API에서 허밍 슬라이더를 끝(*Keep my melody*)까지 두면 허밍을 거의 그대로 돌려줍니다. 그보다 낮게 쓰세요
   ([Limitations](#limitations) 참고).
 - 모델 없이 동작을 확인하려면 `python -m unittest discover -s tests`를 실행합니다.
 
@@ -152,7 +153,8 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
    To steer it with a melody, press **● Record hum** (the clip plays muted from the start so you can hum
    along; press *Stop*, or it stops at the track length) or choose an audio file. The hum is normalized,
    loops to fill the track if it is shorter, and Generate turns it plus the description into the track
-   (audio-to-audio). **Loose to Follow hum** sets how closely the music should stay to it (default 50%).
+   (audio-to-audio). **How closely should the music follow your hum?** (*Just a hint* to *Keep my melody*, the old Loose to
+   Follow hum) sets how closely the music should stay to it (default halfway).
    ▶ plays the hum, ✕ removes it. Like the description, it can only change while generating is allowed
    (before v1, or on every turn in C2).
 3. **Timeline.** Click to seek and play. Drag to select a range (condition C3), or type exact start/end
