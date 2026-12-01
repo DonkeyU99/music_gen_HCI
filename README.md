@@ -11,7 +11,7 @@ region is highlighted, and any version can be compared or restored.
 
 ![The editor with the tiger sample clip, a selected range and a v2 edit](docs/screenshot.jpg)
 
-*The screenshot uses the built-in mock synth. With a real model the interface is identical.*
+*v1 of `funny videos.mp4` made with the Stability API engine, a range selected.*
 
 It is a research instrument, not a product: it implements the three study conditions, logs the measures
 the study needs, and can run against a real text-to-music model with time-range inpainting.
@@ -59,19 +59,18 @@ cd music_gen_HCI
 Claude Code CLI(`claude`)를, 둘 다 없으면 규칙 기반 템플릿을 씁니다([아래](#prompt-assistant-video--intent--prompt)
 참고). 키는 코드, 파일, 채팅에 넣지 말고 실행할 때만 입력하세요.
 
-**3. 사용 순서.**
+**3. 사용 순서.** 위쪽 단계 표시(Seed → v1 → v2 … → Done)를 눌러 아무 버전으로나 이동할 수 있습니다.
+오른쪽 위에서 조건(C1/C2/C3), 참가자 번호, Export WAV / Export log를 정합니다.
 
-1. **Video:** 클립을 고르거나 빈 타임라인 길이를 정합니다(예시: `samples/tigers_dancing.mp4`).
-2. **Seed:** 음악 설명을 쓰고, 원하면 **● Record hum**으로 허밍을 녹음하거나 오디오 파일을 올린 뒤
-   **Generate v1**을 누릅니다. *How closely should the music follow your hum?* 슬라이더(Just a hint ↔ Keep my
-   melody)는 허밍을 얼마나 따를지 정합니다.
-3. **편집 (C3 조건):** 타임라인에서 구간을 드래그하거나 Range 칸에 초를 입력하고, 바꿀 내용을 쓴 뒤
-   *How much should change?*(조금 바꾸기 ↔ 크게 바꾸기)와 *How should it come in?*(부드럽게 섞여 들어오기 ↔ 경계에서
-   바로 바뀌기)를 정하고 **Apply to range**를 누릅니다. 그 구간만 다시 만들어집니다. 눈금자의 주황색
-   삼각형은 영상에서 찾은 주요 순간이고, *Suggest edits for this range*는 선택한 구간에 맞는 편집 문구 세
-   가지를 제안합니다.
-4. **Versions:** Before/After로 비교하고, 필요하면 Revert합니다.
-5. 끝나면 **Export log**로 실험 기록(JSON)을 저장합니다.
+1. **Seed:** 클립을 고르고(필수), 원하면 말로 설명하거나 칩을 누르고, 허밍을 녹음·업로드한 뒤 **Generate v1 →**.
+   *Follow my hum*(Just a hint ↔ Keep my melody)은 허밍을 얼마나 따를지 정합니다.
+2. **구간 바꾸기 (C3):** 영상 아래 파형 위를 드래그해 구간을 고릅니다. 양 끝을 잡아 늘리거나 가운데를 잡아
+   옮길 수 있고, *Loop selection*으로 그 순간을 반복해 들을 수 있습니다. 바꿀 내용을 쓰고 *How much to change*
+   (A little ↔ A lot), *How it comes in*(Blend in ↔ Cut in)을 정한 뒤 **Regenerate … → v2**를 누르면 그 구간만
+   다시 만들어집니다. 주황 삼각형은 영상에서 찾은 주요 순간입니다.
+3. **비교:** 윗줄이 이전 버전, 아랫줄이 새 버전이고 바뀐 부분은 파란색입니다. *Compare ▶ v1 / ▶ v2*로 들어보고,
+   **← Back to v1**은 새 버전을 만들지 않고 v1으로 이동만 합니다(거기서 다시 편집 가능).
+4. **Done:** **Done with vN →** → **Use this track ✓**을 누르면 로그(JSON)가 저장되고 *Next clip*으로 다음 영상을 시작합니다.
 
 **참고.**
 
@@ -146,31 +145,27 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
 
 ## Using the interface
 
-1. **Video.** Choose a short clip (30 to 60 s is the target). Without a clip you get a blank timeline whose
-   length you can set. The track length equals the clip length (max 90 s).
-2. **Seed.** Optionally type a rough intent and press *Suggest prompts from video* (needs the prompt
-   assistant). Pick a suggestion or write your own description, then press *Generate v1*.
-   To steer it with a melody, press **● Record hum** (the clip plays muted from the start so you can hum
-   along; press *Stop*, or it stops at the track length) or choose an audio file. The hum is normalized,
-   loops to fill the track if it is shorter, and Generate turns it plus the description into the track
-   (audio-to-audio). **How closely should the music follow your hum?** (*Just a hint* to *Keep my melody*, the old Loose to
-   Follow hum) sets how closely the music should stay to it (default halfway).
-   ▶ plays the hum, ✕ removes it. Like the description, it can only change while generating is allowed
-   (before v1, or on every turn in C2).
-3. **Timeline.** Click to seek and play. Drag to select a range (condition C3), or type exact start/end
-   seconds. Gray behind the waveform is the parent version; the regenerated part is drawn in orange with
-   its edges marked. Orange triangles on the ruler are key moments found in the video.
-4. **Edit the selected range.** Describe the change in plain words and press *Apply to range*. Only the
-   range is regenerated; the page splices the model output back so the rest is sample-identical.
-   **How much should change?** goes from *A little · keep the tune* to *A lot · new music* (default in the
-   middle; Stability API engine only, see Music backends). **How should it come in?** goes from *Blend in
-   gently* (the old music fades into the new over about 0.3 s, the default) to *Switch right at the edges*
-   (useful to land a peak exactly on a moment). With a video analysis, *Suggest edits for this range* proposes
-   three instructions tied to what happens in the selected seconds (a key moment, a rise or drop in
-   energy, a scene change); pick one or type your own.
-5. **Versions.** Each edit is a new version. The panel states what changed and where, and has *Before* /
-   *After* playback of the changed region and *Revert*, which restores an older version as a new one.
-6. **Export.** *Export WAV* saves the current version. *Export log* saves the study log (below).
+Three screens, reached from the step bar at the top (Seed → v1 → v2 … → Done). The top right holds the
+study condition (C1/C2/C3; changing it starts a new project), the participant id, *Export WAV* and *Export log*.
+
+1. **Seed.** Choose a clip (required; the track length equals the clip length, max 90 s). Optionally describe
+   the music or tap suggested words, press *✨ Ideas from my clip* for three prompts written from the clip, and
+   hum: **● Record** (the clip plays muted from the start so you can hum along) or *Upload*. The hum is
+   normalized, looped to the track and turned into the track with the words (audio-to-audio); **Follow my hum**
+   (*Just a hint* to *Keep my melody*) sets how closely. With no words a neutral prompt is used (`promptAuto`).
+2. **A version.** The clip plays large; under it the timeline shows the ruler with key moments (orange), the clip
+   strip, and the real waveform of the parent version above the current one, the changed part in blue. Click to
+   jump. In C3, drag across the waveform to select a range, drag an edge to resize it, drag the middle to move
+   it; *Loop selection* repeats it. On the right: what this version changed, then **Change a part**: the words,
+   quick words, *✨ Ideas for this part*, **How much to change** (*A little* to *A lot*) and **How it comes in**
+   (*Blend in* to *Cut in*), then **Regenerate a–b → vN**. Only the range is regenerated; the page splices the
+   model output back so the rest is sample-identical. *Compare ▶ v1 / ▶ v2* plays the changed region with a
+   second around it. **← Back to v1** moves to the parent version without making a new one; the next edit
+   branches from there. In C2 the right panel sends you back to the Seed to regenerate the whole track.
+3. **Done.** The final track with every changed part labelled and a short summary. **Use this track ✓** logs
+   `accept` and downloads the log; *Next clip* starts the next video.
+
+Status and errors appear in a bar at the bottom (with elapsed seconds while the model works).
 
 Keyboard: `Space` toggles play when no text field is focused.
 
@@ -188,7 +183,7 @@ All conditions share the same model, the same seed inputs and the same prompt as
 isolates the interaction style. Changing the condition starts a new project (after a confirmation).
 
 Type a participant id in the header, run a session, then press **Export log** to get
-`log_<participant>_<condition>.json`:
+`log_<participant>_<clip>_<condition>.json` (top-level fields also include `clip` and `accepted`):
 
 ```jsonc
 {
@@ -211,7 +206,7 @@ Type a participant id in the header, run a session, then press **Export log** to
 ```
 
 Event types: `session_start`, `condition`, `reset`, `video`, `analyze`, `suggest`, `use_suggestion`, `hum`,
-`hum_clear`, `generate`, `hum_analysis`, `spec`, `suggest_edit`, `use_edit_suggestion`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
+`hum_clear`, `generate`, `hum_analysis`, `spec`, `suggest_edit`, `use_edit_suggestion`, `select` (`range`, `how`: drag, resize, move, whole), `back` (`from`, `to`), `chip`, `screen`, `accept`, `error`, `export_wav`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
 the hum is played), `wait`. The hum's audio is never put in the log, only its source, file name and length.
 Active time can be derived as `sessionMs - waitingMs`;
 before/after ratings and interviews are collected outside the tool.

@@ -42,7 +42,7 @@ h3{font-size:14px;margin:0}
 .topr button{padding:6px 12px;font-size:13px}
 select{font:inherit;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 8px}
 
-main{max-width:1400px;margin:0 auto;padding:20px}
+main{max-width:1440px;margin:0 auto;padding:16px 20px}
 section{display:none;flex-direction:column;gap:16px}
 section.on{display:flex}
 
@@ -78,7 +78,9 @@ section.on{display:flex}
 .tags{display:flex;gap:6px}
 .tags span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted)}
 .vGrid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
-.player{background:#000;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;height:clamp(260px,48vh,560px)}
+.vcol{display:flex;flex-direction:column;gap:12px;min-width:0}
+.tlcard{padding:12px 14px}
+.player{background:#000;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;height:clamp(220px,40vh,520px)}
 .player video{max-width:100%;max-height:100%;display:block}
 .ctrls{display:flex;align-items:center;gap:8px;margin-top:10px}
 #time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
@@ -95,7 +97,7 @@ section.on{display:flex}
 .changed details{margin-top:6px;color:var(--muted);font-size:12px}
 .changed summary{cursor:pointer}
 #tl{display:block;width:100%;touch-action:none;cursor:crosshair}
-.tlhead{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.tlhead{display:flex;align-items:center;gap:10px;margin-bottom:6px}
 
 /* done */
 .path{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -173,8 +175,9 @@ section.on{display:flex}
     <div class="vhead"><h1 id="verTitle"></h1><div class="tags" id="verTags"></div><span class="grow"></span>
       <div class="seg" id="abSeg"><span>Compare</span><button id="listenA"></button><button id="listenB"></button></div></div>
     <div class="vGrid">
-      <div>
+      <div class="vcol">
         <div class="player" id="verVidSlot"></div>
+        <div class="card tlcard" id="verTlSlot"></div>
       </div>
       <div class="card" id="otherCard" hidden>
         <div class="changed" id="changed2" style="margin-bottom:14px"></div>
@@ -203,7 +206,6 @@ section.on{display:flex}
         <button id="edit" class="dark" style="width:100%;margin-top:16px"></button>
       </div>
     </div>
-    <div class="card" id="verTlSlot"></div>
     <div class="foot"><button id="backBtn"></button><span class="grow"></span><button id="acceptBtn" class="dark"></button></div>
   </section>
 
@@ -211,13 +213,15 @@ section.on{display:flex}
   <section id="accView">
     <div class="vhead"><h1 id="accTitle"></h1><span class="grow"></span><div class="path" id="accPath"></div></div>
     <div class="vGrid">
-      <div class="player" id="accVidSlot"></div>
+      <div class="vcol">
+        <div class="player" id="accVidSlot"></div>
+        <div class="card tlcard" id="accTlSlot"></div>
+      </div>
       <div class="card">
         <h3 style="margin-bottom:8px">What you shaped</h3>
         <ul id="shaped" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:13px"></ul>
       </div>
     </div>
-    <div class="card" id="accTlSlot"></div>
     <div id="doneNote"></div>
     <div class="foot"><button id="backEdit">← Keep editing</button>
       <span class="grow"></span><button id="finish" class="dark">Use this track ✓</button></div>
@@ -539,7 +543,7 @@ function seek(t) { S.pos = clamp(t, 0, S.dur); if (hasVideo && !S.playing) vid.c
 // waveforms (min/max of the samples), the regenerated part in blue, the selection
 // with draggable edges, the playhead
 // ---------------------------------------------------------------------------
-const cv = $('tl'), g = cv.getContext('2d'), GUT = 44, RULER = 26, CLIP = 64, WAVE = 96, GAP = 10, FOOT = 26, EDGE = 10;
+const cv = $('tl'), g = cv.getContext('2d'), GUT = 40, RULER = 26, CLIP = 52, WAVE = 80, GAP = 8, FOOT = 24, EDGE = 10;
 const shortT = t => fmt(t).replace(/\.0$/, '');
 const span = ([a, b]) => `${shortT(a)}–${shortT(b)}`;
 const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
