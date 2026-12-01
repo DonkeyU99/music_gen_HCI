@@ -41,7 +41,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(info["model"], "fake")
 
     def test_page_is_served(self):
-        self.assertIn(b"Timeline Music Editor", urllib.request.urlopen(self.url + "/").read())
+        self.assertIn(b"<title>Music Studio</title>", urllib.request.urlopen(self.url + "/").read())
 
     def test_generate_returns_a_wav_of_the_requested_length(self):
         r = self.post("/generate", json.dumps({"prompt": "x", "duration": 2}).encode())
