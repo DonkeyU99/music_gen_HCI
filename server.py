@@ -2,8 +2,10 @@
 
     GET  /health                       -> {"model": name or null, "suggest": bool}
     POST /generate  {prompt, duration} -> WAV (text-to-music)
-    POST /edit?prompt=&start=&end=&abrupt=   (body: WAV) -> WAV, the model regenerates [start, end] (inpainting);
-        abrupt in [0, 1] (default 0): 0 blends smoothly into the surroundings, 1 cuts in sharply and changes more
+    POST /edit?prompt=&start=&end=&abrupt=&change=   (body: WAV) -> WAV, the model regenerates [start, end]
+        (inpainting; audio-to-audio on the range for the Stability API); abrupt in [0, 1] (default 0): 0 blends
+        smoothly into the surroundings, 1 cuts in sharply; change in [0, 1] (default 0.5): how far the range may
+        move from the original (Stability API: strength 0.6..0.9; the mock and Fake also use it)
     POST /hum?prompt=&follow=   (body: WAV of a hum or recording, already looped to the track length) -> WAV of
         the same length (audio-to-audio); follow in [0, 1] (default 0.5): 0 uses it as a loose hint, 1 stays close
     POST /analyze   (body: the video file)  -> {low, vlm, spec, summary}   see docs/video_to_prompt.md
@@ -81,9 +83,9 @@ class Fake:
         sr = 44100; t = np.arange(int(duration * sr)) / sr
         return 0.2 * np.sin(2 * np.pi * 220 * t)[None], sr
 
-    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0, change=1.0):
         out = audio.copy(); a, b = int(start * sr), int(end * sr)
-        out[:, a:b] = 0.2 * np.random.default_rng(0).standard_normal((out.shape[0], b - a))
+        out[:, a:b] = (1 - change) * out[:, a:b] + change * 0.2 * np.random.default_rng(0).standard_normal((out.shape[0], b - a))
         return out, sr
 
     def from_audio(self, audio, sr, prompt, follow=0.5):
@@ -105,7 +107,7 @@ class StableAudio3:
     def generate(self, prompt, duration):
         return self.m.generate(prompt=prompt, duration=duration)[0].cpu().numpy(), self.sr
 
-    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):  # abrupt: no matching control in this engine
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0, change=0.5):  # abrupt, change: no matching control in this engine
         out = self.m.generate(prompt=prompt, duration=audio.shape[1] / sr,
                               inpaint_audio=(sr, self.torch.from_numpy(audio)),
                               inpaint_mask_start_seconds=start, inpaint_mask_end_seconds=end)
@@ -147,7 +149,7 @@ class AceStep:
     def generate(self, prompt, duration):  # the model's minimum length is 10 s; the page trims to the clip
         return self._generate(task_type="text2music", caption=prompt, duration=max(10.0, duration))
 
-    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0, change=0.5):  # change: not mapped for ACE-Step yet
         # abrupt 0 = ACE-Step's defaults (balanced, strength 0.5, ~0.4 s latent blend at the edges);
         # towards 1 the blend shrinks to nothing and the repaint gets less conservative, fully "aggressive" from 0.75
         src = Path(self.tmp.name) / "src.wav"; src.write_bytes(write_wav(audio, sr))
@@ -203,13 +205,23 @@ class StabilityAPI:
         return self._call("text-to-audio", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
                                             "duration": f"{max(1.0, duration):.2f}"})
 
-    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):  # abrupt: no matching control in this API
-        n = audio.shape[1]; src = np.pad(audio, ((0, 0), (0, max(0, int(6 * sr) - n))))  # pad short clips to 6 s
-        out, osr = self._call("inpaint", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
-                                          "duration": f"{src.shape[1] / sr:.2f}",
-                                          "mask_start": f"{start:.2f}", "mask_end": f"{end:.2f}"},
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0, change=0.5):
+        # audio-to-audio on the range plus up to 1 s of context each side (at least the API's 6 s): its strength sets how
+        # much the range changes, which inpaint has no control for. change 0..1 -> strength 0.6..0.9 (0.6 kept the
+        # original's waveform, correlation 0.68; 0.9 followed the words, 0.03; README Limitations). The page keeps only
+        # [start, end] of what comes back, so the context only gives the model the surrounding music.
+        n = audio.shape[1]; w = max(int(6 * sr), int((end - start + 2) * sr))
+        a = max(0, min(int((start - 1) * sr), n - w)); b = min(n, a + w)
+        src = np.pad(audio[:, a:b], ((0, 0), (0, max(0, w - (b - a)))))  # clips under 6 s: pad with silence
+        out, osr = self._call("audio-to-audio", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
+                                                 "duration": f"{w / sr:.2f}", "strength": f"{0.6 + 0.3 * change:.2f}"},
                               write_wav(src, sr))
-        return out[:, :round(n * osr / sr)], osr  # drop the padding again
+        if osr != sr:  # back to the input's rate (linear), so the piece fits the track
+            t = np.arange(round(out.shape[1] * sr / osr)) * osr / sr
+            out = np.stack([np.interp(t, np.arange(out.shape[1]), ch) for ch in out])
+        if out.shape[0] != audio.shape[0]: out = np.repeat(out.mean(0, keepdims=True), audio.shape[0], 0)
+        res = audio.copy(); k = min(b - a, out.shape[1]); res[:, a:a + k] = out[:, :k]
+        return res, sr
 
     def from_audio(self, audio, sr, prompt, follow=0.5):
         # strength: 0 returns the input, 1 ignores it; Stability suggests 0.6 to 0.9, so follow maps to 0.9..0.6
@@ -556,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif url.path == "/edit":
                     audio, sr = read_wav(body)
                     audio, sr = self.model.edit(audio, sr, q["prompt"], float(q["start"]), float(q["end"]),
-                                                float(q.get("abrupt", 0)))
+                                                float(q.get("abrupt", 0)), float(q.get("change", 0.5)))
                 elif url.path == "/hum":
                     audio, sr = read_wav(body)
                     audio, sr = self.model.from_audio(audio, sr, q["prompt"], float(q.get("follow", 0.5)))

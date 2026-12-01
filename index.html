@@ -118,10 +118,17 @@ ul{list-style:none;margin:0;padding:0}
       <ul id="editSugg" class="sugg" style="margin-bottom:6px"></ul>
       <label class="muted" for="instr">Describe the change for the selected range (type here)</label>
       <textarea id="instr" placeholder="e.g. build up to a big peak, more intense with a riser" disabled></textarea>
-      <div class="row" title="Smooth blends the new music into its surroundings; abrupt cuts in sharply at the range edges and changes it more.">
-        <label class="muted" for="abrupt">Smooth</label>
+      <div class="muted" style="margin-top:8px"><b>How much should change?</b> <span id="changeVal">some</span></div>
+      <div class="row" style="margin-top:2px" title="A little keeps the original tune and rhythm; a lot makes new music for the range.">
+        <label class="muted" for="change">A little · keep the tune</label>
+        <input type="range" id="change" min="0" max="100" value="50" style="flex:1;min-width:80px" disabled>
+        <label class="muted" for="change">A lot · new music</label>
+      </div>
+      <div class="muted" style="margin-top:8px"><b>How should it come in?</b> <span id="abruptVal">blend in</span></div>
+      <div class="row" style="margin-top:2px" title="Blend in fades from the old music into the new over about 0.3 s; switch changes right at the range edges, to land on a moment.">
+        <label class="muted" for="abrupt">Blend in gently</label>
         <input type="range" id="abrupt" min="0" max="100" value="0" style="flex:1;min-width:80px" disabled>
-        <label class="muted" for="abrupt">Abrupt <span id="abruptVal">0%</span></label>
+        <label class="muted" for="abrupt">Switch right at the edges</label>
       </div>
       <div class="row"><button id="edit" class="primary" disabled>Apply to range</button></div>
       <div class="muted" id="cues" style="margin-top:6px">Mock cues: peak/intense/energy · calm/soft/quiet · build/riser · add/no drums, bass, arp, pad.</div>
@@ -260,7 +267,9 @@ async function render(score) {
   return oc.startRendering();
 }
 
-const fadeFor = abrupt => .002 + .028 * (1 - abrupt);  // seconds: 30 ms smooth .. 2 ms abrupt (still click-free)
+const fadeFor = abrupt => .005 + .295 * (1 - abrupt);  // seconds: 300 ms 'blend in' .. 5 ms 'switch at the edges' (still click-free)
+const changeWord = c => c < .34 ? 'a little' : c < .67 ? 'some' : 'a lot';
+const joinWord = a => a < .34 ? 'blend in' : a < .67 ? 'quick blend' : 'switch at the edges';
 function splice(oldBuf, newBuf, s, e, fade = .03) {
   const out = new AudioBuffer({length: oldBuf.length, sampleRate: oldBuf.sampleRate, numberOfChannels: 1});
   const o = out.getChannelData(0), a = oldBuf.getChannelData(0), b = newBuf.getChannelData(0);
@@ -318,10 +327,11 @@ const serverBackend = {
     return {buffer: await toMono(await r.arrayBuffer(), Math.round(dur * SR)), score: null,
             desc: hum ? `${r.headers.get('X-Model')}: from the hum, follow ${Math.round(follow * 100)}%` : r.headers.get('X-Model')};
   },
-  async edit({base, range: [s, e], instruction, abrupt = 0}) {
-    // the model only sees the prompt, so keep the seed description for style and add the instruction
-    const prompt = `${S.versions[0].prompt}. ${instruction}`;
-    const r = await call('/edit?' + new URLSearchParams({prompt, start: s, end: e, abrupt}), {method: 'POST', body: wavBlob(base.buffer)});
+  async edit({base, range: [s, e], instruction, abrupt = 0, change = .5}) {
+    // the model only sees the prompt: the instruction leads (the seed's words used to win when they disagreed),
+    // the seed description follows for style
+    const prompt = `${instruction}. In the style of: ${S.versions[0].prompt}`;
+    const r = await call('/edit?' + new URLSearchParams({prompt, start: s, end: e, abrupt, change}), {method: 'POST', body: wavBlob(base.buffer)});
     const gen = await toMono(await r.arrayBuffer(), base.buffer.length);
     // keep everything outside the range sample-identical, whatever the model did to it
     return {buffer: splice(base.buffer, gen, s, e, fadeFor(abrupt)), desc: `${r.headers.get('X-Model')}: “${instruction}”`, score: null};
@@ -550,14 +560,14 @@ async function refreshSpec() {
 }
 $('follow').oninput = () => { $('followVal').textContent = $('follow').value + '%'; };
 $('edit').onclick = async () => {
-  stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100;
+  stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100, change = +$('change').value / 100;
   const r = await run('edit', async () => {
     // ground the creator's words in the facts of this range (docs/video_to_prompt.md, stage D); the words stay verbatim
     const g = S.analysis ? await ground(range, instruction) : null;
-    return {...await backend.edit({base, range, instruction: g ? g.instruction : instruction, abrupt}), grounded: g};
+    return {...await backend.edit({base, range, instruction: g ? g.instruction : instruction, abrupt, change}), grounded: g};
   });
-  addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`, grounded: r.grounded});
-  log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source}); ui();
+  addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, change, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`, grounded: r.grounded});
+  log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, change, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source}); ui();
 };
 function revertTo(i) {
   stop(); const t = S.versions[i];
@@ -577,11 +587,11 @@ $('clearSel').onclick = () => { S.sel = null; ui(); };
 // an empty Range box means that edge of the track, so typing the start first doesn't pull the end to 0
 const setSel = () => { const a = $('selS').value === '' ? 0 : +$('selS').value, b = $('selE').value === '' ? S.dur : +$('selE').value; S.sel = [clamp(Math.min(a, b), 0, S.dur), clamp(Math.max(a, b), 0, S.dur)]; ui(); };
 $('selS').onchange = $('selE').onchange = setSel;
-$('abrupt').oninput = () => { $('abruptVal').textContent = $('abrupt').value + '%'; };
+$('abrupt').oninput = $('change').oninput = () => ui();
 $('exportWav').onclick = () => download(wavBlob(cur().buffer), `${cur().id}.wav`);
 $('exportLog').onclick = () => download(new Blob([JSON.stringify({
   participant: $('pid').value, condition: S.cond, sessionMs: Date.now() - S.t0, waitingMs: S.waitMs, backend: modelName || 'mock',
-  versions: S.versions.map(({id, parent, kind, prompt, range, abrupt, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, range, abrupt, hum, follow, desc, label, changedFrac: diff.frac,
+  versions: S.versions.map(({id, parent, kind, prompt, range, abrupt, change, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, range, abrupt, change, hum, follow, desc, label, changedFrac: diff.frac,
     augmented: grounded ? grounded.instruction : undefined, augmentSource: grounded ? grounded.source : undefined})),
   analysis: S.analysis ? {spec: {...S.analysis.spec, fused: undefined}, vlm: S.analysis.vlm, low: S.analysis.low} : null,
   hum: S.humFeatures,
@@ -720,8 +730,8 @@ function ui() {
   renderEditSugg();
   $('instr').disabled = !canEdit;
   $('edit').disabled = !canEdit || !selOk;
-  for (const id of ['selS', 'selE', 'clearSel', 'abrupt']) $(id).disabled = !canEdit;
-  $('abruptVal').textContent = $('abrupt').value + '%';
+  for (const id of ['selS', 'selE', 'clearSel', 'abrupt', 'change']) $(id).disabled = !canEdit;
+  $('abruptVal').textContent = joinWord($('abrupt').value / 100); $('changeVal').textContent = changeWord($('change').value / 100);
   $('selS').value = S.sel ? S.sel[0] : ''; $('selE').value = S.sel ? S.sel[1] : '';
   $('selS').max = $('selE').max = S.dur;
   $('dur').disabled = hasVideo || has;
@@ -744,6 +754,7 @@ function renderVersions() {
   if (!v) { d.textContent = 'Nothing generated yet.'; return; }
   const p = (label, text) => { const e = document.createElement('p'); const b = document.createElement('b'); b.textContent = label + ' '; e.append(b, text); d.append(e); };
   p('What:', v.desc);
+  if (v.kind === 'edit' && v.change != null) p('Settings:', `change ${changeWord(v.change)}, comes in: ${joinWord(v.abrupt)}`);
   if (v.grounded) p('Grounded:', `${v.grounded.instruction} (${v.grounded.source.startsWith('llm') ? 'worded by the language model' : 'rule-based'}: ${v.grounded.why})`);
   if (v.parent != null) {
     const par = S.versions[v.parent], pct = Math.round(v.diff.frac * 100);

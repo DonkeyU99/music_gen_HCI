@@ -63,8 +63,8 @@ There is no front-end test runner. Do not claim a UI change works without drivin
 ## Recipes
 
 **Add a music engine** (server side)
-1. Add a class to `server.py` with `name`, `generate(prompt, duration) -> (np.ndarray[channels, samples], sample_rate)`, `edit(audio, sr, prompt, start, end, abrupt=0.0) -> same` and `from_audio(audio, sr, prompt, follow=0.5) -> same, same length as audio` (the hum seed, `/hum`). `audio` is `[channels, samples]` float32 in [-1, 1]; `start`/`end` are seconds. Import heavy libraries inside `__init__`.
-   `abrupt` (0 to 1, default 0) is the smooth-to-abrupt setting from the edit card; map it to whatever your model offers (blend width, aggressiveness) or ignore it.
+1. Add a class to `server.py` with `name`, `generate(prompt, duration) -> (np.ndarray[channels, samples], sample_rate)`, `edit(audio, sr, prompt, start, end, abrupt=0.0, change=0.5) -> same` and `from_audio(audio, sr, prompt, follow=0.5) -> same, same length as audio` (the hum seed, `/hum`). `audio` is `[channels, samples]` float32 in [-1, 1]; `start`/`end` are seconds. Import heavy libraries inside `__init__`.
+   `abrupt` (0 to 1, default 0) is *How should it come in?* (blend in .. switch at the edges); `change` (0 to 1, default 0.5) is *How much should change?* (a little .. a lot). Map each to whatever your model offers (blend width, aggressiveness, strength) or ignore it.
 2. Add it to `--engine` choices and the `Handler.model = ...` selection in `__main__`.
 3. Add `scripts/setup_<engine>.sh` (own venv, pinned commit) and a row in the README engine table. The front end needs no change.
 
@@ -87,7 +87,8 @@ There is no front-end test runner. Do not claim a UI change works without drivin
 - The server does not serve videos or other static files; the page reads the video through the file chooser. A file picked in a different origin cannot be fetched by the page.
 - `requestAnimationFrame` pauses in hidden browser tabs, so playback position will not advance there; it is not a bug.
 - The page can be opened as a plain file (`file://`): there is no `/health`, so it uses the mock synth and the prompt assistant is disabled.
-- Abruptness: `fadeFor(abrupt)` sets the page's splice crossfade (30 ms to 2 ms; never 0, to avoid clicks). ACE-Step's own edge blend defaults to ~0.4 s (`repaint_latent_crossfade_frames=10`), which is why edits sound smooth without it.
+- Abruptness: `fadeFor(abrupt)` sets the page's splice crossfade (300 ms to 5 ms; never 0, to avoid clicks).
+- **Stability API edits use audio-to-audio, not inpaint**: inpaint has no strength and kept the original's style whatever the words; see README Limitations for the numbers. ACE-Step's own edge blend defaults to ~0.4 s (`repaint_latent_crossfade_frames=10`), which is why edits sound smooth without it.
 - `?mock` on the URL forces the mock synth even when a server model is connected.
 - Parameters that look like units: `S.sel` and all ranges are **seconds**; `diff()` works in 0.1 s blocks; `splice` crossfades 30 ms inside the range.
 

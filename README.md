@@ -65,7 +65,8 @@ Claude Code CLI(`claude`)를, 둘 다 없으면 규칙 기반 템플릿을 씁�
 2. **Seed:** 음악 설명을 쓰고, 원하면 **● Record hum**으로 허밍을 녹음하거나 오디오 파일을 올린 뒤
    **Generate v1**을 누릅니다. *Follow hum* 슬라이더는 허밍을 얼마나 따를지 정합니다.
 3. **편집 (C3 조건):** 타임라인에서 구간을 드래그하거나 Range 칸에 초를 입력하고, 바꿀 내용을 쓴 뒤
-   Smooth↔Abrupt를 정하고 **Apply to range**를 누릅니다. 그 구간만 다시 만들어집니다. 눈금자의 주황색
+   *How much should change?*(조금 바꾸기 ↔ 크게 바꾸기)와 *How should it come in?*(부드럽게 섞여 들어오기 ↔ 경계에서
+   바로 바뀌기)를 정하고 **Apply to range**를 누릅니다. 그 구간만 다시 만들어집니다. 눈금자의 주황색
    삼각형은 영상에서 찾은 주요 순간이고, *Suggest edits for this range*는 선택한 구간에 맞는 편집 문구 세
    가지를 제안합니다.
 4. **Versions:** Before/After로 비교하고, 필요하면 Revert합니다.
@@ -159,9 +160,10 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
    its edges marked. Orange triangles on the ruler are key moments found in the video.
 4. **Edit the selected range.** Describe the change in plain words and press *Apply to range*. Only the
    range is regenerated; the page splices the model output back so the rest is sample-identical.
-   The **Smooth to Abrupt** slider sets how the new music enters: smooth blends into its surroundings,
-   abrupt cuts in sharply at the range edges and changes more (useful to land a peak exactly on a moment).
-   The default (0%) is the smooth behavior. With a video analysis, *Suggest edits for this range* proposes
+   **How much should change?** goes from *A little · keep the tune* to *A lot · new music* (default in the
+   middle; Stability API engine only, see Music backends). **How should it come in?** goes from *Blend in
+   gently* (the old music fades into the new over about 0.3 s, the default) to *Switch right at the edges*
+   (useful to land a peak exactly on a moment). With a video analysis, *Suggest edits for this range* proposes
    three instructions tied to what happens in the selected seconds (a key moment, a rise or drop in
    energy, a scene change); pick one or type your own.
 5. **Versions.** Each edit is a new version. The panel states what changed and where, and has *Before* /
@@ -195,12 +197,12 @@ Type a participant id in the header, run a session, then press **Export log** to
   "versions": [                 // the version tree
     {"id": "v1", "parent": null, "kind": "generate", "prompt": "...", "label": "full track, from hum", "changedFrac": 0,
      "hum": {"source": "mic", "name": "recording", "dur": 7.4}, "follow": 0.5},   // hum and follow are null without a hum
-    {"id": "v2", "parent": "v1", "kind": "edit", "prompt": "build to a peak", "range": [12, 20], "abrupt": 0.0, "changedFrac": 0.27}
+    {"id": "v2", "parent": "v1", "kind": "edit", "prompt": "build to a peak", "range": [12, 20], "abrupt": 0.0, "change": 0.5, "changedFrac": 0.27}
   ],
   "events": [                   // time-ordered, t = ms since page load
     {"t": 3900, "type": "hum", "source": "mic", "name": "recording", "dur": 7.4},
     {"t": 5120, "type": "generate", "version": "v1", "prompt": "...", "hum": {"source": "mic", "name": "recording", "dur": 7.4}, "follow": 0.5},
-    {"t": 61000, "type": "edit", "version": "v2", "parent": "v1", "range": [12, 20], "instruction": "...", "abrupt": 0.0},
+    {"t": 61000, "type": "edit", "version": "v2", "parent": "v1", "range": [12, 20], "instruction": "...", "abrupt": 0.0, "change": 0.5},
     {"t": 61000, "type": "wait", "kind": "edit", "ms": 9800}
   ]
 }
@@ -237,12 +239,18 @@ Server engines:
 |---|---|---|---|---|---|
 | ACE-Step 1.5 turbo | `--engine ace` (default) | MIT | none | ~10 GB | `repaint` task with an explicit time mask |
 | Stable Audio 3 small-music | `--engine sa3` | Stability Community License + Gemma terms | Hugging Face, gated | about 2.4 GB (estimate) | `inpaint_audio` with start/end seconds |
-| Stable Audio 3 (hosted API) | `--engine stability` | Stability AI API terms | `STABILITY_API_KEY`, paid credits | none | `/v2beta/audio/stable-audio/inpaint` with `mask_start`/`mask_end`; inputs under 6 s are padded with silence and trimmed back |
+| Stable Audio 3 (hosted API) | `--engine stability` | Stability AI API terms | `STABILITY_API_KEY`, paid credits | none | `/v2beta/audio/stable-audio/audio-to-audio` on the range plus 1 s of context each side (at least 6 s; padded with silence for shorter clips), `strength` = 0.6 + 0.3 × change |
 
-How the **abruptness** slider (0 to 1) is applied: in the page it shortens the splice crossfade from 30 ms to
-2 ms; in the mock synth it also pushes the energy cues further; ACE-Step maps it to its repaint settings
-(blend at the edges shrinks from about 0.4 s to none, and the repaint turns from balanced to aggressive from
-75%). Stable Audio 3 (local or API) has no matching control, so there it only changes the crossfade.
+How the edit sliders are applied. The page builds the edit prompt as `<instruction>. In the style of: <seed prompt>`
+(instruction first: with the seed first, its words won when they disagreed).
+
+- **How should it come in?** (`abrupt`, 0 to 1; 0 = *Blend in gently*): in the page it shortens the splice
+  crossfade from 300 ms to 5 ms (inside the range, capped at half its length); in the mock synth it also pushes
+  the energy cues further; ACE-Step maps it to its repaint settings (blend at the edges shrinks from about 0.4 s
+  to none, and the repaint turns from balanced to aggressive from 75%).
+- **How much should change?** (`change`, 0 to 1, default 0.5; 0 = *A little*): the Stability API engine edits with
+  audio-to-audio at `strength` 0.6 + 0.3 × change; the Fake engine blends its noise in by that amount. ACE-Step,
+  local Stable Audio 3 and the mock synth ignore it for now.
 
 How **Follow hum** (0 to 1) is applied (`from_audio` in `server.py`, endpoint `POST /hum`):
 
@@ -401,6 +409,16 @@ generate, drag a range, apply an edit, and confirm the "Changed" line reports on
 - **Range edges are not beat-aligned**, so an edit that starts mid-bar can sound abrupt even at 0%.
 - **Abruptness is lightly tested:** on one ACE-Step clip, 100% departed from the original faster and more
   strongly right after the start edge than 0%, but its effect on how it sounds has not been evaluated.
+- **Why the Stability engine edits with audio-to-audio, not inpaint** (measured December 2026 on one 12 s pop
+  track, range 4 to 8 s, instruction "very quiet and calm, soft ambient pad only, no drums"): inpaint regenerated
+  the range (waveform correlation with the original about 0 inside, 0.98 to 1.00 outside) but kept its style,
+  since it has no strength control and `cfg_scale` defaults to 1 (cfg 7 changed little). Audio-to-audio at
+  `strength` 0.6 / 0.75 / 0.9 gave correlations 0.68 / 0.22 / 0.03 with the original range and an onset measure
+  of 0.136 / 0.074 / 0.047 (original 0.174), so the slider grades the change and the high end follows the words.
+  In the page on the tiger clip (1 to 3.5 s, "soft ambient pad only, no drums"), *A little* gave correlation 0.46
+  and *A lot* -0.02 (onset 0.102 vs 0.038, original 0.118). No setting made the range quieter (output loudness
+  stays about the same). Audio-to-audio sees only 1 s of context each side, so seams can be audible;
+  *Blend in gently* crossfades 300 ms. Listening was informal (one listener).
 
 ## Privacy and safety
 

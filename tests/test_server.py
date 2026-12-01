@@ -64,6 +64,13 @@ class ServerTest(unittest.TestCase):
             r = self.post("/edit?prompt=x&start=0.5&end=1" + q, server.write_wav(base, 44100), "audio/wav")
             self.assertEqual(r.status, 200)
 
+    def test_edit_passes_the_change_setting_to_the_model(self):  # Fake: change 0 keeps the range, 1 replaces it
+        base = (0.2 * np.sin(np.arange(2 * 44100) / 20))[None].astype(np.float32)
+        same, _ = server.read_wav(self.post("/edit?prompt=x&start=0.5&end=1&change=0", server.write_wav(base, 44100), "audio/wav").read())
+        new, _ = server.read_wav(self.post("/edit?prompt=x&start=0.5&end=1&change=1", server.write_wav(base, 44100), "audio/wav").read())
+        np.testing.assert_allclose(same, base, atol=1e-3)
+        self.assertGreater(np.abs(new - base).max(), 0.1)
+
     def test_hum_returns_music_of_the_same_length(self):
         hum = (0.3 * np.sin(np.arange(3 * 44100) / 30))[None].astype(np.float32)
         r = self.post("/hum?prompt=x&follow=0.7", server.write_wav(hum, 44100), "audio/wav")
@@ -155,11 +162,25 @@ class StabilityAPITest(unittest.TestCase):
         self.assertEqual(StubStability.polls, 2)
         self.assertEqual((audio.shape, sr), ((2, 2 * 44100), 44100))
 
-    def test_inpaint_pads_short_clips_to_6_s_and_trims_back(self):
+    def test_edit_sends_the_range_with_context_and_maps_change_to_strength(self):
+        sr = 44100; base = np.arange(20 * sr, dtype=np.float32)[None] % 100 / 1000
+        for change, strength in ((0, b"0.60"), (1, b"0.90")):
+            StubStability.posts.clear()
+            audio, out_sr = self.api.edit(base, sr, "calmer", 8, 12, change=change)
+            path, _, fields, body = StubStability.posts[0]
+            self.assertEqual(path, "/v2beta/audio/stable-audio/audio-to-audio")
+            self.assertEqual((fields[b"strength"], fields[b"duration"]), (strength, b"6.00"))  # 4 s range + 1 s each side
+            sent, _ = server.read_wav(body[body.index(b"RIFF"):])
+            np.testing.assert_allclose(sent[0], base[0, 7 * sr:13 * sr], atol=1e-3)  # 7..13 s of the track
+            self.assertEqual((audio.shape, out_sr), (base.shape, sr))
+            np.testing.assert_allclose(audio[0, 7 * sr:13 * sr], 0.1, atol=1e-3)  # the model's piece, back in place
+            np.testing.assert_array_equal(audio[0, :7 * sr], base[0, :7 * sr])     # the rest untouched
+
+    def test_edit_pads_clips_shorter_than_6_s_and_trims_back(self):
         audio, sr = self.api.edit(np.zeros((1, 4 * 44100), np.float32), 44100, "drums", 1, 2.5)
         path, _, fields, body = StubStability.posts[0]
-        self.assertEqual(path, "/v2beta/audio/stable-audio/inpaint")
-        self.assertEqual((fields[b"mask_start"], fields[b"mask_end"], fields[b"duration"]), (b"1.00", b"2.50", b"6.00"))
+        self.assertEqual(path, "/v2beta/audio/stable-audio/audio-to-audio")
+        self.assertEqual(fields[b"duration"], b"6.00")
         sent, _ = server.read_wav(body[body.index(b"RIFF"):])
         self.assertEqual(sent.shape[1], 6 * 44100)
         self.assertEqual(audio.shape[1], 4 * 44100)

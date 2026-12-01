@@ -25,9 +25,10 @@ regenerates everything; selecting 0:12 to 0:20 regenerates only that section.
 The "why" line is only rich for the mock synth (it states the parsed cues). Real models return their name
 and the instruction; a future version could ask a language model to explain the change.
 
-Edit controls beyond the proposal: an **abruptness** slider (smooth to abrupt) sets how sharply an edited range
-enters and how far it departs from the original; it is stored per edit in the log (`abrupt`, 0 to 1). It is part
-of the C3 interaction, so any study that uses it should say so.
+Edit controls beyond the proposal, both part of the C3 interaction (any study that uses them should say so):
+**How much should change?** (`change`, 0 to 1, per edit in the log) sets how far the range may move from the
+original (Stability API: audio-to-audio strength), and **How should it come in?** (`abrupt`, 0 to 1) sets how
+sharply the edited range enters (splice crossfade 300 ms to 5 ms; ACE-Step's repaint blend).
 
 ## Study conditions
 
