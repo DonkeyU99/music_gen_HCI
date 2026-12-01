@@ -25,7 +25,7 @@ Only the last step produces free text, and it may not contradict the mapped fact
 ```
  video file ──A──▶ low-level features ──┐
                  (numpy, per second)     ├──C──▶ music spec ──D──▶ prompt / augmented instruction
- frames at peaks ─B──▶ VLM description ──┘      (rules)           (VLM, validated)
+ contact sheets ──B──▶ VLM description ──┘      (rules)           (VLM, validated)
 ```
 
 Stage A and C are in `video_features.py`; B and D are in `server.py` (`describe`, `write_prompts`,
@@ -64,9 +64,20 @@ autocorrelation is a simpler estimator of the same quantity.
 
 ## 3. Stage B: VLM description (constrained)
 
-The VLM sees frames at the Stage A event times (±0.5 s around each peak and cut) plus six evenly spaced
-frames, and the per-second numeric summary. It is told **not to talk about music** and must answer through
-a tool schema (`DESCRIBE_TOOL` in `server.py`):
+The VLM sees the whole clip as **contact sheets** (`contact_sheets()` in `video_features.py`): one frame every
+0.5 s (`SHEET_STEP`), 256 px on the long edge (`SHEET_TILE`, e.g. 144×256 for a vertical clip), each labelled
+with its time, tiled into as few JPEGs as stay under the size the API would downscale. At most 70 frames
+(`SHEET_MAX`), so clips longer than 35 s get a wider step (60 s: 0.86 s); that is about 49 image tokens per
+frame and at most about 3,500 in all. It also gets the per-second numeric summary, told that motion peaks are
+only hints (camera movement raises them too). It is told **not to talk about music** and must answer through a
+tool schema (`DESCRIBE_TOOL` in `server.py`):
+
+Why contact sheets (measured December 2026 on `funny videos.mp4`, 31 s, vertical; one run per setting): the
+earlier sampling (six evenly spaced frames plus two around each of up to six motion peaks and cuts, 512 px
+wide) found 2 of the clip's 4 meaningful moments (letting go of the bike, the puddle splash, catching it, the
+mailbox gag) and reported a camera-motion peak as a moment. At the same pixel budget, frames every 0.5 s at
+146×259 found all 4 with no spurious ones; every 1 s found all 4 plus 3 spurious; every 2 s and 3 s missed
+2 to 3. A resolution ladder by eye: actions read from about 160 px on the long edge, faces from about 256.
 
 ```jsonc
 {

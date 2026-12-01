@@ -27,6 +27,13 @@ PEAK_GAP = 2.0     # seconds between reported peaks
 BPM_RANGE = (60, 180)
 BPM_CONF = 0.3     # autocorrelation needed to trust the visual tempo
 
+# ---- stage B input: contact sheets of small frames (docs/video_to_prompt.md, section 3) ---------------
+SHEET_TILE = 256         # long edge of one frame, px: actions read from ~160, faces from ~256
+SHEET_STEP = 0.5         # seconds between frames for short clips
+SHEET_MAX = 70           # frames per clip; ~49 image tokens each at 144x256, so about 3,500 in all
+SHEET_EDGE = 1568        # a sheet's long edge and pixel count stay under what the API would downscale
+SHEET_PIXELS = 1_150_000
+
 # ---- stage C constants -------------------------------------------------------------------------------
 BPM_SLOW, BPM_FAST = 70, 150        # tempo at arousal 0 and 1 (linear in between)
 MODE_T = 0.3                        # |valence| above this picks major/minor; below is left open
@@ -70,16 +77,56 @@ def decode(path, fps=FPS, width=WIDTH):
     return np.frombuffer(raw[: n * width * h * 3], dtype=np.uint8).reshape(n, h, width, 3), dur
 
 
-def jpeg_frames(path, times, width=512):
-    """JPEG bytes of the frames nearest to the given times (for the VLM), via ffmpeg, no image library."""
+# 3x5 bitmap glyphs for the time labels, so no image library is needed
+_GLYPHS = {"0": "111101101101111", "1": "010110010010111", "2": "111001111100111", "3": "111001111001111",
+           "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001001001001",
+           "8": "111101111101111", "9": "111101111001111", ".": "000000000000010", "s": "000011010001110"}
+
+
+def _label(img, text, scale=2):
+    """Write `text` in white on a black box at the top-left of an RGB uint8 image, in place."""
+    w = (4 * len(text) + 1) * scale
+    img[:7 * scale, :w] = 0
+    for k, ch in enumerate(text):
+        g = np.array([int(b) for b in _GLYPHS[ch]], bool).reshape(5, 3)
+        g = np.kron(g, np.ones((scale, scale), bool))
+        y, x = scale, (1 + 4 * k) * scale
+        img[y:y + g.shape[0], x:x + g.shape[1]][g] = 255
+
+
+def _jpeg(rgb):
+    h, w = rgb.shape[:2]
+    return subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-i", "pipe:0",
+                           "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"],
+                          input=np.ascontiguousarray(rgb).tobytes(), capture_output=True, check=True).stdout
+
+
+def sheet_step(dur):
+    """Seconds between frames: SHEET_STEP for short clips, wider for long ones so at most SHEET_MAX frames."""
+    return max(SHEET_STEP, dur / SHEET_MAX)
+
+
+def contact_sheets(path, dur=None):
+    """Stage B input: one frame every sheet_step(dur) seconds (at the middle of each step), SHEET_TILE px on the
+    long edge, each labelled with its time, tiled left to right and top to bottom into as few JPEG sheets as fit
+    under SHEET_EDGE / SHEET_PIXELS. Returns (step, [(first_t, last_t, jpeg bytes)])."""
+    w0, h0, d = probe(path); dur = dur or d
+    tw, th = (SHEET_TILE, max(2, round(SHEET_TILE * h0 / w0 / 2) * 2)) if w0 >= h0 else (max(2, round(SHEET_TILE * w0 / h0 / 2) * 2), SHEET_TILE)
+    step = sheet_step(dur); n = max(1, min(SHEET_MAX, int(dur / step)))
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{step / 2:.3f}", "-i", str(path), "-vf", f"fps=1/{step:.4f},scale={tw}:{th}",
+                          "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True, check=True).stdout
+    frames = np.frombuffer(raw[: len(raw) // (tw * th * 3) * tw * th * 3], np.uint8).reshape(-1, th, tw, 3).copy()
+    gap = 4; cols = max(1, SHEET_EDGE // (tw + gap))
+    rows = max(1, min(SHEET_EDGE // (th + gap), SHEET_PIXELS // (cols * (tw + gap) * (th + gap))))
     out = []
-    for t in times:
-        jpg = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(path), "-frames:v", "1",
-                              "-vf", f"scale={width}:-2", "-q:v", "4", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"],
-                             capture_output=True, check=True).stdout
-        if jpg:
-            out.append((float(t), jpg))
-    return out
+    for k in range(0, len(frames), cols * rows):
+        chunk = frames[k:k + cols * rows]; c = min(cols, len(chunk)); r = -(-len(chunk) // cols)
+        sheet = np.full((r * (th + gap) - gap, c * (tw + gap) - gap, 3), 255, np.uint8)
+        for i, f in enumerate(chunk):
+            t = step / 2 + (k + i) * step; _label(f, f"{t:.1f}s")
+            y, x = (i // cols) * (th + gap), (i % cols) * (tw + gap); sheet[y:y + th, x:x + tw] = f
+        out.append((round(step / 2 + k * step, 2), round(step / 2 + (k + len(chunk) - 1) * step, 2), _jpeg(sheet)))
+    return step, out
 
 
 def frame_stats(frames):
@@ -164,21 +211,6 @@ def low_level(path):
             "warmth": [round(v, 3) for v in bins(st["warmth"])],
             "cuts": cuts, "peaks": peaks,
             "visual_bpm": None if bpm is None else round(bpm, 1), "visual_bpm_conf": round(conf, 3)}
-
-
-def vlm_sample_times(low, n_even=6, n_event=6):
-    """Times to show the VLM: evenly spaced frames plus frames just before/at detected peaks and cuts."""
-    dur = low["duration"]
-    times = [(i + 0.5) / n_even * dur for i in range(n_even)]
-    events = sorted([p["t"] for p in low["peaks"]] + list(low["cuts"]), key=lambda t: -1)[:n_event]
-    for t in events:
-        times += [max(0, t - 0.5), min(dur - 0.05, t + 0.1)]
-    times = sorted({round(min(max(t, 0), max(dur - 0.05, 0)), 2) for t in times})
-    out = []
-    for t in times:                                             # drop near-duplicates
-        if not out or t - out[-1] > 0.3:
-            out.append(t)
-    return out
 
 
 # ------------------------------------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import threading
+import struct
 import unittest
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -165,10 +166,18 @@ class SampleClipTest(unittest.TestCase):
         self.assertAlmostEqual(low["visual_bpm"], 120, delta=4)    # the clip is drawn at 120 bpm
         self.assertTrue(low["peaks"] and 3.3 <= low["peaks"][0]["t"] <= 4.3)   # the jump
         self.assertEqual(low["cuts"], [])
-        times = vf.vlm_sample_times(low)
-        self.assertTrue(all(0 <= t < 5 for t in times)); self.assertEqual(times, sorted(times))
-        frames = vf.jpeg_frames(SAMPLE, times[:2])
-        self.assertEqual(len(frames), 2); self.assertEqual(frames[0][1][:2], b"\xff\xd8")
+
+    def test_contact_sheets_cover_the_clip_every_half_second(self):
+        step, sheets = vf.contact_sheets(SAMPLE)
+        self.assertEqual(step, 0.5)
+        self.assertEqual((sheets[0][0], sheets[-1][1]), (0.25, 4.75))              # 10 frames, 0.25 s .. 4.75 s
+        jpg = sheets[0][2]; self.assertEqual(jpg[:2], b"\xff\xd8")
+        h, w = struct.unpack(">HH", jpg[jpg.index(b"\xff\xc0") + 5:][:4])         # JPEG frame header: height, width
+        self.assertLessEqual(max(w, h), vf.SHEET_EDGE); self.assertLessEqual(w * h, vf.SHEET_PIXELS)
+
+    def test_long_clips_spread_at_most_SHEET_MAX_frames(self):
+        self.assertEqual(vf.sheet_step(30), 0.5)
+        self.assertAlmostEqual(vf.sheet_step(60), 60 / vf.SHEET_MAX)
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")

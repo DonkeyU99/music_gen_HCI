@@ -330,9 +330,11 @@ def suggest(req):
 # ---- video -> prompt pipeline (docs/video_to_prompt.md). Stage A and C live in video_features.py. ----
 DESCRIBE_SYSTEM = """You describe a short video for a downstream system that will later choose music. You do NOT talk about
 music, genre, tempo or instruments. Describe only what is visible.
-You receive frames with timestamps, sampled densely around detected motion peaks and cuts, and a numeric
-summary per second (motion 0-1, cuts, brightness) computed by code. Use the numbers to anchor timing; use
-the frames for meaning: setting, people, actions, facial expression, camera work.
+You receive contact sheets: small frames taken at a fixed interval across the whole clip, each labelled with its
+time, plus a numeric summary per second (motion 0-1, cuts, brightness) computed by code. Use the frames for
+meaning and timing: setting, people, actions, facial expression, camera work. The motion numbers and peaks are
+only hints: camera movement (a moving car, a shaky or panning shot) also raises them, so report a key moment only
+where the frames show an event, at the labelled time where it happens.
 Rate affect on fixed anchors so ratings are comparable across videos:
   valence: -1 clearly negative (sad, tense, grim), 0 neutral or ambiguous, +1 clearly positive (joy, warmth, triumph)
   arousal: 0 still or calm (static shot, resting), 0.5 ordinary activity (walking, talking), 1 maximal (jumping, sprinting, fast cuts)
@@ -410,13 +412,15 @@ def analyze(video, name="clip"):
 
 
 def describe(path, low):
-    """Stage B: the VLM describes frames sampled at the stage A event times."""
-    frames = vf.jpeg_frames(path, vf.vlm_sample_times(low))
+    """Stage B: the VLM describes the whole clip from contact sheets of small frames (vf.contact_sheets)."""
+    step, sheets = vf.contact_sheets(path, low["duration"])
     nums = "\n".join(f"{s:3d}s motion {a:.2f} brightness {b:.2f}" for s, (a, b) in enumerate(zip(low["arousal"], low["brightness"])))
     content = [{"type": "text", "text": f"Clip length {low['duration']:.1f} s. Cuts at: {low['cuts'] or 'none'}. "
-                f"Motion peaks at: {[p['t'] for p in low['peaks']] or 'none'}.\nPer second:\n{nums}\n{len(frames)} frames follow."}]
-    for t, jpg in frames:
-        content += [{"type": "text", "text": f"Frame at {t:.1f} s"},
+                f"Motion peaks at: {[p['t'] for p in low['peaks']] or 'none'}.\nPer second:\n{nums}\n"
+                f"{len(sheets)} contact sheet image(s) follow: one frame every {step:.2f} s, left to right and top to bottom, "
+                f"each labelled with its time in seconds."}]
+    for a, b, jpg in sheets:
+        content += [{"type": "text", "text": f"Contact sheet, {a:.1f} s to {b:.1f} s"},
                     {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}}]
     return claude(DESCRIBE_SYSTEM, DESCRIBE_TOOL, content, max_tokens=2048)
 
