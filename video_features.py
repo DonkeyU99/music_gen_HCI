@@ -319,6 +319,10 @@ def music_spec(low, vlm=None):
                 near[0].update({"event": k["event"], "source": "motion+vlm", "confidence": max(near[0]["confidence"], float(k["confidence"]))})
             else:
                 hits.append({"t": round(float(k["t"]), 2), "event": k["event"], "source": "vlm", "confidence": float(k["confidence"])})
+    if vlm and isinstance(vlm.get("key_moments"), list):
+        # the VLM saw the whole clip (contact sheets): a motion peak it did not confirm is usually camera movement
+        # (a moving car, a shaky shot), so it is dropped; without a VLM the motion peaks are all there is
+        hits = [h for h in hits if h["source"] != "motion"]
     hits.sort(key=lambda h: h["t"])
     for h in hits:
         h["build_from"] = round(max(0.0, h["t"] - BUILD), 2)

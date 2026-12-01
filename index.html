@@ -867,7 +867,7 @@ $('editSuggestBtn').onclick = async () => {
   const range = [...S.sel]; S.editSuggestErr = '';
   try {
     const r = await run('suggest_edit', async () =>
-      (await call('/suggest_edit', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, seed_prompt: S.versions[0].prompt})})).json(),
+      (await call('/suggest_edit', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, vlm: S.analysis.vlm && {segments: S.analysis.vlm.segments, key_moments: S.analysis.vlm.key_moments}}, range, seed_prompt: S.versions[0].prompt})})).json(),
       `Finding ideas for ${span(range)}`);
     S.editSuggestions = r.suggestions; S.editChosen = -1; S.editSuggestRange = range;
     log('suggest_edit', {range, suggestions: r.suggestions, source: r.source});
@@ -885,7 +885,7 @@ function renderEditSugg() {
 }
 async function ground(range, instruction) {
   try {
-    return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, instruction, seed_prompt: S.versions[0].prompt})})).json();
+    return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, vlm: S.analysis.vlm && {segments: S.analysis.vlm.segments, key_moments: S.analysis.vlm.key_moments}}, range, instruction, seed_prompt: S.versions[0].prompt})})).json();
   } catch (e) { return null; }
 }
 async function makeThumbs(url) {

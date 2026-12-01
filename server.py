@@ -372,17 +372,22 @@ genre, all three follow it and differ in instrumentation and production. If the 
 spec, follow the intent and say so in "why". If the tempo or key comes from the creator's own hum, every prompt
 states both (e.g. "100 bpm, A minor"): the track will be generated from that hum and must not fight it."""
 
-AUGMENT_SYSTEM = """A creator selected a time range of a music track and typed what should change there. Rewrite it as ONE
-instruction for the music model: the creator's words FIRST and UNCHANGED, then at most one clause that places
-the change in time using only the RANGE FACTS given, in relative terms ("rise over the first four seconds,
-hit on the jump, then hold"). Use only the energy words given. Add no genre, tempo or instruments unless the
-creator asked. If the facts add nothing useful, return the creator's words alone."""
+AUGMENT_SYSTEM = """A creator selected a time range of a music track for a short video and typed what should change there.
+Rewrite it as ONE instruction for the music model:
+- The creator's words come FIRST and UNCHANGED.
+- Then add at most one short clause that says WHEN things should happen inside the range, using what happens on
+  screen (given below), in seconds into the range or in relative terms ("land a hit on the splash about 8 seconds in").
+- The creator decides the direction and the mood. Never add an energy or mood direction that contradicts or waters
+  down their words (if they ask for busier, do not say settle or calm down). Use the on-screen events only to time
+  accents, builds and drops that serve what the creator asked for.
+- Add no genre, tempo or instruments unless the creator asked.
+- If nothing on screen helps, return the creator's words alone."""
 EDIT_SUGGEST_SYSTEM = """A creator selected a time range of a generated music track for a short video and has not decided yet what
 to change there. Propose 3 short edit instructions (at most 12 words each) that a non-musician could type, each
-tied to the RANGE FACTS given: the energy at entry and exit, key moments with their seconds into the range,
-scene changes. Use only the energy words given; no tempo, no genre, no instruments unless the facts name an
-action that suggests one. Make the three differ in direction (e.g. build, settle, accent a moment). Each gets
-a one-sentence "why" citing the fact it uses."""
+tied to what happens on screen in the range (given below with seconds into the range): actions, key moments,
+scene changes, the mood of the scene. Plain words, no tempo numbers; name an instrument only if the action
+suggests one. Make the three differ in direction (e.g. build to a moment, settle, add a playful accent). Each gets
+a one-sentence "why" citing what on screen it uses."""
 EDIT_SUGGEST_TOOL = {
     "name": "suggest_edits", "description": "Edit instructions for the selected range.",
     "input_schema": {"type": "object", "required": ["suggestions"], "properties": {
@@ -487,13 +492,19 @@ def merged_spec(req):
     return {"spec": spec, "summary": vf.spec_summary(spec)}
 
 
-def fact_lines(facts):
-    """The range facts as plain lines for the language model (stage D)."""
+def fact_lines(facts, vlm=None):
+    """What the language model gets about a range (stage D): the VLM's scene descriptions that overlap it and the key
+    moments, both in seconds into the range; the video's own energy only as background."""
     a, b = facts["start"], facts["end"]
-    lines = [f"range {a:.1f}-{b:.1f} s ({b - a:.1f} s long)", f"energy at entry: {vf.LEVEL_WORDS[facts['level_in']]}; at exit: {vf.LEVEL_WORDS[facts['level_out']]}"]
-    lines += [f"key moment {h['at']:.1f} s into the range: {h['event']}" for h in facts["hits"]]
-    lines += [f"scene change {c - a:.1f} s into the range" for c in facts["cuts"]]
-    return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
+    lines = [f"range {a:.1f}-{b:.1f} s of the clip ({b - a:.1f} s long)", "ON SCREEN (seconds into the range):"]
+    for s in (vlm or {}).get("segments", []):
+        s0, s1 = max(float(s["start"]), a), min(float(s["end"]), b)
+        if s1 > s0:
+            lines.append(f"- {s0 - a:.1f} to {s1 - a:.1f} s: {s['description']} (on-screen energy {float(s.get('arousal', 0)):.1f} of 1)")
+    lines += [f"- key moment at {h['at']:.1f} s: {h['event']}" for h in facts["hits"]]
+    lines += [f"- scene change at {c - a:.1f} s" for c in facts["cuts"]]
+    lines.append(f"for reference only, the video's own energy goes from {vf.LEVEL_WORDS[facts['level_in']]} to {vf.LEVEL_WORDS[facts['level_out']]}")
+    return "\n".join(lines)
 
 
 def suggest_edit(req):
@@ -503,7 +514,7 @@ def suggest_edit(req):
     fallback = {"suggestions": vf.template_edit_suggestions(facts), "source": "template", "facts": facts}
     if not has_llm():
         return fallback
-    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nRANGE FACTS:\n{fact_lines(facts)}"}]
+    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\n{fact_lines(facts, req['analysis'].get('vlm'))}"}]
     try:
         out = claude(EDIT_SUGGEST_SYSTEM, EDIT_SUGGEST_TOOL, content, max_tokens=500)
         out.update(source="llm:" + llm_mode(), facts=facts); return out
@@ -518,7 +529,7 @@ def augment(req):
     fallback = {"instruction": vf.template_instruction(instr, facts), "used_facts": [json.dumps(facts)], "why": "rule-based wording of the range facts", "source": "template", "facts": facts}
     if not has_llm():
         return fallback
-    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nCreator's words: {instr}\nRANGE FACTS:\n{fact_lines(facts)}"}]
+    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nCreator's words: {instr}\n{fact_lines(facts, req['analysis'].get('vlm'))}"}]
     try:
         out = claude(AUGMENT_SYSTEM, AUGMENT_TOOL, content, max_tokens=400)
         if instr and instr.lower() not in out["instruction"].lower():

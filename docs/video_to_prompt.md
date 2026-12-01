@@ -126,7 +126,7 @@ arousal = −.31 B + .60 S (brightness B, saturation S). The weights (0.6/0.3/0.
 | visual bpm, confidence ≥ 0.3 | tempo (overrides) | the octave (×½, ×1, ×2) of the visual bpm closest to the arousal tempo, inside 60–180 | music whose beat matches the visible motion period reads as "fitting" (Davis & Agrawala 2018; synchrony judgements in Lipscomb & Kendall 1994) |
 | mean valence | mode | > 0.3 major, < −0.3 minor, else "open" (left to the writer) | mode is the cue that moves mood (Husain et al. 2002); major/minor ↔ happy/sad is the most robust structural cue (Gabrielsson & Lindström 2010, Hevner 1936). ±0.3 is a design choice |
 | arousal(t) | dynamics arc | quantise to 5 levels, merge runs shorter than 2 s, label with a fixed vocabulary (`LEVEL_WORDS`) | arousal curve → music intensity curve is the premise of the team proposal and of Hanjalic & Xu (2005); motion → note density/strength in Di et al. (2021) |
-| motion peaks ∪ VLM key moments (conf ≥ 0.5) | hit points with a 3 s build-up | a motion peak within 1 s of a VLM moment is merged into it (VLM wording kept); further VLM moments near the same peak (a jump, then its landing) stay separate | musical accents aligned with visual accents are perceived as congruent (Lipscomb & Kendall 1994; Cohen 2001); shot boundaries and motion saliency map to strong beats in Di et al. (2021). The 3 s build is a design choice |
+| VLM key moments (conf ≥ 0.5); motion peaks only without a VLM | hit points with a 3 s build-up | a motion peak within 1 s of a VLM moment is merged into it (VLM wording, motion timing); further VLM moments near the same peak (a jump, then its landing) stay separate; with a VLM, a motion peak it did not confirm is dropped (on `funny videos.mp4` both such peaks came from a moving car and a shaky shot) | musical accents aligned with visual accents are perceived as congruent (Lipscomb & Kendall 1994; Cohen 2001); shot boundaries and motion saliency map to strong beats in Di et al. (2021). The 3 s build is a design choice |
 | cuts, VLM segment starts | section boundaries | union, merged within 1 s | shot change rate as arousal/structure cue (Hanjalic & Xu 2005); scene offsets as a feature in Video2Music (Kang, Poria & Herremans 2024) |
 | mean arousal | density | < ⅓ sparse, < ⅔ medium, else full | note density tracks motion speed in Di et al. (2021) |
 | brightness, warmth | wording ("bright/dark", "warm/cool") | 0.5 brightness threshold, ±0.02 warmth band | brightness → pleasure (Valdez & Mehrabian 1994); descriptive only |
@@ -188,10 +188,21 @@ Which role the creator picks is logged (`use_suggestion.role`).
 
 For an edit of [start, end], `facts_for_range()` extracts the facts of that range only: energy level at
 entry and exit, hit points inside it (with their offset from the range start), section changes inside it,
-tempo and mode. `augment()` asks the VLM for **one** instruction consisting of the creator's words,
-verbatim, followed by at most one clause that places the change in time using those facts, in relative
-terms ("rise over the first four seconds, hit on the jump, then hold"). No new genre, tempo or instruments
-unless the creator asked. The server verifies the creator's words are present and, on failure, falls back
+tempo and mode. `fact_lines()` adds what the VLM said happens on screen there (its segment descriptions that
+overlap the range, in seconds into the range); the video's own energy is given for reference only.
+`augment()` asks the language model for **one** instruction consisting of the creator's words, verbatim,
+followed by at most one clause that says *when* things happen in the range ("land an accent on the puddle
+splash about 8 seconds in"). The creator's words set the direction: the clause may time accents, builds and
+drops that serve the request but must not add an energy or mood direction against it. No new genre, tempo or
+instruments unless the creator asked.
+
+Why (December 2026, `funny videos.mp4`): with only the rule facts and the five energy words, "faster and more
+dynamic, more busy" on 6–16 s came back as "…then settle into soft and laid back by the end" (the video's own
+arc, against the request), and "calmer and a bit sad" got "…settling into a steady groove". With the scene
+descriptions and the creator-first rule the same requests became "…keep it driving throughout, and land an
+accent on the puddle splash about 7.9 seconds in" and "…a small soft accent about 3 seconds in as the runner
+stumbles over the bike". The seconds still come from the analysis; the language model now chooses the energy
+wording, so it is less reproducible than before. The server verifies the creator's words are present and, on failure, falls back
 to `template_instruction()`, a rule-based sentence from the same facts. That fallback is also what runs
 without an API key. Example on the bundled clip, range 2.5–4.5 s, instruction "build to a peak":
 
@@ -202,9 +213,9 @@ The augmented instruction, the facts used and the reason are shown in the Versio
 the creator sees what was added and the analysis can separate the creator's intent from the system's.
 
 Before typing, the creator can ask for suggestions for the selected range (`/suggest_edit`): three short
-instructions built from the same `facts_for_range()` output, differing in direction (accent the key moment,
-follow the energy change, or the opposite, for comparison). The language model words them under the same
-constraints (allowed energy words only, no tempo or genre); `template_edit_suggestions()` is the rule-based
+instructions built from the same range facts and scene descriptions, differing in direction (accent a moment,
+build, settle). The language model words them in plain words tied to what happens on screen (no tempo numbers;
+an instrument only when the action suggests one); `template_edit_suggestions()` is the rule-based
 fallback. Picking one fills the instruction box; the grounding step above still runs on it, and the template
 grounding skips a key moment the instruction already names. Shown and chosen suggestions are logged
 (`suggest_edit`, `use_edit_suggestion`).

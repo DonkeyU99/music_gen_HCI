@@ -91,6 +91,12 @@ class MusicSpecTest(unittest.TestCase):
         self.assertFalse(vf.music_spec(low, vlm)["fused"]["people"])
         self.assertEqual(spec["mood_tags"], ["joyful"]); self.assertTrue(spec["fused"]["people"])
 
+    def test_motion_peaks_the_vlm_did_not_confirm_are_dropped(self):
+        low = synthetic_low(); low["peaks"] = low["peaks"] + [{"t": 8.0, "arousal": 0.9}]   # e.g. a shaky camera
+        vlm = {"global": {}, "segments": [], "key_moments": [{"t": 19.5, "event": "she jumps", "confidence": 0.9}]}
+        self.assertEqual([h["t"] for h in vf.music_spec(low, vlm)["hits"]], [low["peaks"][0]["t"]])          # only the confirmed one
+        self.assertIn(8.0, [h["t"] for h in vf.music_spec(low)["hits"]])                                   # without a VLM: all peaks
+
     def test_visual_tempo_overrides_and_picks_the_octave(self):
         low = synthetic_low(); low["visual_bpm"], low["visual_bpm_conf"] = 61.0, 0.8
         spec = vf.music_spec(low)
