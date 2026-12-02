@@ -251,10 +251,10 @@ from fuller playing and more players, not from electronic or aggressive sounds."
 SUGGEST_SYSTEM = """You help non-musician short-form video creators write the first text prompt for a text-to-music model.
 You get the creator's rough intent (it may be empty) and frames sampled evenly from their clip, each with a timestamp.
 Propose 3 alternative prompts that differ in a meaningful way (for example mood, energy arc or instrumentation), so the creator can choose.
-Each prompt: instrumental, at most 40 words, naming genre, mood, tempo in bpm, key instruments and how the energy moves over time, matched to what the frames show.
+Each prompt: instrumental, at most 40 words, with its 2 to 6 main instruments also listed in "instruments", naming genre, mood, tempo in bpm, key instruments and how the energy moves over time, matched to what the frames show.
 No artist names, no lyrics. End each prompt with one short clause of at most 12 words, "for a scene of ...", saying who is on screen and
 what they do; it tells the music model the context. Name no sound effects (no roars, footsteps or crowd noise).
-For each, give a one-sentence "why" that points at what you saw (cite timestamps) and at the creator's intent.
+For each, give a "why" of at most 20 words that points at what you saw (cite timestamps) and at the creator's intent.
 If the intent conflicts with the visuals, follow the intent and say so. If there are no frames, rely on the intent alone and say so.""" + SOUND
 SUGGEST_TOOL = {
     "name": "propose_prompts", "description": "Return the alternative music prompts.",
@@ -262,6 +262,8 @@ SUGGEST_TOOL = {
         "type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "object", "required": ["prompt", "why"],
         "properties": {"prompt": {"type": "string"}, "why": {"type": "string"},
                        "style": {"type": "string", "description": "2-4 word label of the style, e.g. 'Playful funk'"},
+                       "instruments": {"type": "array", "maxItems": 6, "items": {"type": "string"},
+                                       "description": "the 2 to 6 main instruments of this prompt, short names"},
                        "role": {"type": "string", "enum": ["typical", "organic", "contrast"]}}}}}}}
 ROLES = {"typical": "the conventional choice for this kind of video, softly played", "organic": "a smaller, more intimate arrangement",
          "contrast": "a deliberately different mood or genre that still follows the arc"}
@@ -351,8 +353,9 @@ Rate affect on fixed anchors so ratings are comparable across videos:
   valence: -1 clearly negative (sad, tense, grim), 0 neutral or ambiguous, +1 clearly positive (joy, warmth, triumph)
   arousal: 0 still or calm (static shot, resting), 0.5 ordinary activity (walking, talking), 1 maximal (jumping, sprinting, fast cuts)
 Split the clip into segments: runs of seconds with one scene and one affect; split at cuts or clear changes.
+Give each segment a "label" of 2 to 5 words (e.g. "dark misty forest") besides its description.
 Report a key moment only when one visible event would be a natural place for music to react (a jump, a
-reveal, a landing, something dropped), with the exact second and what happens. If no people are visible,
+reveal, a landing, something dropped), with the exact second and what happens in at most 8 words. If no people are visible,
 say so and rate affect from the setting and the motion. Do not guess identities."""
 DESCRIBE_TOOL = {
     "name": "describe_video", "description": "Structured description of the clip.",
@@ -363,8 +366,8 @@ DESCRIBE_TOOL = {
                                   "facial_affect": {"type": "string", "enum": ["none", "neutral", "smiling", "laughing", "focused", "tense", "sad"]},
                                   "valence": {"type": "number", "minimum": -1, "maximum": 1}, "arousal": {"type": "number", "minimum": 0, "maximum": 1},
                                   "mood_tags": {"type": "array", "maxItems": 5, "items": {"type": "string"}}}},
-        "segments": {"type": "array", "items": {"type": "object", "required": ["start", "end", "description", "valence", "arousal"],
-                     "properties": {"start": {"type": "number"}, "end": {"type": "number"}, "description": {"type": "string"},
+        "segments": {"type": "array", "items": {"type": "object", "required": ["start", "end", "label", "description", "valence", "arousal"],
+                     "properties": {"start": {"type": "number"}, "end": {"type": "number"}, "label": {"type": "string"}, "description": {"type": "string"},
                                     "valence": {"type": "number", "minimum": -1, "maximum": 1}, "arousal": {"type": "number", "minimum": 0, "maximum": 1}}}},
         "key_moments": {"type": "array", "items": {"type": "object", "required": ["t", "event", "confidence"],
                         "properties": {"t": {"type": "number"}, "event": {"type": "string"}, "confidence": {"type": "number", "minimum": 0, "maximum": 1}}}}}}}
@@ -378,8 +381,9 @@ and arc. No artist names, no lyrics. End each prompt with one short clause of at
 what they do; it tells the music model the context. Name no sound effects (no roars, footsteps or crowd noise).
 The three take fixed roles, in this order: "typical" = the conventional genre for this kind of video, softly played;
 "organic" = a smaller, more intimate arrangement (one to three instruments); "contrast" = a deliberately
-different mood or genre that still follows the arc. Give each a 2-4 word "style" label and a one-sentence "why" that
-says what in the video (scene, activity, mood, people) this style fits and how it differs from the others;
+different mood or genre that still follows the arc. Give each a 2-4 word "style" label, its 2 to 6 main instruments
+in "instruments", and a "why" of at most 20 words that says what in the video (scene, activity, mood, people) this
+style fits and how it differs from the others;
 do not repeat the tempo or the key moments in "why", they are the same for all three. If the intent names a
 genre, all three follow it and differ in instrumentation and production. All three also carry the spec's
 expressive cues (register, dynamics, articulation, timbre) in their own words; pick genres and instruments
@@ -461,6 +465,8 @@ def spec_text(spec):
     return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
 
 
+TEMPLATE_INSTRUMENTS = {"typical": ["fingerpicked guitar", "upright bass", "brushed drums"], "organic": ["felt piano", "cello"],
+                        "contrast": ["Rhodes", "clarinet", "upright bass", "brushes"]}
 TEMPLATE_STYLES = [  # (role, style label, instrumentation) for the no-language-model path; mood and pace pick the row
     ("typical", "Soft acoustic folk", "soft acoustic folk with fingerpicked guitar, upright bass and brushed drums, loose human timing, warm room"),
     ("organic", "Intimate felt piano", "intimate felt piano with a quiet cello, close and gentle, warm room"),
@@ -484,7 +490,7 @@ def template_prompt(spec):
     mood = ", ".join(spec.get("mood_tags") or [spec["brightness"], spec["warmth"]])
     cues = f", {spec['cues']['words']}" if spec.get("cues") else ""
     scene = f", for a scene of {spec['activity'][0].lower()}{spec['activity'][1:].rstrip('.')}" if spec.get("activity") else ""
-    return [{"role": role, "style": style, "style_text": instr,
+    return [{"role": role, "style": style, "style_text": instr, "instruments": TEMPLATE_INSTRUMENTS[role],
              "prompt": f"{instr}, instrumental, {mood}{cues}, {spec['bpm']} bpm{mode}, {vf.DENSITY_WORDS[spec['density']]}, {arc}{hit}{scene}",
              "why": f"Rule-based: {ROLES[role]}; shared part from the video: {vf.spec_summary(spec)}"}
             for role, style, instr in TEMPLATE_STYLES]

@@ -224,6 +224,7 @@ class RoutesTest(unittest.TestCase):
         self.assertTrue(all("120 bpm" in x["prompt"] and x["style"] for x in s["suggestions"]))   # the shared part is in all three
         self.assertEqual(len({x["prompt"] for x in s["suggestions"]}), 3)
         self.assertTrue(all(x["prompt"].startswith(x["style_text"]) for x in s["suggestions"]))   # the card shows this part
+        self.assertTrue(all(2 <= len(x["instruments"]) <= 6 for x in s["suggestions"]))
         g = self.post("/augment", json.dumps({"analysis": {"spec": a["spec"]}, "range": [2.5, 4.5], "instruction": "build to a peak", "seed_prompt": "x"}).encode())
         self.assertEqual(g["source"], "template"); self.assertTrue(g["instruction"].startswith("build to a peak; "))
         self.assertIn("into the range", g["instruction"])
@@ -263,6 +264,13 @@ class RoutesTest(unittest.TestCase):
         spec = dict(vf.music_spec(synthetic_low()), activity="Two tigers dance, then jump.", subject="two cartoon tigers")
         self.assertTrue(all(p["prompt"].endswith(", for a scene of two tigers dance, then jump") for p in server.template_prompt(spec)))
         self.assertIn("two cartoon tigers", server.spec_text(dict(spec, setting="a stage")))
+
+    def test_schemas_ask_for_short_labels(self):
+        seg = server.DESCRIBE_TOOL["input_schema"]["properties"]["segments"]["items"]
+        self.assertIn("label", seg["required"]); self.assertIn('"label" of 2 to 5 words', server.DESCRIBE_SYSTEM)
+        self.assertIn("instruments", server.SUGGEST_TOOL["input_schema"]["properties"]["suggestions"]["items"]["properties"])
+        vlm = {"global": {}, "segments": [{"start": 0, "end": 5, "label": "dark misty forest", "description": "x", "valence": 0, "arousal": .3}], "key_moments": []}
+        self.assertEqual(vf.music_spec(synthetic_low(), vlm)["scenes"][0]["label"], "dark misty forest")
 
     def test_style_part_is_the_text_before_the_tempo(self):
         p = "Upright piano, fingerpicked nylon guitar and brushed drums, warm room. 120 bpm, major, high register. A steady groove."

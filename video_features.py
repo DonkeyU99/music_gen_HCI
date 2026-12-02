@@ -324,7 +324,7 @@ def music_spec(low, vlm=None):
             "brightness": "bright" if np.mean(low["brightness"]) > 0.5 else "dark",
             "warmth": "warm" if np.mean(low["warmth"]) > 0.52 else "cool" if np.mean(low["warmth"]) < 0.48 else "neutral",
             "arc": arc, "hits": hits, "sections": bounds, "density": density, "cues": expressive_cues(v, a),
-            "scenes": [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "description": s.get("description", ""),
+            "scenes": [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "label": s.get("label", ""), "description": s.get("description", ""),
                         "valence": float(s.get("valence", g.get("valence", 0))), "arousal": float(s.get("arousal", g.get("arousal", 0.5)))}
                        for s in (vlm or {}).get("segments", [])],
             "cut_rate": round(len(low["cuts"]) / max(dur, 1e-6), 3),

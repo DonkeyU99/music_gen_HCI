@@ -155,8 +155,8 @@ labelled with its time, and Claude also gets motion and brightness for every sec
              "camera": "static|handheld|pan|fast-cut",
              "facial_affect": "none|neutral|smiling|laughing|focused|tense|sad",
              "valence": -1..1, "arousal": 0..1, "mood_tags": ["..."]},
-  "segments": [{"start": 0, "end": 12, "description": "...", "valence": 0.4, "arousal": 0.3}],
-  "key_moments": [{"t": 19.2, "event": "she jumps", "confidence": 0.9}]
+  "segments": [{"start": 0, "end": 12, "label": "2 to 5 words", "description": "...", "valence": 0.4, "arousal": 0.3}],
+  "key_moments": [{"t": 19.2, "event": "she jumps (at most 8 words)", "confidence": 0.9}]
 }
 ```
 
@@ -228,9 +228,11 @@ Fixed roles keep the three from being near-copies. Seeing different options side
 taken from step B. It gives the music model the context, not only musical terms. Sound effects are not asked for.
 Whether the music model makes use of it has not been measured.
 
-**On the page.** The analysis is shown as rows with times: what is on screen, the scenes, tempo, key, playing
-cues, energy and key moments. Each card shows only what differs, the sound and why, with the full prompt folded
-underneath. The full prompt is what goes to the music model.
+**On the page.** The analysis panel starts with chips for tempo, key, playing cues and look. Below it, "In the
+video" lists the scenes (by their short labels) and the key moments in time order, and "Music energy" lists the
+energy levels with their times. Each card shows the style, its role, its instruments as chips and a short reason,
+with the full prompt folded underneath. The full prompt is what goes to the music model. If *Suggest* is pressed
+while the clip is still being analysed, it waits for the analysis instead of falling back to frames only.
 
 **House sound.** `SOUND` in `server.py` asks for soft, human-played, acoustic music with no synths or programmed
 drums, because early listening by the team found the tracks too mechanical. The creator's own words override it.

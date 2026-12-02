@@ -38,17 +38,26 @@ ul{list-style:none;margin:0;padding:0}
 #detail p{margin:4px 0}
 #hint{background:var(--accent-soft);border-radius:6px;padding:6px 8px;margin-bottom:8px}
 #busy{display:none;color:var(--accent)}
-.sugg li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-top:6px;cursor:pointer}
+.sugg li{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;cursor:pointer}
 .sugg li:hover{border-color:var(--accent)}
 .sugg li.on{border-color:var(--accent);background:var(--accent-soft)}
-.sugg em{display:block;color:var(--muted);font-style:normal;font-size:12px;margin-top:2px}
-.sugg details{font-size:12px;color:var(--muted);margin-top:3px}.sugg summary{cursor:pointer;width:max-content}
-.an{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;font-size:12px;margin:0 0 8px;padding:8px;border:1px solid var(--line);border-radius:6px}
-.an .hd{grid-column:1/-1;font-weight:600;color:var(--ink)}.an dt{color:var(--muted)}.an dd{margin:0;min-width:0}
-.an .ln{display:flex;gap:8px;align-items:baseline}.an .tc{font-variant-numeric:tabular-nums;color:var(--muted);min-width:76px;white-space:nowrap;flex:none}
-.an .lv{display:inline-block;height:8px;border-radius:2px;background:var(--accent);opacity:.75;flex:none}
-.an .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.an dd>.ln:not(:has(.tc)){white-space:normal}
+.sugg li.note{border:0;padding:4px 0 0;cursor:default;color:var(--muted);font-size:12px}
+.sugg .top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sugg .role{font-size:11px;padding:0 7px;border-radius:9px;border:1px solid var(--line);color:var(--muted)}
+.sugg .main{display:block;margin-top:4px}
+.sugg em{display:block;color:var(--muted);font-style:normal;font-size:12px;margin-top:4px}
+.sugg details{font-size:12px;color:var(--muted);margin-top:4px}.sugg summary{cursor:pointer;width:max-content}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.chip{font-size:12px;padding:1px 8px;border-radius:10px;background:var(--sub);border:1px solid var(--line);white-space:nowrap}
+.an{font-size:12px;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.an .hd{font-weight:600;font-size:13px}.an .hd span{font-weight:400;color:var(--muted)}
+.an .sec{margin-top:8px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.an .who{margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.an .ln{display:flex;gap:8px;align-items:baseline;margin-top:2px}
+.an .tc{font-variant-numeric:tabular-nums;color:var(--muted);min-width:76px;white-space:nowrap;flex:none}
+.an .mk{color:var(--changed-wave)}
+.an .lv{display:inline-block;height:8px;border-radius:2px;background:var(--accent);opacity:.75;flex:none;align-self:center}
+.an .tx{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 </style>
 </head>
 <body>
@@ -626,13 +635,13 @@ function loadClip(f, source) {
 // Video analysis: the clip goes to the local server once; stage A (numbers), B (vision model, if a key is
 // set) and C (rules) produce a music spec that /suggest and /augment then word. Runs in the background.
 async function analyzeClip(f) {
-  const t = Date.now(); S.analysisNote = 'analysing the clip…'; ui();
+  const t = Date.now(); S.analysisNote = 'analysing the clip…'; let done; S.analysisPending = new Promise(r => done = r); ui();
   try {
     const a = await (await call('/analyze?' + new URLSearchParams({name: f.name}), {method: 'POST', body: f})).json();
     a.videoSpec = a.spec; a.videoSummary = a.summary; S.analysis = a; S.analysisNote = '';
     log('analyze', {ms: Date.now() - t, spec: {...a.spec, fused: undefined}, vlm: !!a.vlm, vlmError: a.vlm_error, summary: a.summary});
   } catch (e) { S.analysisNote = 'analysis failed: ' + e.message; log('analyze', {ms: Date.now() - t, error: e.message}); }
-  refreshSpec();
+  await refreshSpec(); S.analysisPending = null; done();
 }
 $('editSuggestBtn').onclick = async () => {
   const range = [...S.sel]; S.editSuggestErr = '';
@@ -687,6 +696,7 @@ $('suggestBtn').onclick = async () => {
   const intent = $('intent').value.trim(); S.suggestErr = '';
   try {
     const r = await run('suggest', async () => {
+      if (S.analysisPending) await S.analysisPending;   // a click during the analysis waits for it instead of skipping it
       // with an analysis the server words the music spec; without, it reads frames sampled here
       const frames = S.videoUrl && !S.analysis ? await sampleFrames(S.videoUrl) : [];
       const analysis = S.analysis ? {spec: S.analysis.spec} : null;
@@ -696,58 +706,69 @@ $('suggestBtn').onclick = async () => {
   } catch (e) { S.suggestErr = e.message; }
   ui();
 };
-// The video analysis as labelled rows; time-coded rows are [time, text, level?]. Pure, so it can be checked alone.
+// The video analysis for the panel: summary chips, a time-ordered list of what happens in the video (scenes and key
+// moments) and the music's energy over time. Pure, so it can be checked on its own.
 const LEVEL_NAMES = ['', 'sparse and quiet', 'soft and laid back', 'a steady groove', 'driving and building', 'full and climactic'];
 const BPM_FROM = {visual_period: 'from the visual beat', arousal: 'from how much moves', hum: 'from your hum'};
-function analysisRows(spec) {
-  const n = x => `${+x.toFixed(1)}`, rows = [];
-  if (spec.subject || spec.activity) rows.push(['On screen', [[spec.subject, spec.activity].filter(Boolean).join('. ')]]);
-  if (spec.scenes && spec.scenes.length) rows.push(['Scenes', spec.scenes.map(s => [`${n(s.start)}–${n(s.end)} s`, s.description])]);
-  rows.push(['Tempo', [`${spec.bpm} bpm, ${BPM_FROM[spec.bpm_source] || spec.bpm_source}`]]);
-  rows.push(['Key', [spec.key ? `${spec.key}, from your hum` : spec.mode === 'open' ? 'open (no clear mood in the video)' : spec.mode]]);
-  if (spec.cues) rows.push(['Playing', [`${spec.cues.words} (${spec.cues.emotion} mood)`]]);
-  rows.push(['Energy', spec.arc.map(([a, b, l]) => [`${n(a)}–${n(b)} s`, LEVEL_NAMES[l], l])]);
-  rows.push(['Moments', spec.hits.length ? spec.hits.slice(0, 6).map(h => [`${n(h.t)} s`, h.event]) : ['none found']]);
-  rows.push(['Look', [`${spec.brightness}, ${spec.warmth}, ${spec.density} density`]]);
+const shortLabel = d => { const t = (d || '').split(/[.;:,]/)[0].trim(); return t.length > 42 ? t.slice(0, 40) + '…' : t; };
+function analysisModel(spec) {
+  const n = x => `${+x.toFixed(1)}`, cue = spec.cues;
+  const chips = [[`${spec.bpm} bpm`, `tempo ${BPM_FROM[spec.bpm_source] || spec.bpm_source}`],
+                 [spec.key ? `${spec.key} (hum)` : spec.mode === 'open' ? 'key open' : `${spec.mode} key`, spec.mode === 'open' && !spec.key ? 'no clear mood in the video, so the key is left open' : 'key'],
+                 ...(cue ? [[`${cue.emotion}: ${cue.words.split(',').slice(0, 2).join(',')}`, `how it is played: ${cue.words}`]] : []),
+                 [`${spec.brightness} · ${spec.density}`, `picture ${spec.brightness}, ${spec.warmth}; ${spec.density} density`]];
+  const video = [...(spec.scenes || []).map(s => ({t: s.start, time: `${n(s.start)}–${n(s.end)} s`, text: s.label || shortLabel(s.description), full: s.description, kind: 'scene'})),
+                 ...spec.hits.map(h => ({t: h.t + 1e-3, time: `${n(h.t)} s`, text: h.event, full: h.event, kind: 'moment'}))].sort((a, b) => a.t - b.t);
+  const music = spec.arc.map(([a, b, l]) => ({time: `${n(a)}–${n(b)} s`, text: LEVEL_NAMES[l], level: l}));
+  let hum = null;
   if (spec.hum) {
     const h = spec.hum, used = Object.keys(h.applied).filter(k => h.applied[k]).map(k => k === 'bpm' ? 'tempo' : 'key');
-    rows.push(['Hum', [`${h.bpm || '?'} bpm, ${h.key || 'key unclear'}: ${used.length ? used.join(' and ') + ' follow the hum' : 'too unclear, video values kept'}`]]);
+    hum = `Hum: ${h.bpm || '?'} bpm, ${h.key || 'key unclear'}. ${used.length ? used.join(' and ') + ' follow the hum.' : 'Too unclear, video values kept.'}`;
   }
-  return rows;
+  return {chips, who: [spec.subject, spec.activity].filter(Boolean).join('. '), video, music, hum};
 }
+function chip(text, title) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = text; if (title) c.title = title; return c; }
 function renderAnalysis() {
   const el = $('analysis'), a = S.analysis; el.textContent = '';
   el.style.display = a || S.analysisNote ? 'block' : 'none';
   if (!a) { el.className = 'muted'; el.style.marginBottom = '6px'; el.textContent = S.analysisNote; return; }
-  const dl = document.createElement('dl'); dl.className = 'an'; el.className = ''; el.style.marginBottom = '';
-  const hd = document.createElement('div'); hd.className = 'hd'; hd.textContent = 'Video analysis' + (a.vlm ? '' : ' (numbers only, no vision model)'); dl.append(hd);
-  for (const [label, lines] of analysisRows(a.spec)) {
-    const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = label;
-    for (const line of lines) {
-      const d = document.createElement('div'); d.className = 'ln';
-      if (Array.isArray(line)) {
-        const tc = document.createElement('span'); tc.className = 'tc'; tc.textContent = line[0]; d.append(tc);
-        if (line[2]) { const lv = document.createElement('span'); lv.className = 'lv'; lv.style.width = `${line[2] * 7}px`; d.append(lv); }
-        const tx = document.createElement('span'); tx.className = 'tx'; tx.textContent = tx.title = line[1]; d.append(tx);
-      } else d.textContent = line;
-      dd.append(d);
+  el.className = 'an'; el.style.marginBottom = '';
+  const m = analysisModel(a.spec), div = (cls, text) => { const d = document.createElement('div'); d.className = cls; if (text != null) d.textContent = text; return d; };
+  const hd = div('hd', 'Video analysis'); if (!a.vlm) { const sp = document.createElement('span'); sp.textContent = ' · numbers only, no vision model'; hd.append(sp); } el.append(hd);
+  const chips = div('chips'); for (const [t, title] of m.chips) chips.append(chip(t, title)); el.append(chips);
+  if (m.who) { const w = div('who', m.who); w.title = m.who; el.append(w); }
+  const line = (time, text, title, extra) => {
+    const d = div('ln'), tc = document.createElement('span'), tx = document.createElement('span');
+    tc.className = 'tc'; tc.textContent = time; tx.className = 'tx'; tx.textContent = text; tx.title = title || text;
+    d.append(tc, ...(extra ? [extra] : []), tx); return d;
+  };
+  if (m.video.length) {
+    el.append(div('sec', 'In the video'));
+    for (const v of m.video) {
+      const mk = v.kind === 'moment' ? Object.assign(document.createElement('span'), {className: 'mk', textContent: '▲'}) : null;
+      el.append(line(v.time, v.text, v.full, mk));
     }
-    dl.append(dt, dd);
   }
-  el.append(dl);
+  el.append(div('sec', 'Music energy'));
+  for (const e of m.music) { const lv = document.createElement('span'); lv.className = 'lv'; lv.style.width = `${e.level * 7}px`; el.append(line(e.time, e.text, '', lv)); }
+  if (m.hum) el.append(div('who', m.hum));
 }
 function renderSugg() {
   const ul = $('sugg'); ul.textContent = '';
   if (S.suggestions.some(s => s.style_text)) {
-    const li = document.createElement('li'); li.className = 'muted'; li.style.cssText = 'border:0;padding:4px 0 0;cursor:default';
-    li.textContent = 'All three keep the tempo, key, playing and energy above and name the scene. They differ in sound:'; ul.append(li);
+    const li = document.createElement('li'); li.className = 'note'; li.textContent = 'Same tempo, key and energy in all three. Pick a sound:'; ul.append(li);
   }
   S.suggestions.forEach((s, i) => {
     const li = document.createElement('li'); li.className = i === S.chosen ? 'on' : '';
-    if (s.style) { const b = document.createElement('b'); b.textContent = s.style; li.append(b, s.role ? ` · ${s.role}` : ''); }
-    const pr = document.createElement('span'); pr.style.display = 'block'; pr.textContent = s.style_text || s.prompt; li.append(pr);
-    const em = document.createElement('em'); em.textContent = s.why; li.append(em);
-    if (s.style_text) {   // the full text that goes to the music model, folded away
+    const top = document.createElement('div'); top.className = 'top';
+    const b = document.createElement('b'); b.textContent = s.style || `Option ${i + 1}`; top.append(b);
+    if (s.role) { const r = document.createElement('span'); r.className = 'role'; r.textContent = s.role; top.append(r); }
+    li.append(top);
+    const inst = (s.instruments || []).filter(Boolean);
+    if (inst.length) { const c = document.createElement('div'); c.className = 'chips'; for (const x of inst) c.append(chip(x)); li.append(c); }
+    else { const pr = document.createElement('span'); pr.className = 'main'; pr.textContent = s.style_text || s.prompt; li.append(pr); }
+    if (s.why) { const em = document.createElement('em'); em.textContent = s.why; li.append(em); }
+    if (inst.length || s.style_text) {   // the full text that goes to the music model, folded away
       const dt = document.createElement('details'), sm = document.createElement('summary');
       sm.textContent = 'Full prompt'; sm.onclick = e => e.stopPropagation(); dt.append(sm, s.prompt); li.append(dt);
     }

@@ -302,9 +302,9 @@ card shows a one-line summary. The spec then drives two things:
   in style, in fixed roles: *typical* (the conventional choice for this kind of video), *organic* (smaller,
   more intimate) and *contrast* (a deliberately different mood). All are soft and human-played by default
   (`SOUND` in `server.py`); the creator's own words override that. Every prompt ends with a short
-  "for a scene of …" clause naming who is on screen and what they do. The analysis above the cards is shown as
-  rows with times (scenes, energy, key moments); each card shows only its sound and why, with the full prompt
-  folded underneath. Without a language model three rule-based prompts are returned.
+  "for a scene of …" clause naming who is on screen and what they do. The analysis above the cards shows chips (tempo, key,
+  playing, look), then the scenes and key moments in time order and the energy over time; each card shows its
+  style, role, instruments and a short reason, with the full prompt folded underneath. Without a language model three rule-based prompts are returned.
 - **Suggest edits for this range** (C3) proposes three instructions from the facts of the selected range
   (what is on screen there, key moments with their offset, scene changes, energy at entry/exit, the range's
   mood against the clip), in three roles: *accent* a concrete on-screen moment with a sound that is not in the
