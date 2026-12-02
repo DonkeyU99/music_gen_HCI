@@ -114,6 +114,9 @@ section.on{display:flex}
 #toast button{background:none;border:0;color:inherit;padding:0 4px}
 .spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:sp 1s linear infinite;flex:none}
 @keyframes sp{to{transform:rotate(360deg)}}
+.reveal:not([hidden]){animation:rise .28s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion: reduce){.reveal:not([hidden]){animation:none}}
 </style>
 </head>
 <body>
@@ -151,8 +154,10 @@ section.on{display:flex}
         <div class="row" style="margin-top:10px"><button id="suggestBtn" class="soft">✨ Turn into prompts for my clip</button>
           <span class="muted" id="suggestNote"></span></div>
         <ul id="sugg" class="sugg"></ul>
-        <div class="lbl">Prompt for v1 <span style="font-weight:400">(pick one above, or write your own)</span></div>
-        <textarea id="prompt" rows="3" placeholder="empty: your feeling above is used as it is"></textarea>
+        <div id="promptBox" class="reveal">
+          <div class="lbl">Prompt for v1 <span style="font-weight:400">(edit it if you like)</span></div>
+          <textarea id="prompt" rows="3"></textarea>
+        </div>
 
       </div>
     </div>
@@ -919,6 +924,7 @@ function ui() {
   $('suggestBtn').disabled = !canSuggest || !canSeed || !hasVideo || !$('intent').value.trim();
   $('suggestNote').textContent = S.suggestErr || (hasVideo && canSuggest && !$('intent').value.trim() ? 'Type a feeling first' : '');
   renderSugg();
+  $('promptBox').hidden = S.chosen < 0 && !$('prompt').value.trim();   // appears once a suggestion is picked
   const genView = c !== 'C2' && has;
   $('gen').textContent = genView ? 'Go to v1 →' : c === 'C2' && has ? `Regenerate → ${nextId()}` : 'Generate v1 →';
   $('gen').disabled = busy || (!genView && !hasVideo);
