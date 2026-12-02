@@ -56,8 +56,6 @@ section.on{display:flex}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chips button{border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:400}
 .chips button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
-.hum{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:48px}
-.hum canvas{width:160px;height:26px;flex:none}
 .round{width:30px;height:30px;border-radius:50%;padding:0;background:var(--accent);border-color:var(--accent);color:#fff;font-size:11px}
 .slider{margin-top:12px}
 .slider .hd{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600}
@@ -156,20 +154,6 @@ section.on{display:flex}
         <div class="lbl">Prompt for v1 <span style="font-weight:400">(pick one above, or write your own)</span></div>
         <textarea id="prompt" rows="3" placeholder="empty: your feeling above is used as it is"></textarea>
 
-        <div class="lbl">Hum a tune <span style="font-weight:400">(optional)</span></div>
-        <div class="hum">
-          <button id="humPlay" class="round" title="Play">▶</button>
-          <canvas id="humWave"></canvas>
-          <div class="grow"><div id="humName" style="font-size:13px"></div><div class="muted" id="humInfo"></div></div>
-          <button id="recBtn" class="link">● Record</button>
-          <label class="link" for="humFile" id="humFileBtn">Upload</label><input type="file" id="humFile" accept="audio/*" hidden>
-          <button id="humClear" class="link">Remove</button>
-        </div>
-        <div class="slider" id="followRow">
-          <div class="hd">Follow my hum <span id="followVal"></span></div>
-          <input type="range" id="follow" min="0" max="100" value="50">
-          <div class="ends"><span>Just a hint</span><span>Keep my melody</span></div>
-        </div>
       </div>
     </div>
     <div class="foot"><span class="muted grow" id="seedNext"></span><button id="gen" class="dark">Generate v1 →</button></div>
@@ -370,7 +354,6 @@ async function render(score) {
 }
 
 const fadeFor = abrupt => .005 + .295 * (1 - abrupt);  // seconds: 300 ms 'blend in' .. 5 ms 'switch at the edges' (still click-free)
-const followWord = f => f < .34 ? 'just a hint' : f < .67 ? 'halfway' : 'keep my melody';
 const changeWord = c => c < .34 ? 'a little' : c < .67 ? 'some' : 'a lot';
 const joinWord = a => a < .34 ? 'blend in' : a < .67 ? 'quick blend' : 'switch at the edges';
 function splice(oldBuf, newBuf, s, e, fade = .03) {
@@ -649,19 +632,6 @@ function draw() {
 }
 new ResizeObserver(() => draw()).observe(cv);
 
-function miniWave(cvs, p, segs = null, on = false) { // the hum's small waveform
-  const dpr = devicePixelRatio || 1, W = cvs.clientWidth || 160, H = cvs.clientHeight || 16, x = cvs.getContext('2d');
-  cvs.width = W * dpr; cvs.height = H * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (!p) return;
-  const css = getComputedStyle(document.documentElement), c = n => css.getPropertyValue(n).trim();
-  const n = Math.floor(W / 3), N = p.length; let m = .05; for (const v of p) m = Math.max(m, v);
-  for (let i = 0; i < n; i++) {
-    let a = 0; for (let j = Math.floor(i / n * N), e = Math.max(j + 1, Math.floor((i + 1) / n * N)); j < e; j++) a = Math.max(a, p[j]);
-    const h = Math.max(1.5, a / m * (H - 2));
-    x.fillStyle = on ? c('--accent') : c('--ghost'); x.fillRect(i * 3, (H - h) / 2, 2, h);
-  }
-}
-
 // Pointer: click to jump; in C3 on a version, drag to select, drag an edge to resize, drag inside to move
 let drag = null;
 const canSelect = () => S.cond === 'C3' && S.screen === 'version' && !S.busy && !!cur();
@@ -723,74 +693,21 @@ function seedPrompt() {
 $('gen').onclick = async () => {
   if (S.cond !== 'C2' && S.versions.length) return go('version', 0);
   stop(); const prompt = seedPrompt(), promptAuto = !$('prompt').value.trim() && !$('intent').value.trim(), parent = S.versions.length ? S.view : null;
-  const h = S.hum, follow = h ? +$('follow').value / 100 : null, hum = h && {source: h.source, name: h.name, dur: h.dur};
   try {
-    const r = await run('generate', () => backend.generate({prompt, dur: S.dur, spec: S.analysis ? S.analysis.spec : null, follow, hum: h && loopTo(h.buffer, Math.round(S.dur * SR))}),
+    const r = await run('generate', () => backend.generate({prompt, dur: S.dur, spec: S.analysis ? S.analysis.spec : null}),
       `Making ${nextId()} from your seed (usually 10–40 s)`);
-    addVersion({parent, kind: S.versions.length ? 'regenerate' : 'generate', prompt, promptAuto, hum, follow, desc: r.desc, score: r.score, buffer: r.buffer, label: h ? 'full track, from hum' : 'full track'});
-    S.screen = 'version'; log('generate', {version: cur().id, prompt, promptAuto, hum, follow});
+    addVersion({parent, kind: S.versions.length ? 'regenerate' : 'generate', prompt, promptAuto, desc: r.desc, score: r.score, buffer: r.buffer, label: 'full track'});
+    S.screen = 'version'; log('generate', {version: cur().id, prompt, promptAuto});
   } catch (e) { fail(e); }
   ui();
 };
 
-// Humming / recording as a seed: recorded with the mic (the clip plays muted so the creator can hum along)
-// or loaded from a file. Generate turns it plus the prompt into the track; a short hum loops to fill it.
-// Only its source, name and length are logged, never the audio.
-async function setHum(ab, source, name) {
-  try {
-    const buffer = await toMono(ab), d = buffer.getChannelData(0);
-    let peak = 0; for (const x of d) peak = Math.max(peak, Math.abs(x));
-    if (peak < 1e-3) throw new Error('it is silent');
-    for (let i = 0; i < d.length; i++) d[i] *= .9 / peak;  // phone and laptop mics record quietly
-    S.hum = {buffer, source, name, dur: buffer.duration, peaks: peaks(buffer, 300)}; S.humErr = ''; S.humFeatures = null;
-    log('hum', {source, name, dur: buffer.duration});
-    if (canAnalyze) analyzeHum(buffer);
-  } catch (e) { S.humErr = `Couldn't use that audio: ${e.message}`; }
-  ui();
-}
-let rec = null;
-$('recBtn').onclick = async () => {
-  if (rec) return rec.stop();
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
-  catch (e) { S.humErr = `Microphone unavailable: ${e.message}`; return ui(); }
-  const chunks = [], r = rec = new MediaRecorder(stream);
-  r.ondataavailable = e => chunks.push(e.data);
-  r.onstop = async () => {
-    stream.getTracks().forEach(t => t.stop()); rec = null; if (hasVideo) vid.pause();
-    await setHum(await new Blob(chunks).arrayBuffer(), 'mic', 'recording');
-  };
-  stop(); r.start(); S.humErr = '';
-  if (hasVideo) { vid.currentTime = 0; vid.play().catch(() => {}); }
-  setTimeout(() => r.state === 'recording' && r.stop(), S.dur * 1000);  // no longer than the track
-  ui();
-};
-$('humFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await setHum(await f.arrayBuffer(), 'file', f.name); };
-$('humPlay').onclick = () => S.playId === 'hum' ? stop() : play(S.hum.buffer, 0, S.hum.dur, 'hum');
-$('humClear').onclick = () => { stop(); S.hum = null; S.humFeatures = null; log('hum_clear'); refreshSpec(); };
-// The hum's tempo and key are measured locally (numbers only) and, where confident, override the video's guess
-// in the music spec (hum_features.py, docs/video_to_prompt.md 4.3). The spec the page uses is always S.analysis.spec.
-async function analyzeHum(buffer) {
-  const t = Date.now();
-  try {
-    const h = await (await call('/analyze_hum', {method: 'POST', body: wavBlob(buffer)})).json();
-    if (S.hum && S.hum.buffer === buffer) { S.humFeatures = h; log('hum_analysis', {ms: Date.now() - t, ...h, pitch_classes: undefined}); }
-  } catch (e) { log('hum_analysis', {ms: Date.now() - t, error: e.message}); }
-  refreshSpec();
-}
-async function refreshSpec() {
+// The spec the page uses is always S.analysis.spec (the video's own; humming is not part of this study)
+function refreshSpec() {
   const a = S.analysis;
-  if (a) {
-    try {
-      const r = S.humFeatures ? await (await call('/spec', {method: 'POST', body: JSON.stringify({spec: a.videoSpec, hum: S.humFeatures})})).json()
-                              : {spec: a.videoSpec, summary: a.videoSummary};
-      a.spec = r.spec; a.summary = r.summary;
-      if (S.humFeatures) log('spec', {bpm: r.spec.bpm, bpm_source: r.spec.bpm_source, mode: r.spec.mode, key: r.spec.key, humApplied: r.spec.hum && r.spec.hum.applied});
-    } catch (e) { a.spec = a.videoSpec; a.summary = a.videoSummary; }
-  }
+  if (a) { a.spec = a.videoSpec; a.summary = a.videoSummary; }
   ui();
 }
-$('follow').oninput = () => ui();
 $('edit').onclick = async () => {
   stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100, change = +$('change').value / 100;
   const words = instruction || 'a fresh take on this part, same style';   // no words: a new variation of the range
@@ -851,7 +768,6 @@ $('videoFile').onchange = e => {
   reset(); const url = S.videoUrl = URL.createObjectURL(f); vid.src = url; hasVideo = false; S.clipName = f.name; S.thumbs = [];
   S.suggestions = []; S.chosen = -1; S.suggestErr = ''; S.analysis = null; S.analysisNote = '';
   $('prompt').value = ''; $('intent').value = ''; $('instr').value = ''; $('abrupt').value = 0; $('change').value = 50;
-  if (S.hum) { S.hum = null; S.humFeatures = null; log('hum_clear'); }
   vid.onloadedmetadata = () => {
     hasVideo = true; S.dur = Math.min(90, Math.round(vid.duration * 10) / 10); vid.currentTime = Math.min(.1, S.dur);
     makeThumbs(url); log('video', {name: f.name, dur: S.dur}); ui();
@@ -992,7 +908,7 @@ function ui() {
   renderSteps();
 
   // Seed
-  const canSeed = !busy && (c === 'C2' || !has), h = S.hum, a = S.analysis;
+  const canSeed = !busy && (c === 'C2' || !has), a = S.analysis;
   $('clipName').textContent = hasVideo ? `${S.clipName} · ${shortT(S.dur)}` : '';
   $('clipBtn').hidden = !S.clipName || (has && c !== 'C2');
   $('analysis').textContent = '';
@@ -1003,15 +919,6 @@ function ui() {
   $('suggestBtn').disabled = !canSuggest || !canSeed || !hasVideo || !$('intent').value.trim();
   $('suggestNote').textContent = S.suggestErr || (hasVideo && canSuggest && !$('intent').value.trim() ? 'Type a feeling first' : '');
   renderSugg();
-  $('recBtn').disabled = !canSeed && !rec; $('recBtn').textContent = rec ? '■ Stop' : h ? 'Re-record' : '● Record';
-  $('humFile').disabled = !canSeed || !!rec; $('humFileBtn').hidden = !!rec || !!h;
-  $('humFileBtn').style.pointerEvents = canSeed ? '' : 'none'; $('humFileBtn').style.opacity = canSeed ? '' : .4;
-  $('humPlay').hidden = $('humWave').hidden = !h || !!rec; $('humPlay').textContent = S.playId === 'hum' ? '■' : '▶';
-  $('humClear').hidden = !h || !!rec; $('humClear').disabled = !canSeed;
-  $('followRow').hidden = !h; $('follow').disabled = !h || !canSeed; $('followVal').textContent = followWord($('follow').value / 100);
-  $('humName').textContent = rec ? 'Recording… hum along with the clip' : h ? `${h.source === 'mic' ? 'My hum' : h.name} · ${shortT(h.dur)}` : 'No hum';
-  $('humInfo').textContent = S.humErr || (rec ? `Stops by itself at ${shortT(S.dur)}` : h && S.humFeatures && S.humFeatures.bpm ? `${S.humFeatures.bpm} bpm${S.humFeatures.key ? ', ' + S.humFeatures.key : ''}` : '');
-  miniWave($('humWave'), h ? h.peaks : null, null, true);
   const genView = c !== 'C2' && has;
   $('gen').textContent = genView ? 'Go to v1 →' : c === 'C2' && has ? `Regenerate → ${nextId()}` : 'Generate v1 →';
   $('gen').disabled = busy || (!genView && !hasVideo);
@@ -1020,7 +927,7 @@ function ui() {
   if (v && S.screen === 'version') renderVersion(v, canEdit);
   if (v && S.screen === 'accept') renderAccept(v);
 
-  $('playBtn').disabled = !has || busy; $('playBtn').textContent = S.playing && S.playId !== 'hum' && !loopSpan ? '❚❚ Pause' : '▶ Play';
+  $('playBtn').disabled = !has || busy; $('playBtn').textContent = S.playing && !loopSpan ? '❚❚ Pause' : '▶ Play';
   $('rangeBtn').hidden = S.screen !== 'version' || !S.sel; $('rangeBtn').disabled = busy;
   $('rangeBtn').textContent = loopSpan ? '■ Stop loop' : '⟳ Loop selection';
   $('tlHint').textContent = !canSelect() ? 'Click to jump' : S.sel ? 'Drag the edges to adjust, or the middle to move' : 'Drag on the music to pick the part to change';
@@ -1045,7 +952,7 @@ function renderVersion(v, canEdit) {
   const par = v.parent == null ? null : S.versions[v.parent];
   $('verTitle').textContent = v.kind === 'generate' ? `${v.id} · First take` : v.kind === 'edit' ? `${v.id} · ${span(v.range)}` : `${v.id} · ${turnSub(v)}`;
   const sp = S.analysis && S.analysis.spec, tags = $('verTags'); tags.textContent = '';
-  for (const t of [sp && `${sp.bpm} bpm`, sp && (sp.key || (sp.mode !== 'open' && sp.mode)), v.hum && 'from your hum'].filter(Boolean)) tags.append(el('span', '', t));
+  for (const t of [sp && `${sp.bpm} bpm`, sp && (sp.key || (sp.mode !== 'open' && sp.mode))].filter(Boolean)) tags.append(el('span', '', t));
   $('abSeg').hidden = !par;
   if (par) {
     $('listenA').textContent = `▶ ${par.id}`; $('listenB').textContent = `▶ ${v.id}`;
@@ -1083,7 +990,7 @@ function renderChanged(v, par) {  // what this version is, in two or three lines
   const box = $('changed'); box.textContent = '';
   if (v.kind === 'generate' || v.kind === 'regenerate') {
     box.append(el('b', '', v.kind === 'generate' ? 'First take' : 'Whole track again'),
-      el('div', 'k', [v.promptAuto ? 'No words given' : `“${trunc(v.prompt, 90)}”`, v.hum && `+ hum (${followWord(v.follow)})`].filter(Boolean).join(' ')));
+      el('div', 'k', [v.promptAuto ? 'No words given' : `“${trunc(v.prompt, 90)}”`].filter(Boolean).join(' ')));
     return;
   }
   if (v.kind !== 'edit') { box.append(el('b', '', turnSub(v))); return; }
@@ -1102,7 +1009,7 @@ function renderAccept(v) {
   for (const x of chain) { path.append(el('i', '', '→')); const s = el('span', x === v ? 'on' : '', x.id); s.title = turnSub(x); path.append(s); }
   const ul = $('shaped'); ul.textContent = '';
   const v1 = chain[0];
-  ul.append(el('li', '', `From ${S.clipName}${v1.promptAuto ? '' : ' + your words'}${v1.hum ? ' + your hum' : ''}`));
+  ul.append(el('li', '', `From ${S.clipName}${v1.promptAuto ? '' : ' + your words'}`));
   for (const x of edits) ul.append(el('li', '', `${span(x.range)}: ${trunc(x.prompt || 'fresh take', 40)}`));
   if (v !== v1) { v.fromRoot ||= diff(v1.buffer, v.buffer); ul.append(el('li', 'muted', `${Math.round(v.fromRoot.frac * 100)}% changed since v1`)); }
   const done = $('doneNote'); done.textContent = '';

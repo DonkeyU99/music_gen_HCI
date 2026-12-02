@@ -62,8 +62,8 @@ Claude Code CLI(`claude`)를, 둘 다 없으면 규칙 기반 템플릿을 씁�
 **3. 사용 순서.** 위쪽 단계 표시(Seed → v1 → v2 … → Done)를 눌러 아무 버전으로나 이동할 수 있습니다.
 오른쪽 위에서 조건(C1/C2/C3), 참가자 번호, Export WAV / Export log를 정합니다.
 
-1. **Seed:** 클립을 고르고(필수), 원하면 말로 설명하거나 칩을 누르고, 허밍을 녹음·업로드한 뒤 **Generate v1 →**.
-   *Follow my hum*(Just a hint ↔ Keep my melody)은 허밍을 얼마나 따를지 정합니다.
+1. **Seed:** 클립을 고르고(필수), **원하는 느낌**을 먼저 쓴 뒤 *✨ Turn into prompts for my clip*을 누르면
+   그 느낌을 영상 분석과 콘택트 시트로 다듬은 프롬프트 3개가 나옵니다. 하나를 고르거나 직접 쓰고 **Generate v1 →**.
 2. **구간 바꾸기 (C3):** 영상 아래 파형 위를 드래그해 구간을 고릅니다. 양 끝을 잡아 늘리거나 가운데를 잡아
    옮길 수 있고, *Loop selection*으로 그 순간을 반복해 들을 수 있습니다. 바꿀 내용을 쓰고 *How much to change*
    (A little ↔ A lot), *How it comes in*(Blend in ↔ Cut in)을 정한 뒤 **Regenerate … → v2**를 누르면 그 구간만
@@ -152,10 +152,9 @@ study condition (C1/C2/C3; changing it starts a new project), the participant id
 1. **Seed.** Choose a clip (required; the track length equals the clip length, max 90 s). Type **how the music
    should feel** (or tap words), then press *✨ Turn into prompts for my clip*: three prompts that start from your
    words and are refined with the clip's analysis and contact sheets. Pick one (it fills *Prompt for v1*, still
-   editable) or write your own; with no prompt, the feeling is used as it is. Optionally
-   hum: **● Record** (the clip plays muted from the start so you can hum along) or *Upload*. The hum is
-   normalized, looped to the track and turned into the track with the words (audio-to-audio); **Follow my hum**
-   (*Just a hint* to *Keep my melody*) sets how closely. With no words at all a neutral prompt is used (`promptAuto`).
+   editable) or write your own; with no prompt, the feeling is used as it is. With no words at all a neutral
+   prompt is used (`promptAuto`). Humming is not offered in the page any more (not part of this study); the
+   server's `/hum` and `/analyze_hum` endpoints still exist.
 2. **A version.** The clip plays large; under it the timeline shows the ruler with key moments (orange), the clip
    strip, and the real waveform of the parent version above the current one, the changed part in blue. Click to
    jump. In C3, drag across the waveform to select a range, drag an edge to resize it, drag the middle to move
@@ -304,9 +303,10 @@ segment, key moments; skipped without a key), and maps both to a **music spec** 
 tempo, mode, a 5-level energy arc, hit points with a build-up, section boundaries and density. The Seed
 card shows a one-line summary. The spec then drives two things:
 
-- **Suggest prompts from video** words the spec as three prompts that share tempo, mode and arc and differ
-  in style, in fixed roles: *typical* (the conventional choice for this kind of video), *organic* (smaller,
-  more intimate) and *contrast* (a deliberately different mood). All are soft and human-played by default
+- **Turn into prompts for my clip** refines the creator's feeling (typed first) with the spec and the contact
+  sheets into three prompts that keep the feeling, share tempo, mode and arc and differ in style, in fixed roles:
+  *typical* shown as closest, *organic* shown as intimate (smaller) and *contrast* shown as bolder (a less obvious
+  genre). All are soft and human-played by default
   (`SOUND` in `server.py`); the creator's own words override that. Every prompt ends with a short
   "for a scene of …" clause naming who is on screen and what they do. The analysis above the cards shows chips (tempo, key,
   playing, look), then the scenes and key moments in time order and the energy over time; each card shows its
