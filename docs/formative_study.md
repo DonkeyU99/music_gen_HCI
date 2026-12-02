@@ -45,6 +45,10 @@ every click as `<out>/P01.json`; a reload resumes where it stopped. The research
 `http://localhost:8780/#results`. The 18 stimuli are in `study/formative/stimuli/` with their sources in its
 `CREDITS.md`. The same page also runs as a claude.ai artifact, where answers go to the artifact's database.
 
+For researchers, `http://localhost:8780/listen` shows the same 18 tracks side by side with the video's energy
+curve, and, on request, which wording each track has, its loudness curve and its numbers. Each researcher can
+rate the tracks there and save the ratings (`<out>/listening/<name>.json`). Do not show this page to participants.
+
 Suggested script for the moderator, about 25 minutes:
 
 1. Consent and purpose, 2 min. Earphones on, volume set on the first track.

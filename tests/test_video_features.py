@@ -195,6 +195,46 @@ class HumTest(unittest.TestCase):
         self.assertNotIn("hum", spec)                                                           # input untouched
 
 
+class MeasureTest(unittest.TestCase):
+    def test_saved_analysis_of_an_older_measurement_is_not_reused(self):
+        import hashlib, tempfile
+        d = Path(tempfile.mkdtemp(dir=os.environ.get("RISELAB_SCRATCH"))); clip = d / "c.mp4"; clip.write_bytes(b"not really a video")
+        digest = hashlib.sha256(clip.read_bytes()).hexdigest()
+        try:
+            for version, reused in (("m1", False), (vf.MEASURE_VERSION, True)):
+                (d / "c.analysis.json").write_text(json.dumps({"clip": "c.mp4", "sha256": digest, "analysis": {"low": {"measure": {"version": version}}, "spec": {}}}))
+                self.assertEqual(server.saved_analysis([d], digest) is not None, reused)
+            (d / "c.analysis.json").write_text(json.dumps({"clip": "c.mp4", "sha256": digest, "analysis": {"low": {}, "spec": {}}}))   # no version
+            self.assertIsNone(server.saved_analysis([d], digest))
+        finally:
+            shutil.rmtree(d)
+
+    def test_measurement_block_is_one_fixed_format(self):
+        low = synthetic_low(); low["measure"] = {"version": vf.MEASURE_VERSION, "fps": 8}
+        b = vf.measurement_block(low).splitlines()
+        self.assertEqual(b[0], f"MEASUREMENTS (computed by code with the same settings for every clip; version {vf.MEASURE_VERSION})")
+        self.assertIn("FIXED logarithmic scale", b[2]); self.assertEqual(b[4], "cuts (s): 12.00"); self.assertEqual(b[5], "motion peaks (s): 19.30")
+        self.assertEqual(b[6], "second | motion | brightness | colourfulness"); self.assertEqual(len(b), 7 + 30)
+        self.assertEqual(b[7], "  0 | 0.20 | 0.60 | 0.50")
+
+    def test_segments_are_cleaned(self):
+        segs = [{"start": 8.5, "end": 11.75, "label": "b"}, {"start": 2.8, "end": 11.75, "label": "a"}, {"start": -1, "end": 2.8, "label": "z"},
+                {"start": 20, "end": 40, "label": "late"}, {"start": 5, "end": 5, "label": "empty"}]
+        self.assertEqual([(s["label"], s["start"], s["end"]) for s in vf.clean_segments(segs, 25.0)],
+                         [("z", 0.0, 2.8), ("a", 2.8, 5.0), ("b", 8.5, 11.75), ("late", 20.0, 25.0)])
+
+    def test_frames_go_to_the_strongest_peaks_first(self):
+        low = synthetic_low(); low["peaks"] = [{"t": 2.0, "arousal": 0.76}, {"t": 9.0, "arousal": 0.99}]; low["cuts"] = []
+        low["salient"] = [{"t": 15.5, "arousal": 0.4}]
+        times = vf.vlm_sample_times(low, n_event=1)
+        self.assertIn(8.5, times); self.assertNotIn(1.5, times)              # one event slot: the stronger peak gets it
+
+    def test_motion_scale_is_fixed_not_relative(self):
+        lowp = vf.low_level(SAMPLE)
+        self.assertEqual(lowp["measure"]["motion_ref"], vf.MOTION_REF); self.assertEqual(lowp["measure"]["motion_floor"], vf.MOTION_FLOOR)
+        self.assertLess(max(lowp["arousal"]), 1.0)                          # a relative scale would put the busiest second at ~1
+
+
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
 class SampleClipTest(unittest.TestCase):
     def test_low_level_on_the_bundled_clip(self):
@@ -270,7 +310,9 @@ class RoutesTest(unittest.TestCase):
         r = urllib.request.urlopen(self.url + "/clips/" + DEMO.name)
         self.assertEqual(r.headers["Content-Type"], "video/mp4"); self.assertEqual(r.read(), DEMO.read_bytes())
         a = self.post("/analyze?name=x.mp4", DEMO.read_bytes(), "video/mp4")   # the saved analysis comes back, no model call
-        self.assertTrue(a["frozen"]); self.assertEqual(a["spec"]["bpm"], 102)
+        saved = json.loads(DEMO.with_name(DEMO.stem + ".analysis.json").read_text())["analysis"]
+        self.assertTrue(a["frozen"]); self.assertEqual(a["spec"], saved["spec"])
+        self.assertEqual(a["low"]["measure"]["version"], vf.MEASURE_VERSION)
         for bad in ("../server.py", "%2e%2e%2fserver.py", "nope.mp4", "make_tigers.py"):   # only listed videos are served
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(self.url + "/clips/" + bad)

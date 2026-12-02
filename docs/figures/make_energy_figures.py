@@ -66,7 +66,7 @@ def pipeline(analysis_path, clip):
         return top, height
 
     # 1 motion
-    top, hh = panel("1. Motion (code)", "frame difference, ÷ clip's 95th pct.")
+    top, hh = panel("1. Motion (code)", "frame change, fixed log scale")
     for i, val in enumerate(m):
         out.append(f'<rect x="{X(i) + 1:.1f}" y="{top + hh - val * hh:.1f}" width="{xw / dur - 2:.1f}" height="{val * hh:.1f}" fill="{BLUE}" opacity=".85"/>')
     for t in low["cuts"]:

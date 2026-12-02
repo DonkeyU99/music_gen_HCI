@@ -348,9 +348,10 @@ def suggest(req):
 # ---- video -> prompt pipeline (docs/video_to_prompt.md). Stage A and C live in video_features.py. ----
 DESCRIBE_SYSTEM = """You describe a short video for a downstream system that will later choose music. You do NOT talk about
 music, genre, tempo or instruments. Describe only what is visible.
-You receive frames with timestamps, sampled densely around detected motion peaks and cuts, and a numeric
-summary per second (motion 0-1, cuts, brightness) computed by code. Use the numbers to anchor timing; use
-the frames for meaning: setting, people, actions, facial expression, camera work.
+You receive frames with timestamps, sampled densely around detected motion peaks and cuts, and a MEASUREMENTS
+block computed by code with the same settings for every clip (per second motion on a fixed scale, brightness,
+colourfulness; cuts; motion peaks). Use the numbers to anchor timing and to judge how calm or busy the clip is;
+use the frames for meaning: setting, people, actions, facial expression, camera work.
 Rate affect on fixed anchors so ratings are comparable across videos:
   valence: -1 clearly negative (sad, tense, grim), 0 neutral or ambiguous, +1 clearly positive (joy, warmth, triumph)
   arousal: 0 still or calm (static shot, resting), 0.5 ordinary activity (walking, talking), 1 maximal (jumping, sprinting, fast cuts)
@@ -433,22 +434,27 @@ def analyze(video, name="clip"):
         p = Path(d) / ("clip" + (Path(name).suffix or ".mp4"))
         p.write_bytes(video)
         low = vf.low_level(p)
-        vlm, vlm_error = None, None
+        vlm, vlm_error, sent = None, None, None
         if has_llm():
             try:
-                vlm = describe(p, low)
+                sent = vlm_input(p, low)
+                vlm = describe(p, low, sent)
             except Exception as e:  # the pipeline still works on stage A alone
                 vlm_error = str(e)[:300]
     spec = vf.music_spec(low, vlm)
-    return {"low": low, "vlm": vlm, "vlm_error": vlm_error, "spec": spec, "summary": vf.spec_summary(spec)}
+    return {"low": low, "vlm": vlm, "vlm_error": vlm_error, "vlm_input": sent, "spec": spec, "summary": vf.spec_summary(spec)}
 
 
-def describe(path, low):
-    """Stage B: the VLM describes frames sampled at the stage A event times."""
-    frames = vf.jpeg_frames(path, vf.vlm_sample_times(low))
-    nums = "\n".join(f"{s:3d}s motion {a:.2f} brightness {b:.2f}" for s, (a, b) in enumerate(zip(low["arousal"], low["brightness"])))
-    content = [{"type": "text", "text": f"Clip length {low['duration']:.1f} s. Cuts at: {low['cuts'] or 'none'}. "
-                f"Motion peaks at: {[p['t'] for p in low['peaks']] or 'none'}.\nPer second:\n{nums}\n{len(frames)} frames follow."}]
+def vlm_input(path, low):
+    """What stage B sends: the frame times and the measurement block (also stored with the analysis)."""
+    return {"measure": low.get("measure"), "frame_times": vf.vlm_sample_times(low), "numbers": vf.measurement_block(low)}
+
+
+def describe(path, low, sent=None):
+    """Stage B: the VLM describes frames sampled at the stage A event times, with the measurement block."""
+    sent = sent or vlm_input(path, low)
+    frames = vf.jpeg_frames(path, sent["frame_times"])
+    content = [{"type": "text", "text": f"{sent['numbers']}\n{len(frames)} frames follow."}]
     for t, jpg in frames:
         content += [{"type": "text", "text": f"Frame at {t:.1f} s"},
                     {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}}]
@@ -609,7 +615,8 @@ def saved_analysis(dirs, digest):
         f = p.with_name(p.stem + SAVED_SUFFIX)
         if f.is_file():
             j = json.loads(f.read_text())
-            if j.get("sha256") == digest:
+            measured = (j.get("analysis", {}).get("low", {}).get("measure") or {}).get("version")
+            if j.get("sha256") == digest and measured == vf.MEASURE_VERSION:   # an older measurement is analysed again
                 return dict(j["analysis"], frozen=True, saved_at=j.get("saved_at"))
     return None
 

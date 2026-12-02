@@ -39,15 +39,17 @@ a range. If no language model is available, B is skipped and D uses fixed senten
 This is a real run on the bundled clip `samples/tigers_dancing.mp4`: 5 seconds, two cartoon tigers dance, jump,
 and land in confetti. Step B and D wording changes a little from run to run.
 
-**A. Measure.** Code sees only pixels.
+**A. Measure.** Code sees only pixels, with the same settings and scale for every clip.
 
 | Second | 0 | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|---|
-| Motion (0 to 1) | 0.35 | 0.42 | 0.43 | 0.62 | 0.71 |
+| Grey change per frame | 0.032 | 0.035 | 0.037 | 0.052 | 0.064 |
+| Motion on the fixed scale (0 to 1) | 0.60 | 0.73 | 0.74 | 0.81 | 0.85 |
 
-No cuts. One motion peak at 4.19 s. The motion repeats at 119.2 bpm (confidence 0.51).
+No cuts. One motion peak at 4.19 s. The motion repeats at 119.2 bpm (confidence 0.51). Dancing cartoon tigers
+read as busy on the shared scale: 0.60 to 0.85.
 
-**B. Describe.** Claude sees six frames and these numbers, and fills in a form:
+**B. Describe.** Claude sees six frames and the measurement block, and fills in a form:
 
 - Face: smiling. Valence 0.8. Arousal 0.7. Mood: playful, energetic, festive, cheerful, showy.
 - 0 to 3 s: the tigers dance side by side (arousal 0.5).
@@ -60,8 +62,8 @@ No cuts. One motion peak at 4.19 s. The motion repeats at 119.2 bpm (confidence 
 |---|---|---|
 | Tempo | 120 bpm | the motion repeats at 119.2 bpm and the confidence passes 0.3 |
 | Mode | major | mean valence 0.56 is above 0.3 |
-| Energy arc | "a steady groove" 0 to 3 s, then "driving and building" 3 to 5 s | mixed arousal is 0.42 to 0.47 at first, then 0.68 to 0.74 |
-| Density | medium | mean arousal 0.56 is between ⅓ and ⅔ |
+| Energy arc | "driving and building" for the whole clip | mixed arousal is 0.57 to 0.82: level 4 in every second |
+| Density | full | mean arousal 0.70 is above ⅔ |
 | Playing cues | high register, detached staccato playing | positive valence and arousal of at least 0.5 is the "happy" quadrant ([why](#emotion-to-how-the-music-is-played)) |
 | Key moments | jump at 4.19 s, landing at 4.2 s | the jump was joined to the motion peak ([a known weakness](#known-limitations)) |
 
@@ -71,24 +73,24 @@ into it in its own words:
 
 | Role | Prompt |
 |---|---|
-| typical | Light acoustic pop band with felt piano, pizzicato strings, upright bass and brushed drums, high register, detached staccato, warm room. **120 bpm, major, a steady groove then driving and building, for a scene of two cartoon tigers dancing and jumping.** |
-| organic | Solo felt piano and plucked upright bass, high-register staccato notes, gentle attacks, loose human timing, close warm room. **120 bpm, major, a steady groove then driving and building, for a scene of two cartoon tigers dancing and jumping.** |
-| contrast | Small swing band with muted trumpet, clarinet, upright bass, brushed snare and hand claps, bright high-register staccato, warm live room. **120 bpm, major, a steady groove then driving and building, for a scene of two cartoon tigers dancing and jumping.** |
+| typical | Playful big-band pop with staccato brass, piano, upright bass, brushed drums, claps, bright high-register playing, warm room. **120 bpm, major, driving and building through the whole clip, for a scene of two cartoon tigers dancing and jumping.** |
+| organic | Intimate fingerpicked nylon guitar and upright bass with light hand percussion, high-register detached plucks, natural room. **120 bpm, major, driving and building through the whole clip, for a scene of two cartoon tigers dancing and jumping.** |
+| contrast | Festive Latin carnival ensemble with marimba, bright flute, staccato trumpets, congas, shakers, upright bass, high register, live and warm. **120 bpm, major, driving and building through the whole clip, for a scene of two cartoon tigers dancing and jumping.** |
 
 **D. Write, range edit.** The creator selects 2.5 to 4.5 s and asks for ideas:
 
 | Role | Suggested instruction | Fact from the video |
 |---|---|---|
-| accent | As the tigers leap, add a quick upward glissando on harp, then a short silent beat. | jump, 1.7 s into the range |
-| contrast | At the scene change, drop the claps and play warm, sustained cello and flute in a lower, smoother register. | scene change, 0.5 s into the range |
-| follow | Go from a steady groove to driving and building: faster detached high piano, more hand claps, more players. | energy rises to "driving and building"; "happy" cues |
+| accent | Soft shaken tambourine and light felt-piano flutter as confetti falls, then a gentle held glockenspiel-like high note | confetti falling, 1.7 s into the range |
+| contrast | At the scene change, drop brass; let fingerpicked nylon guitar and soft hand claps play lightly | scene change, 0.5 s into the range |
+| follow | Driving and building: high-register, detached staccato piano and clarinet, more players joining toward the end | energy stays at "driving and building"; "happy" cues |
 
 If the creator types "build to a peak" instead, the system keeps those words and adds only the timing:
 
-> **build to a peak**, rising over the two seconds and hitting the top on the leap about 1.7 seconds in, then staying there as the confetti falls
+> **build to a peak**, landing the peak about 1.7 seconds in when the tigers leap, then keep it going through the confetti.
 
-**What step B added here.** Without it, the same clip gives 120 bpm, mode "open", one flat energy level, a key
-moment called only "motion peak", and only the cue shared by happy and tense music (detached playing), because
+**What step B added here.** Without it, the same clip gives 120 bpm, mode "open", the same flat energy level, a
+key moment called only "motion peak", and only the cue shared by happy and tense music (detached playing), because
 colour alone reads this dark stage as slightly negative.
 
 ## What actually reaches the music model
@@ -121,7 +123,8 @@ So the work is split: measure and decide in code, describe and write with Claude
 
 **In:** the video. **Out:** signals over time. **Code:** `low_level()` in `video_features.py`.
 
-The clip is read at 8 frames per second, 96 pixels wide. Every frame is compared with the one before it.
+The clip is read at 8 frames per second, 96 pixels wide, with the same settings for every clip. Every frame is
+compared with the one before it.
 
 | Signal | In plain words | Used for |
 |---|---|---|
@@ -135,6 +138,16 @@ The clip is read at 8 frames per second, 96 pixels wide. Every frame is compared
 A cut needs both signs, so a flash or a fast pan alone does not count. Cut frames are removed from the motion
 signal because a cut is not movement.
 
+**One scale for every clip.** Motion is put on a fixed logarithmic scale: a grey change of 0.002 per frame (a
+still shot, sensor noise) is 0, and 0.10 (fast action, a whip pan) is 1. Every clip uses the same two numbers,
+so a calm clip reads calm next to a busy one; the logarithm keeps a calm clip's own ups and downs visible. On the
+five clips measured so far, the top 5% of frames reached 0.02 (slow fog, *Spring*) to 0.19 (fast cuts, *Big Buck
+Bunny*). An earlier version divided each clip by its own busiest moments, which made every clip's peak read 1.
+
+**Recorded with the result.** Every analysis stores the settings it was measured with (`low.measure`: version,
+frame rate, width, scale). A saved analysis whose measurement version differs from the code's is not reused; the
+clip is analysed again.
+
 ## Step B. Describe
 
 **In:** selected frames and the numbers from A. **Out:** a filled-in form. **Code:** `describe()` in `server.py`.
@@ -142,10 +155,31 @@ signal because a cut is not movement.
 **Which frames does Claude see?** Not all of them:
 
 - six frames spread evenly over the clip, and
-- for up to six events from step A (motion peaks, then cuts), one frame 0.5 s before and one 0.1 s after.
+- for up to six events from step A, one frame 0.5 s before and one 0.1 s after: motion peaks (strongest first),
+  then cuts, then the clip's own most active moments (so a calm clip without peaks still gets close-ups).
 
 Frames less than 0.3 s apart are merged, so a clip gives at most 18 frames, each 512 pixels wide. Each one is
-labelled with its time, and Claude also gets motion and brightness for every second.
+labelled with its time.
+
+**What numbers does Claude get?** One block in the same format for every clip, with its definitions, so the model
+reads the same quantities the same way each time (`measurement_block()`):
+
+```text
+MEASUREMENTS (computed by code with the same settings for every clip; version m2)
+clip length: 25.0 s, analysed at 8 frames per second
+motion: how much the picture changes per second, 0 to 1 on a FIXED logarithmic scale shared by all clips
+  (0 = a still shot, 0.5 = slow drift or gentle movement, 1 = fast action or a whip pan); ... do not rescale them
+brightness: mean grey level, 0 dark to 1 bright; colourfulness: mean saturation, 0 grey to 1 vivid
+cuts (s): 0.75, 2.50, 3.12, ...
+motion peaks (s): 10.69
+second | motion | brightness | colourfulness
+  0 | 0.81 | 0.33 | 0.47
+  ...
+```
+
+The frame times and this block are stored with the analysis (`vlm_input`), so it is always clear what Claude saw.
+Claude's segments are then tidied by code (`clean_segments()`): kept inside the clip, put in time order, and a
+segment that starts inside the previous one ends that one there.
 
 **What may Claude say?** Only what is visible. It is told not to mention music, and must answer in this form:
 
@@ -209,26 +243,26 @@ computed in six steps. The figure shows each step on the *Spring* demo clip, wit
 
 1. **Motion (code).** At 8 frames per second, each frame is compared with the one before it: the mean absolute
    difference of their grey values. Frames at a cut take the value of the frame before, because a cut is not
-   movement. The values are divided by the clip's own 95th percentile and capped at 1, so the busiest 5% of the
-   clip counts as 1. They are then smoothed over 0.5 s and averaged per second. In the figure, the motion stays
-   low in the dark forest and rises to 0.95 at 22–23 s, when the cloud surges at the child.
+   movement. The values go on the fixed logarithmic scale shared by every clip (0.002 is 0, 0.10 is 1), are
+   smoothed over 0.5 s and averaged per second. In the figure, the motion stays near 0.1–0.3 in the dark forest
+   and rises to 0.60 at 22 s, when the cloud surges at the child; slow fog never reaches the busy end of the scale.
 2. **Three estimates (code and Claude).** Motion is one estimate of arousal. The second is Claude's rating of
    each scene on fixed anchors (0 still, 0.5 ordinary activity, 1 maximal), spread over the seconds of that
-   scene: 0.3 for the forest, 0.15 for the calm meadow, 0.9 for the cloud surge. The third is colour:
+   scene: 0.25–0.35 for the forest, 0.1 for the calm meadow, 0.8 for the cloud surge. The third is colour:
    0.5 + 0.5 × (−0.31 B + 0.60 S) / 0.91, with brightness B and saturation S rescaled to −1..1
    (Valdez & Mehrabian, 1994).
 3. **Mix.** mixed(t) = 0.6 × motion + 0.3 × Claude + 0.1 × colour. Without Claude it is 0.85 × motion +
-   0.15 × colour. Motion is relative to the clip, so on its own a calm clip's busiest second would still read 1;
-   Claude's absolute rating keeps a calm clip calm.
+   0.15 × colour. Motion measures how much moves; Claude's rating adds what it means (a slow but threatening
+   cloud is rated 0.8 although it moves little).
 4. **Levels.** level(t) = 1 + round(4 × mixed(t)), so mixed values below 0.125 give level 1, 0.125–0.375 level 2,
    0.375–0.625 level 3, 0.625–0.875 level 4, and above that level 5.
 5. **Energy arc.** Seconds with the same level form runs. A run shorter than 2 s joins the neighbour with the
-   closer level, so second 24 (level 3, one second) joins 20–24 (level 4). Each run gets its energy word. This
-   arc is what the first-track prompts list today.
+   closer level, so second 15 (level 2, one second) joins 12–15 (level 3). The calm meadow, 16–18 s at level 1,
+   lasts two seconds and stays. Each run gets its energy word. This arc is what the first-track prompts list today.
 6. **Main shape.** For wording that a music model can follow, runs shorter than 20% of the clip join a
-   neighbour that is at most one level away; a jump of two levels or more always stays. Here 16–18 s (level 2)
-   joins its level-3 neighbours, leaving soft, then a steady groove, then driving. `arc_phrase()` words this
-   shape in relative positions ("a steady groove from about the middle").
+   neighbour that is at most one level away; a jump of two levels or more always stays. Here the short ups and
+   downs before 19 s fold into one soft run, and 19–25 s becomes one run at level 4: soft, then driving and
+   building near the end. `arc_phrase()` words this shape in relative positions.
 
 Tempo and density come from the mean of the same mixed curve (or from the visual beat for tempo).
 Key moments are separate: they are motion peaks and Claude's key moments, marked ▲ above the strip.
@@ -387,9 +421,9 @@ then the candidates were checked by eye.
 
 | Clip | Source | What changes | What the analysis found |
 |---|---|---|---|
-| `spring_forest_to_dawn.mp4` | *Spring* (2019) 5:30–5:55, CC BY 4.0 | dark spirit forest, then a sunrise over a mountain meadow | scene valence −0.1 to +0.3, arousal 0.1 to 0.9; whole-clip mode "open" because the halves average out |
-| `sintel_sunset_to_anger.mp4` | *Sintel* (2010) 5:36–6:01, CC BY 3.0 | alarm, a still sunset, then a hard, determined stare and a dark landscape | scene valence −0.6, −0.1, −0.5, −0.6; minor; "sad" cues for the clip |
-| `bbb_glide_to_trap.mp4` | *Big Buck Bunny* (2008) 7:13–7:38, CC BY 3.0 | a playful glide, a fall, then a dark branch above a row of spikes | scene valence +0.3 down to −0.3; six energy changes; range 17–25 s gets its own accent and contrast ideas |
+| `spring_forest_to_dawn.mp4` | *Spring* (2019) 5:30–5:55, CC BY 4.0 | dark spirit forest, then a sunrise over a mountain meadow | scene valence −0.3 to +0.4, arousal 0.1 to 0.8; the calmest clip on the shared scale (mean 0.35); energy rises to level 4 from 19 s; whole-clip mode "open" because the halves average out |
+| `sintel_sunset_to_anger.mp4` | *Sintel* (2010) 5:36–6:01, CC BY 3.0 | alarm, a still sunset, then a hard, determined stare and a dark landscape | scene valence −0.2, −0.6, 0.0, −0.5, −0.2, −0.5; minor; busy throughout, so "tense" cues and a flat main shape |
+| `bbb_glide_to_trap.mp4` | *Big Buck Bunny* (2008) 7:13–7:38, CC BY 3.0 | a playful glide, a fall, then a dark branch above a row of spikes | scene valence +0.3 down to −0.2; the fall at 9–12 s is level 5, the only one in the three clips |
 
 Credit line for all three: © Blender Foundation, blender.org, under the licence above; excerpted, scaled,
 re-encoded, sound removed. To recreate them from the sources:
@@ -419,7 +453,8 @@ wording changed:
 Each wording was generated twice per clip, 18 tracks in all. The music's energy was measured as **loudness per
 second**: 20 × log10 of the RMS over each one-second window, in dB. The figure compares it with the clip's mixed
 arousal. The number under each panel says how much louder the music is in the clip's strongest part (the
-highest run of the main shape) than in the rest, as the mean of two takes.
+highest run of the main shape) than in the rest, as the mean of two takes. The test ran before the fixed motion
+scale, so the grey curve and the strongest parts are those of the earlier, clip-relative measurement.
 
 ![Music loudness per second for wordings A, B and C against the video's mixed arousal, on the three demo clips.](energy_test.svg)
 
@@ -473,8 +508,12 @@ With `--engine stability`, prompts and the current track or hum also go to Stabi
   something at an exact time is what the range edit is for.
 - **A joined key moment takes the motion peak's time.** In the example Claude saw the jump at 3.7 s, but it was
   joined to the peak at 4.19 s, almost the same time as the landing.
-- **Busy clips lose detail.** Only six events get close-up frames: the earliest motion peaks first, and cuts only
-  if there is room.
+- **Slow but dramatic scenes read calm in motion.** A rolling cloud moves little per frame; only Claude's rating
+  lifts it, at 0.3 weight.
+- **Busy clips lose detail.** Only six events get close-up frames: the strongest motion peaks, then cuts, then
+  the clip's most active moments.
+- **The motion scale's two ends are a design choice.** 0.002 and 0.10 were set from five clips (cartoon, film,
+  phone video). A clip far outside them, such as a static slideshow or a strobing music video, sits at an end.
 - **Camera movement counts as motion.** A shaky clip looks more energetic. The `camera` field helps to spot this.
 - **One visual beat is assumed.** Without a clear repetition, tempo comes from arousal.
 - **A clip that changes mood averages out.** Whole-clip mode and cues come from the clip's mean, so a dark-to-bright
@@ -492,9 +531,11 @@ without a source are **design choices** to tune in the pilot.
 | Signal | Exact definition | Basis |
 |---|---|---|
 | motion | mean absolute difference of consecutive grayscale frames | motion as an arousal cue: Hanjalic & Xu (2005) |
-| arousal per second | motion without cut frames ÷ its 95th percentile, clipped to 0..1, 0.5 s smoothing | as above; the percentile keeps one flash from flattening the curve |
+| arousal per second | log(max(motion, 0.002) / 0.002) / log(0.10 / 0.002), clipped to 0..1, cut frames removed, 0.5 s smoothing; the same for every clip | as above; the log scale and its ends (`MOTION_FLOOR`, `MOTION_REF`) are design choices from five clips |
 | cut | L1 distance of 8-bin RGB histograms > 0.5 **and** motion > 0.12, at most one per 0.5 s | shot changes as an arousal cue: Hanjalic & Xu (2005) |
-| peak | local maximum of arousal ≥ 0.6, at least 2 s apart | design choice |
+| peak | local maximum of arousal ≥ 0.75 on that scale, at least 2 s apart | design choice |
+| most active moments | the clip's three largest local maxima of arousal, at least 2 s apart, whatever their size; only to pick frames for step B | design choice |
+| measurement version | `MEASURE_VERSION`, stored in every analysis; bump it when anything in this table changes | |
 | visual beat | strongest autocorrelation of motion between 60 and 180 bpm; its value is the confidence | visual beat from motion: Davis & Agrawala (2018), simplified |
 | brightness, saturation, warmth | mean gray; mean (max−min)/max over RGB; mean (R−B) mapped to 0..1 | see colour below |
 

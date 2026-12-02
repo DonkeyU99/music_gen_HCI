@@ -3,9 +3,12 @@
     python study/formative/serve.py                 # then open http://localhost:8780
     python study/formative/serve.py --out DIR       # where answers go (default: study/formative/results, git-ignored)
 
-Open http://localhost:8780/#results for the researcher view. Standard library only.
-Routes: GET / (the page), GET /stimuli/<file>.mp4 (with Range, so the video can seek), GET /api/health,
-GET /api/sessions (all answers), GET|PUT /api/sessions/<P01..P99> (one participant).
+Open http://localhost:8780/#results for the researcher view, and http://localhost:8780/listen for the
+labelled listening comparison of the same tracks (researchers only). Standard library only.
+Routes: GET / (the study page), GET /listen (the comparison page) and /listening_test.json (its data),
+GET /stimuli/<file>.mp4 (with Range, so the video can seek), GET /api/health, GET /api/sessions (all answers),
+GET|PUT /api/sessions/<P01..P99> (one participant), GET /api/listening and PUT /api/listening/<name> (ratings
+from the comparison page, saved as <out>/listening/<name>.json).
 """
 import argparse, json, os, re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,6 +37,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0].split("#")[0]
         if path in ("/", "/index.html"):
             return self.send(200, SKELETON.format((HERE / "index.html").read_text()).encode(), "text/html; charset=utf-8")
+        if path == "/listen":
+            return self.send(200, (HERE / "listen.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/listening_test.json":
+            return self.send(200, (HERE / "listening_test.json").read_bytes(), "application/json")
+        if path == "/api/listening":
+            return self.json([json.loads(p.read_text()) for p in sorted((self.out / "listening").glob("*.json"))])
         if path == "/api/health":
             return self.json({"ok": True, "out": str(self.out)})
         if path == "/api/sessions":
@@ -59,6 +68,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(data[a:b + 1])
 
     def do_PUT(self):
+        m = re.fullmatch(r"/api/listening/([A-Za-z0-9_-]{1,20})", self.path)
+        if m:
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                assert isinstance(body, dict) and isinstance(body.get("ratings"), dict)
+            except Exception:
+                return self.json({"error": "body must be {rater, ratings}"}, 400)
+            (self.out / "listening").mkdir(parents=True, exist_ok=True)
+            (self.out / "listening" / f"{m.group(1)}.json").write_text(json.dumps(body, ensure_ascii=False, indent=1))
+            return self.json({"saved": m.group(1)})
         m = re.fullmatch(r"/api/sessions/(P\d{2})", self.path)
         if not m:
             return self.json({"error": "use /api/sessions/P01..P99"}, 404)
@@ -81,6 +100,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", default=os.environ.get("FORMATIVE_OUT", str(HERE / "results")), help="folder for the answer files")
     a = ap.parse_args()
     Handler.out = Path(a.out)
-    print(f"formative study at http://localhost:{a.port}  (researcher view: http://localhost:{a.port}/#results)\n"
+    print(f"formative study at http://localhost:{a.port}  (researcher view: http://localhost:{a.port}/#results, "
+          f"listening comparison: http://localhost:{a.port}/listen)\n"
           f"answers are saved in {Handler.out}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()

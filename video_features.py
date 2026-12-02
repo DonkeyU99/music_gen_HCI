@@ -21,8 +21,12 @@ FPS = 8            # decode rate, frames per second: enough for motion and cuts,
 WIDTH = 96         # decode width in pixels; height keeps the aspect ratio
 CUT_HIST = 0.5     # colour histogram L1 distance (0..2) above which a frame starts a new shot
 CUT_MOTION = 0.12  # and the frame difference must also jump above this (both, to avoid flashes)
-AROUSAL_P = 95     # motion is normalised so that this percentile maps to 1.0 (robust to a single spike)
-PEAK_MIN = 0.6     # a motion peak must reach this normalised arousal
+MOTION_FLOOR, MOTION_REF = 0.002, 0.10   # fixed log scale for every clip: a mean grey change per frame (8 fps) of 0.002
+                   # (sensor noise, a still shot) is 0 and 0.10 (fast action, a whip pan) is 1. Log, so a calm clip keeps
+                   # its own ups and downs while still reading calmer than a busy one. Measured p95 on five clips:
+                   # 0.02 (slow fog) to 0.19 (fast cuts)
+PEAK_MIN = 0.75    # a motion peak must reach this arousal on that fixed scale
+MEASURE_VERSION = "m2"   # bump when anything above changes: saved analyses of another version are not reused
 PEAK_GAP = 2.0     # seconds between reported peaks
 BPM_RANGE = (60, 180)
 BPM_CONF = 0.3     # autocorrelation needed to trust the visual tempo
@@ -155,12 +159,11 @@ def low_level(path):
             t = i / fps
             if not cuts or t - cuts[-1] > 0.5:
                 cuts.append(round(t, 2))
-    # motion without cut frames (a cut is not movement), normalised to a robust 0..1 arousal signal
+    # motion without cut frames (a cut is not movement), on one fixed scale for every clip, so a calm clip stays calm
     m = st["motion"].copy()
     for t in cuts:
         m[int(round(t * fps))] = m[max(0, int(round(t * fps)) - 1)]
-    scale = max(float(np.percentile(m, AROUSAL_P)), 1e-6)
-    a_frame = np.clip(m / scale, 0, 1)
+    a_frame = np.clip(np.log(np.maximum(m, MOTION_FLOOR) / MOTION_FLOOR) / np.log(MOTION_REF / MOTION_FLOOR), 0, 1)
     k = max(1, int(fps * 0.5))                                 # 0.5 s box smoothing
     a_smooth = np.convolve(a_frame, np.ones(k) / k, mode="same")
 
@@ -177,9 +180,19 @@ def low_level(path):
             seg = a_smooth[int(s * fps):int((s + 1) * fps)]
             t = s + (int(np.argmax(seg)) + 0.5) / fps if len(seg) else s + 0.5
             peaks.append({"t": round(float(t), 2), "arousal": round(float(v), 3)})
+    # the clip's own most active moments, whatever their size: only to choose which frames the VLM sees
+    local = sorted((v, s) for s, v in enumerate(arousal) if v > 0 and v >= max(arousal[max(0, s - 1):s + 2]))[::-1]
+    salient = []
+    for v, s in local:
+        if all(abs(s - x) >= PEAK_GAP for x in salient):
+            salient.append(s)
     bpm, conf = visual_bpm(m, fps)
-    return {"duration": round(dur, 3), "fps": fps, "seconds": n_sec,
+    return {"measure": {"version": MEASURE_VERSION, "fps": fps, "width": WIDTH, "motion_scale": "log", "motion_floor": MOTION_FLOOR, "motion_ref": MOTION_REF, "smooth_s": 0.5,
+                        "cut_hist": CUT_HIST, "cut_motion": CUT_MOTION, "peak_min": PEAK_MIN},
+            "duration": round(dur, 3), "fps": fps, "seconds": n_sec,
+            "motion": [round(v, 4) for v in bins(m)],
             "arousal": [round(v, 3) for v in arousal],
+            "salient": [{"t": s + 0.5, "arousal": round(float(arousal[s]), 3)} for s in sorted(salient[:3])],
             "brightness": [round(v, 3) for v in bins(st["brightness"])],
             "saturation": [round(v, 3) for v in bins(st["saturation"])],
             "warmth": [round(v, 3) for v in bins(st["warmth"])],
@@ -188,10 +201,13 @@ def low_level(path):
 
 
 def vlm_sample_times(low, n_even=6, n_event=6):
-    """Times to show the VLM: evenly spaced frames plus frames just before/at detected peaks and cuts."""
+    """Times to show the VLM: evenly spaced frames plus frames just before/at the strongest events: motion peaks
+    (largest first), then cuts, then the clip's own most active moments."""
     dur = low["duration"]
     times = [(i + 0.5) / n_even * dur for i in range(n_even)]
-    events = sorted([p["t"] for p in low["peaks"]] + list(low["cuts"]), key=lambda t: -1)[:n_event]
+    events = [p["t"] for p in sorted(low["peaks"], key=lambda p: -p["arousal"])] + list(low["cuts"]) \
+        + [x["t"] for x in low.get("salient", [])]
+    events = [t for i, t in enumerate(events) if all(abs(t - u) > 0.5 for u in events[:i])][:n_event]
     for t in events:
         times += [max(0, t - 0.5), min(dur - 0.05, t + 0.1)]
     times = sorted({round(min(max(t, 0), max(dur - 0.05, 0)), 2) for t in times})
@@ -205,6 +221,23 @@ def vlm_sample_times(low, n_even=6, n_event=6):
 # ------------------------------------------------------------------------------------------------------
 # Stage C: fusion and music spec
 # ------------------------------------------------------------------------------------------------------
+def measurement_block(low):
+    """Stage A's numbers as the VLM receives them: one fixed, versioned format for every clip, with the definitions,
+    so the model reads the same quantities the same way each time. Stored with the analysis as `vlm_input`."""
+    M = low.get("measure", {})
+    rows = [f"{s:>3} | {a:.2f} | {b:.2f} | {c:.2f}" for s, (a, b, c) in enumerate(zip(low["arousal"], low["brightness"], low["saturation"]))]
+    return "\n".join([
+        f"MEASUREMENTS (computed by code with the same settings for every clip; version {M.get('version', '?')})",
+        f"clip length: {low['duration']:.1f} s, analysed at {M.get('fps', FPS)} frames per second",
+        f"motion: how much the picture changes per second, 0 to 1 on a FIXED logarithmic scale shared by all clips "
+        f"(0 = a still shot, 0.5 = slow drift or gentle movement, 1 = fast action or a whip pan); a calm clip has small "
+        f"values, do not rescale them",
+        "brightness: mean grey level, 0 dark to 1 bright; colourfulness: mean saturation, 0 grey to 1 vivid",
+        "cuts (s): " + (", ".join(f"{t:.2f}" for t in low["cuts"]) or "none"),
+        "motion peaks (s): " + (", ".join(f"{p['t']:.2f}" for p in low["peaks"]) or "none"),
+        "second | motion | brightness | colourfulness", *rows])
+
+
 def _color_affect(low):
     """Per-second colour valence and arousal in -1..1 / 0..1 from brightness and saturation
     (Valdez & Mehrabian 1994: pleasure = .69 B + .22 S, arousal = -.31 B + .60 S, standardised predictors)."""
@@ -215,13 +248,23 @@ def _color_affect(low):
     return val, aro
 
 
+def clean_segments(segments, dur):
+    """The VLM's segments made usable: inside [0, dur], in time order, and not overlapping (a segment that starts
+    inside the previous one ends that one there). Deterministic, so the same VLM answer always gives the same spec."""
+    segs = sorted((dict(s, start=max(0.0, min(float(s["start"]), dur)), end=max(0.0, min(float(s["end"]), dur)))
+                   for s in segments if "start" in s and "end" in s), key=lambda s: s["start"])
+    for a, b in zip(segs, segs[1:]):
+        a["end"] = min(a["end"], b["start"])
+    return [s for s in segs if s["end"] - s["start"] > 1e-6]
+
+
 def _vlm_curves(vlm, n):
     """Per-second valence/arousal from the VLM segments (None if no VLM)."""
     if not vlm:
         return None, None
     g = vlm.get("global", {})
     val = np.full(n, float(g.get("valence", 0))); aro = np.full(n, float(g.get("arousal", 0.5)))
-    for seg in vlm.get("segments", []):
+    for seg in clean_segments(vlm.get("segments", []), float(n)):
         a, b = int(max(0, np.floor(seg["start"]))), int(min(n, np.ceil(seg["end"])))
         if b > a:
             val[a:b] = float(seg.get("valence", g.get("valence", 0)))
@@ -312,7 +355,7 @@ def music_spec(low, vlm=None):
     for h in hits:
         h["build_from"] = round(max(0.0, h["t"] - BUILD), 2)
     sections = [0.0] + [t for t in low["cuts"]]
-    for seg in (vlm or {}).get("segments", []):
+    for seg in clean_segments((vlm or {}).get("segments", []), dur):
         if seg["start"] > 0.5 and all(abs(seg["start"] - s) > 1.0 for s in sections):
             sections.append(round(float(seg["start"]), 2))
     sections = sorted(set(sections))
@@ -326,7 +369,7 @@ def music_spec(low, vlm=None):
             "arc": arc, "hits": hits, "sections": bounds, "density": density, "cues": expressive_cues(v, a),
             "scenes": [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "label": s.get("label", ""), "description": s.get("description", ""),
                         "valence": float(s.get("valence", g.get("valence", 0))), "arousal": float(s.get("arousal", g.get("arousal", 0.5)))}
-                       for s in (vlm or {}).get("segments", [])],
+                       for s in clean_segments((vlm or {}).get("segments", []), dur)],
             "cut_rate": round(len(low["cuts"]) / max(dur, 1e-6), 3),
             "mood_tags": list(g.get("mood_tags", []))[:5], "setting": g.get("setting", ""), "activity": g.get("activity", ""), "subject": g.get("subject", ""),
             "people_count": int(g.get("people_count", 0) or 0), "facial_affect": g.get("facial_affect", "none"),

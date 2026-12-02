@@ -25,8 +25,8 @@
   <rect class="code" x="216" y="76" width="250" height="148" rx="10"/>
   <text x="234" y="108" class="h">A. Measure</text><rect x="396" y="90" width="56" height="24" rx="12" fill="#2f6fed" stroke="none"/><text x="424" y="107" class="pill">code</text>
   <text x="234" y="140" class="q">How much moves, when?</text>
-  <text x="234" y="170" class="s">motion, cuts, colour,</text><text x="234" y="192" class="s">visual beat, motion peaks</text>
-  <path class="w" d="M302 224V280"/><text x="314" y="257" class="s">picks the frames</text>
+  <text x="234" y="170" class="s">same scale for every clip:</text><text x="234" y="192" class="s">motion, cuts, colour, beat</text>
+  <path class="w" d="M302 224V280"/><text x="314" y="257" class="s">frames + numbers</text>
 
   <!-- B -->
   <rect class="llm" x="216" y="282" width="250" height="148" rx="10"/>

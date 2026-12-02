@@ -75,6 +75,19 @@ class ServeTest(unittest.TestCase):
             self.req("/api/sessions/P99")
         self.assertEqual(e.exception.code, 404)
 
+    def test_listening_page_and_ratings(self):
+        page = self.req("/listen").read().decode()
+        self.assertIn("listening_test.json", page); self.assertIn("stimuli/", page)
+        data = json.load(self.req("/listening_test.json")); self.assertEqual(len(data["results"]), 3)
+        for clip, r in data["results"].items():                       # every track the page lists exists in stimuli/
+            for take in r["takes"]:
+                self.assertTrue((ROOT / "study/formative/stimuli" / f"{clip}_{take}.mp4").is_file())
+        body = {"rater": "JK", "ratings": {"bbb_glide_to_trap/A1": 1}}
+        self.assertEqual(json.load(self.req("/api/listening/JK", json.dumps(body).encode(), "PUT"))["saved"], "JK")
+        self.assertEqual(json.load(self.req("/api/listening"))[0]["ratings"], body["ratings"])
+        with self.assertRaises(urllib.error.HTTPError):
+            self.req("/api/listening/../x", json.dumps(body).encode(), "PUT")
+
     def test_stimuli_seek_and_nothing_else(self):
         r = self.req("/stimuli/spring_forest_to_dawn_A1.mp4", headers={"Range": "bytes=100-199"})
         self.assertEqual((r.status, r.headers["Content-Range"].split("/")[0], len(r.read())), (206, "bytes 100-199", 100))
