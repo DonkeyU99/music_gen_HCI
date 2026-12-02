@@ -363,9 +363,14 @@ music, genre, tempo or instruments. Describe only what is visible.
 You receive contact sheets: small frames taken at a fixed interval across the whole clip, each labelled with its
 time, and a MEASUREMENTS block computed by code with the same settings for every clip (per second motion on a fixed
 scale, brightness, colourfulness; cuts; motion peaks). Use the frames for meaning and timing: setting, people,
-actions, facial expression, camera work. Use the numbers to judge how calm or busy the clip is. The motion peaks are
-only hints: camera movement (a moving car, a shaky or panning shot) also raises them, so report a key moment only
-where the frames show an event, at the labelled time where it happens.
+actions, facial expression, camera work.
+The numbers are a useful reference, not the truth: they come from simple pixel arithmetic and can be wrong. Camera
+movement (a moving car, a shaky or panning shot), lighting changes, fades or compression raise motion or fake a cut;
+a fast action in a small part of the picture can read as calm. Start from the numbers, then double-check them
+against the frames at the same times. Where the frames clearly show something different, go by the frames (rate
+arousal from what happens, report a key moment only where the frames show an event, at the labelled time where it
+happens). Where the frames do not clearly say otherwise, keep the numbers: they are measured the same way for
+every clip.
 Rate affect on fixed anchors so ratings are comparable across videos:
   valence: -1 clearly negative (sad, tense, grim), 0 neutral or ambiguous, +1 clearly positive (joy, warmth, triumph)
   arousal: 0 still or calm (static shot, resting), 0.5 ordinary activity (walking, talking), 1 maximal (jumping, sprinting, fast cuts)
@@ -398,7 +403,13 @@ video creator. You get, in this order of authority:
 Your job is to refine the creator's feeling into prompts that fit this particular video. Use the spec for tempo,
 mode, arc and cues, and look at the contact sheets to check the spec against what is really on screen and to time
 the arc ("builds as they start running, eases off when they reach the door").
-The spec describes the video, not what the creator wants. Before writing, apply the feeling to it:
+The spec is computed by code from simple pixel measurements and a first look at the clip, so use it as a
+reference, not as the truth. Double-check it against the contact sheets before you write: is something really
+happening at each key moment's time, do the energy changes fall where the picture changes, does the scene clause
+match who is on screen? Where the frames clearly show something different (a key moment with nothing visible at
+that time, a "driving" stretch where nothing moves, an event the spec missed), go by the frames and use their time
+labels. Where the frames do not clearly say otherwise, keep the spec.
+The spec also describes the video, not what the creator wants. Before writing, apply the feeling to it:
 - Overall energy: if the feeling asks for more energy (busy, dynamic, intense, driving, exciting), raise every
   level of the arc: no level below "a steady groove", and the spec's peaks become "full and climactic". If it asks
   for less (calm, soft, gentle, relaxed), lower every level: none above "a steady groove". Keep WHERE the arc rises

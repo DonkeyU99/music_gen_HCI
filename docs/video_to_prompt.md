@@ -169,6 +169,10 @@ at 146×259 found all 4 with no spurious ones; every 1 s found all 4 plus 3 spur
 3. Over four repeated runs, contact sheets found 2.5 of 4 on average against 1.25 for the earlier sampling. A
 resolution ladder by eye: actions read from about 160 px on the long edge, faces from about 256.
 
+Claude is told to treat the numbers as a reference, not the truth: start from them, double-check them against the
+frames at the same times, go by the frames where they clearly differ, and keep the numbers where the frames do
+not clearly say otherwise. Step D is told the same about the spec.
+
 The sheets stay on the local server (up to 8 clips, `SHEETS`), keyed by the clip's sha256 (`clip_id` in the
 analysis), so step D can show them to Claude again without the page sending the video twice.
 
