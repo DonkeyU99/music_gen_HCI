@@ -440,6 +440,11 @@ three follow it and differ in instrumentation and production. All three also car
 tempo or key comes from the creator's own hum, every prompt states both (e.g. "100 bpm, A minor"): the track will
 be generated from that hum and must not fight it.""" + SOUND
 
+VERIFY = """
+The RANGE FACTS come from code and a first look at the clip: use them as a reference, not as the truth. You also
+get the frames of the range. Double-check the facts against them (is the key moment really at that time, is the
+scene what the facts say, did the facts miss an event?). Where the frames clearly show something different, go by
+the frames and their time labels; where they do not clearly say otherwise, keep the facts."""
 AUGMENT_SYSTEM = """A creator selected a time range of a music track for a short video and typed what should change there.
 Rewrite it as ONE instruction for the music model:
 - The creator's words come FIRST and UNCHANGED.
@@ -449,7 +454,7 @@ Rewrite it as ONE instruction for the music model:
   down their words (if they ask for busier, do not say settle or calm down). Use the on-screen events only to time
   accents, builds and drops that serve what the creator asked for.
 - Add no genre, tempo or instruments unless the creator asked.
-- If nothing on screen helps, return the creator's words alone."""
+- If nothing on screen helps, return the creator's words alone.""" + VERIFY
 EDIT_SUGGEST_SYSTEM = """A creator selected a time range of a generated music track for a short video and wants that range to sound
 clearly different from the rest of the track, for a reason that comes from the video. You get the seed prompt
 the whole track was made from and the RANGE FACTS: what is on screen in the range, key moments with their seconds
@@ -464,7 +469,7 @@ Propose exactly 3 edit instructions (at most 16 words each, plain words a non-mu
   expressive cues.
 No tempo, no key. Each gets a one-sentence "why" that quotes the fact it uses (the on-screen thing, the second,
 or the mood difference) and says how the result will differ from the seed. Make the difference through
-instrument, register, density, silence or playing style.""" + SOUND
+instrument, register, density, silence or playing style.""" + VERIFY + SOUND
 EDIT_SUGGEST_TOOL = {
     "name": "suggest_edits", "description": "Edit instructions for the selected range.",
     "input_schema": {"type": "object", "required": ["suggestions"], "properties": {
@@ -479,22 +484,49 @@ AUGMENT_TOOL = {
 
 
 SHEETS = {}        # sha256 of a clip -> (step, sheets): its contact sheets, kept so the prompt writer can look at them too
+VIDEOS = {}        # sha256 of a clip -> (bytes, file name): kept so range edits can look at the frames of their range
 SHEETS_KEEP = 8    # clips kept; the oldest is dropped
+RANGE_PAD = 1.0    # seconds of context shown before and after a selected range
 
 
-def keep_sheets(digest, step, sheets):
+def keep_sheets(digest, step, sheets, video=None, name="clip"):
     SHEETS[digest] = (step, sheets)
-    while len(SHEETS) > SHEETS_KEEP:
-        SHEETS.pop(next(iter(SHEETS)))
+    if video is not None:
+        VIDEOS[digest] = (video, name)
+    for d in (SHEETS, VIDEOS):
+        while len(d) > SHEETS_KEEP:
+            d.pop(next(iter(d)))
+
+
+def range_sheets(clip_id, start, end):
+    """(step, sheets) for [start - RANGE_PAD, end + RANGE_PAD] of a clip the server still has, labelled in clip
+    time; None if the clip is gone (e.g. after a server restart)."""
+    if not clip_id or clip_id not in VIDEOS:
+        return None
+    video, name = VIDEOS[clip_id]
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / ("clip" + (Path(name).suffix or ".mp4")); p.write_bytes(video)
+        return vf.contact_sheets(p, None, start - RANGE_PAD, end + RANGE_PAD)
+
+
+def range_frames(req, a, b):
+    """Message blocks with the frames of the selected range (or a note that there are none)."""
+    sheets = range_sheets(req["analysis"].get("clip_id"), float(a), float(b))
+    if not sheets:
+        return [{"type": "text", "text": "(no frames of this range available: rely on the RANGE FACTS)"}]
+    return [{"type": "text", "text": f"FRAMES of the range with {RANGE_PAD:.0f} s of context on each side. Their labels are seconds of the "
+                                     f"whole clip; the range starts at {float(a):.1f} s, so subtract {float(a):.1f} for seconds into the range."}] \
+        + sheet_content(*sheets)
 
 
 def clip_sheets(video, name="clip"):
     """(step, sheets) for a clip given as bytes, from the cache or made now (ffmpeg only, no model call)."""
     digest = hashlib.sha256(video).hexdigest()
+    VIDEOS.setdefault(digest, (video, name))
     if digest not in SHEETS:
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / ("clip" + (Path(name).suffix or ".mp4")); p.write_bytes(video)
-            keep_sheets(digest, *vf.contact_sheets(p, vf.probe(p)[2]))
+            keep_sheets(digest, *vf.contact_sheets(p, vf.probe(p)[2]), video=video, name=name)
     return SHEETS[digest]
 
 
@@ -506,7 +538,7 @@ def analyze(video, name="clip"):
         p = Path(d) / ("clip" + (Path(name).suffix or ".mp4"))
         p.write_bytes(video)
         low = vf.low_level(p)
-        step, sheets = vf.contact_sheets(p, low["duration"]); keep_sheets(digest, step, sheets)
+        step, sheets = vf.contact_sheets(p, low["duration"]); keep_sheets(digest, step, sheets, video, name)
         vlm, vlm_error, sent = None, None, vlm_input(low, step, sheets)
         if has_llm():
             try:
@@ -648,7 +680,7 @@ def suggest_edit(req):
     fallback = {"suggestions": vf.template_edit_suggestions(facts), "source": "template", "facts": facts}
     if not has_llm():
         return fallback
-    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nRANGE FACTS:\n{fact_lines(facts)}"}]
+    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nRANGE FACTS:\n{fact_lines(facts)}"}] + range_frames(req, a, b)
     try:
         out = claude(EDIT_SUGGEST_SYSTEM, EDIT_SUGGEST_TOOL, content, max_tokens=500)
         out.update(source="llm:" + llm_mode(), facts=facts); return out
@@ -663,7 +695,7 @@ def augment(req):
     fallback = {"instruction": vf.template_instruction(instr, facts, req.get("role")), "used_facts": [json.dumps(facts)], "why": "rule-based wording of the range facts", "source": "template", "facts": facts}
     if not has_llm():
         return fallback
-    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nCreator's words: {instr}\nRANGE FACTS:\n{fact_lines(facts)}"}]
+    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nCreator's words: {instr}\nRANGE FACTS:\n{fact_lines(facts)}"}] + range_frames(req, a, b)
     if req.get("role") == "contrast":   # the point is to leave the video's energy curve, so keep timing facts only
         content[0]["text"] += "\nThis is a deliberate contrast: add timing only, no energy words and no other moments than the one named."
     try:

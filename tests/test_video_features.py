@@ -247,6 +247,24 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual(sum(c["type"] == "image" for c in seen["content"]), 0)
         self.assertTrue(server.template_prompt(spec, "sad but hopeful")[0]["prompt"].startswith("sad but hopeful, "))
 
+    @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
+    def test_range_edits_see_the_frames_of_their_range(self):
+        import unittest.mock as m
+        spec, seen = vf.music_spec(synthetic_low()), {}
+        def fake(system, tool, content, max_tokens=1024):
+            seen["system"], seen["content"] = system, content
+            return {"suggestions": [{"role": "accent", "instruction": "x", "why": "y"}] * 3, "instruction": "lift it up, then hold"}
+        server.keep_sheets("tig", 0.5, [], video=SAMPLE.read_bytes(), name="t.mp4")
+        step, sheets = server.range_sheets("tig", 2.0, 3.0)
+        self.assertEqual(step, vf.SHEET_STEP); self.assertAlmostEqual(sheets[0][0], 1.25)     # one second of context before
+        with m.patch.object(server, "claude", fake), m.patch.object(server, "llm_mode", return_value="cli"):
+            server.suggest_edit({"analysis": {"spec": spec, "clip_id": "tig"}, "range": [2.0, 3.0], "seed_prompt": "s"})
+            self.assertEqual(sum(c["type"] == "image" for c in seen["content"]), 1); self.assertIn("reference, not as the truth", seen["system"])
+            server.augment({"analysis": {"spec": spec, "clip_id": "tig"}, "range": [2.0, 3.0], "instruction": "lift it up", "seed_prompt": "s"})
+            self.assertEqual(sum(c["type"] == "image" for c in seen["content"]), 1)
+            server.augment({"analysis": {"spec": spec, "clip_id": "gone"}, "range": [2.0, 3.0], "instruction": "lift it up", "seed_prompt": "s"})
+            self.assertEqual(sum(c["type"] == "image" for c in seen["content"]), 0)          # clip gone: facts only
+
     def test_sheet_cache_keeps_the_latest_clips(self):
         for i in range(server.SHEETS_KEEP + 2):
             server.keep_sheets(f"k{i}", 0.5, [])

@@ -343,6 +343,14 @@ First, `facts_for_range()` collects what the spec says about the selected second
 end, key moments and scene changes with their offset, what is on screen, and whether the mood differs from the
 whole clip. Two things use these facts.
 
+**Frames of the range.** Both also get the frames of the selected range plus 1 s on each side (`range_sheets()` in
+`server.py`: one frame every 0.5 s, 256 px, labelled in clip time), made from the clip the server keeps per
+`clip_id`, and are told to treat the facts as a reference and double-check them against the frames. Found on the
+funny video (24 to 31 s, two takes each): the analysis had missed the mailbox gag and recorded only "catches the
+bike by a mailbox". With the facts alone, the ideas placed a stumble and a "bike caught by the mailbox" knock that
+do not happen there; with the frames, both takes put the accent on the mailbox being swung about 2 s in, which
+is what happens. On 6 to 16 s and 18 to 24 s both versions placed the key moments correctly.
+
 **Suggest edits for this range** offers three ideas. Early listening showed that ideas based only on energy repeat
 what the track already does, so each role must give an audible change and quote its reason:
 
@@ -544,7 +552,8 @@ With `--engine stability`, prompts and the current track or hum also go to Stabi
   lifts it, at 0.3 weight.
 - **Small frames.** Contact sheet frames are 256 px on the long edge: actions and faces read, small text and
   far-away details may not. Clips longer than 35 s get a frame less often than every 0.5 s.
-- **Two image calls.** Steps B and D both send the contact sheets (about 3,500 image tokens each).
+- **Image calls.** Steps B and D both send the contact sheets (about 3,500 image tokens each); every range
+  suggestion and every range edit with an analysis sends the frames of its range too (about 49 tokens per frame).
 - **The motion scale's two ends are a design choice.** 0.002 and 0.10 were set from five clips (cartoon, film,
   phone video). A clip far outside them, such as a static slideshow or a strobing music video, sits at an end.
 - **Camera movement counts as motion.** A shaky clip looks more energetic. The `camera` field helps to spot this.

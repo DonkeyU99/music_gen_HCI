@@ -131,14 +131,17 @@ def sheet_step(dur):
     return max(SHEET_STEP, dur / SHEET_MAX)
 
 
-def contact_sheets(path, dur=None):
-    """Stage B input: one frame every sheet_step(dur) seconds (at the middle of each step), SHEET_TILE px on the
-    long edge, each labelled with its time, tiled left to right and top to bottom into as few JPEG sheets as fit
-    under SHEET_EDGE / SHEET_PIXELS. Returns (step, [(first_t, last_t, jpeg bytes)])."""
+def contact_sheets(path, dur=None, start=0.0, end=None):
+    """Stage B input: one frame every sheet_step(span) seconds (at the middle of each step), SHEET_TILE px on the
+    long edge, each labelled with its time in the clip, tiled left to right and top to bottom into as few JPEG
+    sheets as fit under SHEET_EDGE / SHEET_PIXELS. start/end limit it to part of the clip (range edits).
+    Returns (step, [(first_t, last_t, jpeg bytes)])."""
     w0, h0, d = probe(path); dur = dur or d
+    start = max(0.0, float(start)); end = min(dur, float(end)) if end is not None else dur
+    span = max(end - start, 0.1)
     tw, th = (SHEET_TILE, max(2, round(SHEET_TILE * h0 / w0 / 2) * 2)) if w0 >= h0 else (max(2, round(SHEET_TILE * w0 / h0 / 2) * 2), SHEET_TILE)
-    step = sheet_step(dur); n = max(1, min(SHEET_MAX, int(dur / step)))
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{step / 2:.3f}", "-i", str(path), "-vf", f"fps=1/{step:.4f},scale={tw}:{th}",
+    step = sheet_step(span); n = max(1, min(SHEET_MAX, int(span / step)))
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{start + step / 2:.3f}", "-i", str(path), "-vf", f"fps=1/{step:.4f},scale={tw}:{th}",
                           "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True, check=True).stdout
     frames = np.frombuffer(raw[: len(raw) // (tw * th * 3) * tw * th * 3], np.uint8).reshape(-1, th, tw, 3).copy()
     gap = 4; cols = max(1, SHEET_EDGE // (tw + gap))
@@ -148,9 +151,9 @@ def contact_sheets(path, dur=None):
         chunk = frames[k:k + cols * rows]; c = min(cols, len(chunk)); r = -(-len(chunk) // cols)
         sheet = np.full((r * (th + gap) - gap, c * (tw + gap) - gap, 3), 255, np.uint8)
         for i, f in enumerate(chunk):
-            t = step / 2 + (k + i) * step; _label(f, f"{t:.1f}s")
+            t = start + step / 2 + (k + i) * step; _label(f, f"{t:.1f}s")
             y, x = (i // cols) * (th + gap), (i % cols) * (tw + gap); sheet[y:y + th, x:x + tw] = f
-        out.append((round(step / 2 + k * step, 2), round(step / 2 + (k + len(chunk) - 1) * step, 2), _jpeg(sheet)))
+        out.append((round(start + step / 2 + k * step, 2), round(start + step / 2 + (k + len(chunk) - 1) * step, 2), _jpeg(sheet)))
     return step, out
 
 
