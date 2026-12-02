@@ -406,7 +406,8 @@ generate, drag a range, apply an edit, and confirm the "Changed" line reports on
   may block it; the page then says "Microphone unavailable" and a file still works. Recording was tested with
   a synthetic stream in place of the microphone.
 - **One generation at a time** per server (a lock serializes requests).
-- **The video is never served by the server.** Choose it with the file chooser; it stays in the browser.
+- **The server serves only the demo clips it lists** (`samples/` and `--clips` folders). A clip chosen with the file
+  chooser stays in the browser; it reaches the server only for analysis.
 - **Range edges are not beat-aligned**, so an edit that starts mid-bar can sound abrupt even at 0%.
 - **Abruptness is lightly tested:** on one ACE-Step clip, 100% departed from the original faster and more
   strongly right after the start edge than 0%, but its effect on how it sounds has not been evaluated.
