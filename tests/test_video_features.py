@@ -164,6 +164,30 @@ class MusicSpecTest(unittest.TestCase):
         self.assertNotIn("energy", vf.template_instruction("solo piano only", f3, role="contrast"))   # nor a contrast
         self.assertNotIn("building", vf.template_instruction("solo piano only", f, role="contrast"))
 
+    def test_range_ideas_start_from_the_creators_words(self):
+        """Typed words lead all three ideas; the range facts only fit them, and the words' energy moves the level."""
+        import unittest.mock as m
+        spec = vf.music_spec(synthetic_low()); f = vf.facts_for_range(spec, 15.0, 22.0)
+        s = vf.template_edit_suggestions(f, "add a funny tuba, louder")
+        self.assertEqual([x["role"] for x in s], ["accent", "contrast", "follow"])
+        self.assertTrue(all(x["instruction"].startswith("add a funny tuba, louder, ") and "from your words" in x["why"] for x in s))
+        self.assertIn("motion peak", s[0]["instruction"]); self.assertNotIn("cymbal", s[0]["instruction"])   # names an instrument: no extra one
+        self.assertIn("full and climactic", s[1]["instruction"])                                              # "louder": the contrast goes up
+        self.assertIn("sparse and quiet", vf.template_edit_suggestions(f, "calmer, softer")[1]["instruction"])
+        lvl = lambda words: vf.template_edit_suggestions(f, words)[2]["instruction"]
+        self.assertNotEqual(lvl("add a funny tuba, louder"), lvl("add a funny tuba"))                        # energy words move the level
+        self.assertEqual(len({x["instruction"] for x in s}), 3)
+        seen = {}
+        def fake(system, tool, content, max_tokens=1024):
+            seen["system"], seen["text"] = system, content[0]["text"]
+            return {"suggestions": [{"role": r, "instruction": "x", "why": "y"} for r in ("accent", "contrast", "follow")]}
+        with m.patch.object(server, "claude", fake), m.patch.object(server, "llm_mode", return_value="cli"):
+            server.suggest_edit({"analysis": {"spec": spec, "clip_id": "none"}, "range": [15.0, 22.0], "seed_prompt": "s", "words": "add a funny tuba"})
+        self.assertTrue(seen["text"].startswith("THE CREATOR'S WORDS for this range: add a funny tuba\n")); self.assertIn("come first", seen["system"])
+        with m.patch.object(server, "claude", fake), m.patch.object(server, "llm_mode", return_value="cli"):
+            server.suggest_edit({"analysis": {"spec": spec, "clip_id": "none"}, "range": [15.0, 22.0], "seed_prompt": "s"})
+        self.assertNotIn("CREATOR'S WORDS", seen["text"]); self.assertNotIn("come first", seen["system"])     # no words: facts alone, as before
+
 
 def hummed_scale(notes, bpm, sr=22050):
     """A hummed melody: one decaying tone per beat with a little vibrato (float32 mono)."""
@@ -245,7 +269,60 @@ class MeasureTest(unittest.TestCase):
         with m.patch.object(server, "claude", fake), m.patch.object(server, "llm_mode", return_value="cli"):
             server.write_prompts({"spec": spec, "clip_id": "gone"}, "calm", 20.0)       # sheets dropped: still works
         self.assertEqual(sum(c["type"] == "image" for c in seen["content"]), 0)
-        self.assertTrue(server.template_prompt(spec, "sad but hopeful")[0]["prompt"].startswith("sad but hopeful, "))
+        self.assertTrue(all("sad but hopeful" in p["prompt"] for p in server.template_prompt(spec, "sad but hopeful")))
+
+    def test_rule_based_prompts_start_from_the_creators_text(self):
+        """Without a language model the text still decides: energy and tempo words move the spec, named instruments or
+        a genre are the arrangement, a mood picks the arrangements; the video only fits them."""
+        spec = vf.music_spec(synthetic_low())
+        p = vf.read_preference("Funny loud brass section, not too fast! Big crash at 0:25")
+        self.assertEqual((p["energy"], p["tempo"], p["instruments"], p["family"]), (1, -1, ["brass section"], "playful"))
+        self.assertEqual(vf.read_preference("calm piano, faster")["energy"], -1)
+        self.assertEqual(vf.read_preference("jazz with piano and upright bass")["instruments"], ["piano", "upright bass"])
+        p2 = vf.read_preference("solo piano, no drums")                                      # a dropped instrument is avoided, not named
+        self.assertEqual((p2["instruments"], p2["avoid"]), (["piano"], ["drums"]))
+        self.assertTrue(all("drums" not in x["prompt"].replace("no drums", "") for x in server.template_prompt(vf.music_spec(synthetic_low()), "solo piano, no drums")))
+        s = vf.apply_preference(spec, p)
+        self.assertEqual(s["bpm"], vf.move_tempo(spec["bpm"], -1)); self.assertLess(s["bpm"], spec["bpm"])
+        self.assertTrue(all(l >= 3 for *_, l in s["arc"])); self.assertEqual([a for a, *_ in s["arc"]], [a for a, *_ in spec["arc"]])
+        self.assertTrue(all(l <= 3 for *_, l in vf.apply_preference(spec, vf.read_preference("calm and gentle"))["arc"]))
+        named = server.template_prompt(spec, "Funny loud brass section, not too fast")
+        self.assertTrue(all(x["prompt"].startswith("Funny loud brass section, not too fast, ") for x in named))   # the text is the arrangement
+        self.assertTrue(all(f"{s['bpm']} bpm" in x["prompt"] and "brass section" in x["instruments"] for x in named))
+        self.assertEqual(len({x["prompt"] for x in named}), 3)
+        playful = server.template_prompt(spec, "playful")                                     # a mood picks the arrangements
+        self.assertEqual([x["style"] for x in playful], [r[0] for r in server.FAMILY_STYLES["playful"]])
+        self.assertTrue(all(", playful, instrumental" in x["prompt"] and x["prompt"].startswith(x["style_text"]) for x in playful))
+        self.assertIn("from your words: playful mood", playful[0]["why"])
+        self.assertEqual(server.template_script(spec, "more drums, faster", "", "soft folk, 100 bpm, building"),
+                         "more drums, faster; soft folk, 120 bpm, building")                  # a C2 change applied to the previous script
+
+    def test_script_fuses_words_feeling_previous_and_the_video(self):
+        import unittest.mock as m
+        spec, seen = vf.music_spec(synthetic_low()), {}
+        def fake(system, tool, content, max_tokens=1024):
+            seen["system"], seen["tool"], seen["content"] = system, tool, content
+            return {"script": f"warm folk, {spec['bpm']} bpm, building, for a scene of a dog running", "why": "w"}
+        server.keep_sheets("cmp", 0.5, [(0.0, 9.5, b"jpg1"), (10.0, 19.5, b"jpg2")])
+        req = {"analysis": {"spec": spec, "clip_id": "cmp"}, "words": "add a cello", "feeling": "calm", "previous": "soft folk, 90 bpm", "duration": 20}
+        with m.patch.object(server, "claude", fake), m.patch.object(server, "llm_mode", return_value="cli"):
+            out = server.compose(req)
+        text = seen["content"][0]["text"]
+        self.assertTrue(text.startswith("THE CREATOR'S WORDS: add a cello\nTHE CREATOR'S FEELING: calm\nPREVIOUS SCRIPT: soft folk, 90 bpm"))
+        self.assertIn("MUSIC SPEC:", text); self.assertEqual(sum(c["type"] == "image" for c in seen["content"]), 2)
+        self.assertEqual(seen["tool"]["name"], "write_script"); self.assertIn("PREVIOUS SCRIPT", seen["system"])
+        self.assertEqual((out["source"], out["sheets"]), ("llm:cli", 2)); self.assertIn("bpm", out["script"])
+        with m.patch.object(server, "claude", fake), m.patch.object(server, "llm_mode", return_value="cli"):
+            server.compose(dict(req, previous=""))                                          # a first take: no previous script
+        self.assertNotIn("PREVIOUS SCRIPT", seen["content"][0]["text"])
+        def broken(*a, **k): raise RuntimeError("Anthropic API 400: credit balance is too low")
+        with m.patch.object(server, "claude", broken), m.patch.object(server, "llm_mode", return_value="api"):
+            out = server.compose(req)                                                         # the model fails: rule-based script
+        self.assertEqual(out["source"], "template"); self.assertIn("credit balance", out["error"])
+        self.assertEqual(out["script"], "add a cello; soft folk, 90 bpm")                    # the new words lead, the previous script follows
+        with m.patch.object(server, "claude", broken), m.patch.object(server, "llm_mode", return_value="api"):
+            out = server.compose(dict(req, previous=""))
+        self.assertTrue(out["script"].startswith("add a cello, ") and f"{spec['bpm']} bpm" in out["script"])
 
     @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
     def test_range_edits_see_the_frames_of_their_range(self):
@@ -329,6 +406,11 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(len({x["prompt"] for x in s["suggestions"]}), 3)
         self.assertTrue(all(x["prompt"].startswith(x["style_text"]) for x in s["suggestions"]))   # the card shows this part
         self.assertTrue(all(2 <= len(x["instruments"]) <= 6 for x in s["suggestions"]))
+        c = self.post("/compose", json.dumps({"analysis": {"spec": a["spec"]}, "words": "playful ukulele", "feeling": "", "duration": 5}).encode())
+        self.assertEqual(c["source"], "template"); self.assertTrue(c["script"].startswith("playful ukulele, 120 bpm"))
+        picked = s["suggestions"][0]["prompt"]                                               # a picked suggestion already has its tempo
+        c = self.post("/compose", json.dumps({"analysis": {"spec": a["spec"]}, "words": picked, "feeling": "calm", "duration": 5}).encode())
+        self.assertEqual(c["script"], picked.rstrip("."))
         g = self.post("/augment", json.dumps({"analysis": {"spec": a["spec"]}, "range": [2.5, 4.5], "instruction": "build to a peak", "seed_prompt": "x"}).encode())
         self.assertEqual(g["source"], "template"); self.assertTrue(g["instruction"].startswith("build to a peak; "))
         self.assertIn("into the range", g["instruction"])

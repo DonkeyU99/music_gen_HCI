@@ -50,7 +50,7 @@ section.on{display:flex}
 .seedGrid{display:grid;grid-template-columns:minmax(280px,420px) minmax(0,1fr);gap:16px;align-items:start}
 @media(max-width:900px){.seedGrid,.vGrid{grid-template-columns:minmax(0,1fr)!important}}
 .drop{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;aspect-ratio:4/5;max-height:62vh;width:100%;border:1.5px dashed #cfcfd6;border-radius:14px;background:var(--sub);cursor:pointer;overflow:hidden;color:var(--muted)}
-.drop.has{border:0;background:#000}
+.drop.has{border:0;background:#000;cursor:default}
 .drop video{width:100%;height:100%;object-fit:contain;display:block}
 .drop b{color:var(--ink);font-size:15px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
@@ -157,6 +157,11 @@ section.on{display:flex}
         <div id="promptBox" class="reveal">
           <div class="lbl">Prompt for v1 <span style="font-weight:400">(edit it if you like)</span></div>
           <textarea id="prompt" rows="3"></textarea>
+        </div>
+        <div id="scriptBox" class="reveal" hidden>
+          <div class="lbl">Script for the music model <span style="font-weight:400">(your words + the video; edit it if you like)</span></div>
+          <textarea id="script" rows="4"></textarea>
+          <div class="muted" id="scriptWhy" style="font-size:12px;margin-top:4px"></div>
         </div>
 
       </div>
@@ -507,6 +512,7 @@ function download(blob, name) {
 // ---------------------------------------------------------------------------
 const vid = $('video'); let actx, src, startedAt, endAt, hasVideo = false, loopSpan = null;
 vid.preload = 'auto';
+vid.onplay = () => { if (!S.playing) log('clip_play', {from: +vid.currentTime.toFixed(1)}); };  // the clip alone, without music
 function stop() {
   if (src) { src.onended = null; try { src.stop(); } catch {} src = null; }
   S.playing = false; S.playId = null; loopSpan = null; if (hasVideo) vid.pause(); ui();
@@ -695,14 +701,34 @@ function seedPrompt() {
   return p || (s ? `instrumental background music, ${s.bpm} bpm, ${s.key || s.mode}` : 'instrumental background music for a short video');
 }
 
+// With a clip the server can analyse, Generate takes two clicks: the first fuses the creator's words and feeling with
+// the video (and, for another whole-track take in C2, the previous script) into the script the music model gets
+// (/compose); the creator reads or edits it; the second click makes the music from it. Same in C1, C2 and C3.
+async function composeScript() {
+  const words = $('prompt').value.trim(), feeling = $('intent').value.trim(), previous = S.versions.length ? cur().prompt : '';
+  try {
+    const r = await run('compose', async () => {
+      if (S.analysisPending) await S.analysisPending;   // a click during the analysis waits for it
+      if (!S.analysis) return {script: seedPrompt(), why: 'No video analysis for this clip, so this is your text as typed.', source: 'as typed'};
+      return (await call('/compose', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, clip_id: S.analysis.clip_id}, words, feeling, previous, duration: S.dur})})).json();
+    }, 'Writing the script from your words and the video');
+    S.script = {...r, words, feeling, previous}; $('script').value = r.script;
+    log('compose', {words, feeling, previous: previous || null, script: r.script, why: r.why, source: r.source, error: r.error});
+  } catch (e) { fail(e); }
+  ui();
+}
+
 $('gen').onclick = async () => {
   if (S.cond !== 'C2' && S.versions.length) return go('version', 0);
-  stop(); const prompt = seedPrompt(), promptAuto = !$('prompt').value.trim() && !$('intent').value.trim(), parent = S.versions.length ? S.view : null;
+  if (canAnalyze && hasVideo && !S.script) return composeScript();
+  stop(); const sc = S.script, prompt = sc ? $('script').value.trim() || sc.script : seedPrompt(), parent = S.versions.length ? S.view : null;
+  const promptAuto = sc ? !sc.words && !sc.feeling : !$('prompt').value.trim() && !$('intent').value.trim();
+  const fused = sc && {words: sc.words, feeling: sc.feeling, scriptSource: sc.source, scriptEdited: prompt !== sc.script};
   try {
     const r = await run('generate', () => backend.generate({prompt, dur: S.dur, spec: S.analysis ? S.analysis.spec : null}),
       `Making ${nextId()} from your seed (usually 10–40 s)`);
-    addVersion({parent, kind: S.versions.length ? 'regenerate' : 'generate', prompt, promptAuto, desc: r.desc, score: r.score, buffer: r.buffer, label: 'full track'});
-    S.screen = 'version'; log('generate', {version: cur().id, prompt, promptAuto});
+    addVersion({parent, kind: S.versions.length ? 'regenerate' : 'generate', prompt, promptAuto, ...fused, desc: r.desc, score: r.score, buffer: r.buffer, label: 'full track'});
+    S.screen = 'version'; S.script = null; log('generate', {version: cur().id, prompt, promptAuto, ...fused});
   } catch (e) { fail(e); }
   ui();
 };
@@ -734,7 +760,7 @@ function revertTo(i) {
   addVersion({parent: S.view, kind: 'revert', prompt: '', desc: `restored ${t.id}`, score: t.score, buffer: t.buffer, label: `revert to ${t.id}`});
   S.screen = 'version'; log('revert', {version: cur().id, to: t.id}); ui();
 }
-function reset() { stop(); S.versions = []; S.view = -1; S.sel = null; S.pos = 0; S.screen = 'seed'; S.accepted = null; S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; log('reset'); ui(); }
+function reset() { stop(); S.versions = []; S.view = -1; S.sel = null; S.pos = 0; S.screen = 'seed'; S.accepted = null; S.script = null; S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; log('reset'); ui(); }
 
 $('playBtn').onclick = () => S.playing ? stop() : play(cur().buffer, S.pos >= S.dur - .1 ? 0 : S.pos);
 $('rangeBtn').onclick = () => loopSpan ? stop() : play(cur().buffer, S.sel[0], S.sel[1], cur().id, true);
@@ -759,7 +785,7 @@ const clipBase = () => (S.clipName || 'noclip').replace(/\.[^.]+$/, '');
 function exportLog() {
   download(new Blob([JSON.stringify({
     participant: $('pid').value, condition: S.cond, clip: S.clipName, accepted: S.accepted, sessionMs: Date.now() - S.t0, waitingMs: S.waitMs, backend: modelName || 'mock',
-    versions: S.versions.map(({id, parent, kind, prompt, promptAuto, range, abrupt, change, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, promptAuto, range, abrupt, change, hum, follow, desc, label, changedFrac: diff.frac,
+    versions: S.versions.map(({id, parent, kind, prompt, promptAuto, words, feeling, scriptSource, scriptEdited, range, abrupt, change, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, promptAuto, words, feeling, scriptSource, scriptEdited, range, abrupt, change, hum, follow, desc, label, changedFrac: diff.frac,
       augmented: grounded ? grounded.instruction : undefined, augmentSource: grounded ? grounded.source : undefined})),
     analysis: S.analysis ? {spec: {...S.analysis.spec, fused: undefined}, vlm: S.analysis.vlm, low: S.analysis.low} : null,
     hum: S.humFeatures,
@@ -793,14 +819,15 @@ async function analyzeClipNow(f) {
   } catch (e) { S.analysisNote = 'Clip analysis failed (' + e.message + '). You can still make music.'; log('analyze', {ms: Date.now() - t, error: e.message}); }
   refreshSpec();
 }
+// Like the seed: the creator types what should change first; the ideas start from those words and the clip fits them
 $('editSuggestBtn').onclick = async () => {
-  const range = [...S.sel]; S.editSuggestErr = '';
+  const range = [...S.sel], words = $('instr').value.trim(); S.editSuggestErr = '';   // the button needs words (ui)
   try {
     const r = await run('suggest_edit', async () =>
-      (await call('/suggest_edit', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, clip_id: S.analysis.clip_id}, range, seed_prompt: S.versions[0].prompt})})).json(),
-      `Finding ideas for ${span(range)}`);
+      (await call('/suggest_edit', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, clip_id: S.analysis.clip_id}, range, words, seed_prompt: S.versions[0].prompt})})).json(),
+      `Finding ideas for ${span(range)} from your words`);
     S.editSuggestions = r.suggestions; S.editChosen = -1; S.editSuggestRange = range;
-    log('suggest_edit', {range, suggestions: r.suggestions, source: r.source});
+    log('suggest_edit', {range, words, suggestions: r.suggestions, source: r.source});
   } catch (e) { S.editSuggestErr = e.message; }
   ui();
 };
@@ -906,6 +933,9 @@ function ui() {
   if (vid.parentNode !== vslot) vslot.append(vid);
   vid.style.display = hasVideo ? 'block' : 'none'; $('noVideo').style.display = hasVideo ? 'none' : '';
   $('seedVidSlot').classList.toggle('has', hasVideo);
+  // on the Seed screen a loaded clip plays on its own (Replace picks another); elsewhere it follows the music's Play
+  vid.controls = hasVideo && S.screen === 'seed';
+  if (hasVideo) $('seedVidSlot').removeAttribute('for'); else $('seedVidSlot').htmlFor = 'videoFile';
   const tslot = $(S.screen === 'accept' ? 'accTlSlot' : 'verTlSlot');
   if ($('tlWrap').parentNode !== tslot) tslot.append($('tlWrap'));
   $('projName').textContent = S.clipName ? `· ${clipBase()}` : '';
@@ -926,9 +956,14 @@ function ui() {
   renderSugg();
   $('promptBox').hidden = S.chosen < 0 && !$('prompt').value.trim();   // appears once a suggestion is picked
   const genView = c !== 'C2' && has;
-  $('gen').textContent = genView ? 'Go to v1 →' : c === 'C2' && has ? `Regenerate → ${nextId()}` : 'Generate v1 →';
+  // the script stays only while the words it was written from stay; changing them asks for a new one
+  if (S.script && (S.script.words !== $('prompt').value.trim() || S.script.feeling !== $('intent').value.trim())) S.script = null;
+  const sc = !genView && S.script, needScript = !genView && canAnalyze && hasVideo && !sc;
+  $('scriptBox').hidden = !sc; $('script').disabled = !canSeed;
+  $('scriptWhy').textContent = sc ? `${sc.why || ''} ${sc.source.startsWith('llm') ? '(written by the language model)' : sc.error ? '(rule-based: the language model failed)' : `(${sc.source === 'template' ? 'rule-based: no language model' : sc.source})`}` : '';
+  $('gen').textContent = genView ? 'Go to v1 →' : needScript ? 'Write the script →' : c === 'C2' && has ? `Regenerate → ${nextId()}` : 'Generate v1 →';
   $('gen').disabled = busy || (!genView && !hasVideo);
-  $('seedNext').textContent = !hasVideo ? 'Choose a clip to start.' : genView ? 'v1 was made from this. Change parts of it from v1.' : '';
+  $('seedNext').textContent = !hasVideo ? 'Choose a clip to start.' : genView ? 'v1 was made from this. Change parts of it from v1.' : sc ? 'Read the script, edit it if you like, then make the music.' : '';
 
   if (v && S.screen === 'version') renderVersion(v, canEdit);
   if (v && S.screen === 'accept') renderAccept(v);
@@ -981,8 +1016,8 @@ function renderVersion(v, canEdit) {
   for (const id of ['abrupt', 'change', 'wholeBtn', 'clearSel', 'instr']) $(id).disabled = !canEdit;
   renderChips('editChips', EDIT_CHIPS, 'instr', 'edit');
   if (S.editSuggestRange && (!sel || sel[0] !== S.editSuggestRange[0] || sel[1] !== S.editSuggestRange[1])) { S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; }
-  $('editSuggestBtn').disabled = !canEdit || !selOk || !S.analysis;
-  $('editSuggestNote').textContent = S.editSuggestErr || (S.analysisNote && !S.analysis ? 'after the clip analysis' : '');
+  $('editSuggestBtn').disabled = !canEdit || !selOk || !S.analysis || !$('instr').value.trim();
+  $('editSuggestNote').textContent = S.editSuggestErr || (S.analysisNote && !S.analysis ? 'after the clip analysis' : canEdit && selOk && S.analysis && !$('instr').value.trim() ? 'Type what should change first' : '');
   renderEditSugg();
   $('abruptVal').textContent = joinWord($('abrupt').value / 100); $('changeVal').textContent = changeWord($('change').value / 100);
   $('edit').disabled = !canEdit || !selOk;
@@ -995,8 +1030,10 @@ function renderVersion(v, canEdit) {
 function renderChanged(v, par) {  // what this version is, in two or three lines
   const box = $('changed'); box.textContent = '';
   if (v.kind === 'generate' || v.kind === 'regenerate') {
+    const said = v.scriptSource ? v.words || v.feeling : v.prompt;   // with a script, the creator's own words; it is behind "What the model got"
     box.append(el('b', '', v.kind === 'generate' ? 'First take' : 'Whole track again'),
-      el('div', 'k', [v.promptAuto ? 'No words given' : `“${trunc(v.prompt, 90)}”`].filter(Boolean).join(' ')));
+      el('div', 'k', [v.promptAuto ? 'No words given' : `“${trunc(said, 90)}”`].filter(Boolean).join(' ')));
+    if (v.scriptSource) { const d = el('details'); d.append(el('summary', '', 'What the model got'), el('div', '', v.prompt)); box.append(d); }
     return;
   }
   if (v.kind !== 'edit') { box.append(el('b', '', turnSub(v))); return; }

@@ -12,6 +12,7 @@ Only the standard library, numpy and the ffmpeg/ffprobe binaries are needed. Eve
 constant so the pilot can tune it; the rationale for each rule is in the docs file, not repeated here.
 """
 import json
+import re
 import subprocess
 
 import numpy as np
@@ -69,6 +70,80 @@ CUES = {"happy": "high register, detached staccato playing",
         "peaceful": "soft dynamics, legato playing, soft dull timbre such as flute or felt piano",
         "active": "detached staccato playing",                # valence unclear: only the cues shared by happy and tense
         "calm": "soft dynamics, legato playing"}              # valence unclear: only the cues shared by sad and peaceful
+
+
+# ------------------------------------------------------------------------------------------------------
+# The creator's text, read by rules (used when no language model is available). The text decides the music;
+# the video then only fits it: tempo base, where the energy rises and falls, key moments, scene.
+# ------------------------------------------------------------------------------------------------------
+MORE_ENERGY = ("energetic", "intense", "busy", "dynamic", "exciting", "excited", "driving", "loud", "powerful", "epic",
+               "upbeat", "hype", "lively", "bouncy", "big", "strong", "wild", "crazy", "killing",
+               "louder", "bigger", "stronger", "busier", "fuller", "lift it up", "build up")
+LESS_ENERGY = ("calm", "soft", "gentle", "relaxed", "quiet", "chill", "peaceful", "mellow", "sleepy", "tender", "subtle",
+               "low-key", "light", "calmer", "softer", "quieter", "gentler", "lighter", "fade out")
+FASTER = ("fast", "faster", "quick", "quicker", "speedy", "rapid", "upbeat")
+SLOWER = ("slow", "slower", "slowly", "unhurried", "laid-back")
+TEMPO_MOVE = 0.2                 # "faster"/"slower" moves the tempo by this share (the language model is told 15 to 25 %)
+INSTRUMENTS = ("acoustic guitar", "electric guitar", "upright bass", "african percussion", "hand percussion", "hand claps",
+               "string quartet", "brass section", "felt piano", "music box", "piano", "guitar", "ukulele", "banjo", "violin",
+               "viola", "cello", "strings", "harp", "brass", "trumpet", "trombone", "tuba", "horns", "horn", "saxophone",
+               "sax", "flute", "clarinet", "bassoon", "oboe", "woodwinds", "whistle", "whistling", "recorder", "accordion",
+               "harmonica", "organ", "rhodes", "marimba", "xylophone", "glockenspiel", "celesta", "vibraphone", "kalimba",
+               "bells", "drums", "percussion", "congas", "bongos", "taiko", "timpani", "shaker", "tambourine", "choir",
+               "bass", "synth", "synths")   # longest first, so "acoustic guitar" is taken before "guitar"
+GENRES = ("bossa nova", "lo-fi", "hip hop", "jazz", "folk", "rock", "funk", "blues", "classical", "orchestral", "ambient",
+          "pop", "reggae", "latin", "country", "swing", "waltz", "tango", "march", "polka", "gospel", "soul", "disco",
+          "afrobeat", "samba", "flamenco", "celtic", "bluegrass", "ragtime", "electronic", "edm", "metal", "punk", "trap")
+MOOD_FAMILIES = {   # a family picks the three arrangements when the text names no instrument or genre; first match wins
+    "playful": ("funny", "playful", "silly", "quirky", "goofy", "cute", "cartoon", "bouncy", "cheeky", "comic", "whimsical"),
+    "tense": ("tense", "dark", "scary", "suspense", "suspenseful", "angry", "ominous", "creepy", "threatening", "anxious"),
+    "dreamy": ("dreamy", "magical", "ethereal", "floating", "wonder", "fairy", "nostalgic", "hazy"),
+    "cinematic": ("cinematic", "epic", "heroic", "grand", "majestic", "triumphant", "emotional"),
+    "energetic": ("energetic", "upbeat", "exciting", "happy", "joyful", "party", "fun", "hype", "lively"),
+    "calm": ("calm", "warm", "soft", "peaceful", "gentle", "relaxed", "sad", "hopeful", "chill", "mellow", "tender")}
+FAMILY_CUES = {"playful": "happy", "tense": "tense", "dreamy": "peaceful", "energetic": "active", "calm": "calm"}
+
+
+def read_preference(text):
+    """What the creator's text asks for, by keyword: energy and tempo direction (-1, 0, +1; "not too fast" counts as
+    slower), the instruments and genres it names, and a mood family. Only a fallback for the language model."""
+    t = f" {(text or '').lower()} "
+    neg = lambda w: re.search(r"\b(?:not|no|never|less)\s+(?:too\s+|so\s+|very\s+)?" + re.escape(w) + r"\b", t)
+    has = lambda w: bool(re.search(r"\b" + re.escape(w) + r"\b", t)) and not neg(w)
+    energy = int(any(has(w) for w in MORE_ENERGY)) - int(any(has(w) for w in LESS_ENERGY) or any(neg(w) for w in MORE_ENERGY))
+    tempo = int(any(has(w) for w in FASTER) or any(neg(w) for w in SLOWER)) - int(any(has(w) for w in SLOWER) or any(neg(w) for w in FASTER))
+    named, avoid, rest = [], [], t
+    for w in INSTRUMENTS:                                       # in the text's own order, each once
+        m = re.search(r"\b" + re.escape(w) + r"\b", rest)
+        if not m: continue
+        dropped = re.search(r"\b(?:no|without|drop|remove|cut|mute|lose|less)\s+(?:the\s+|any\s+)?$", rest[:m.start()])
+        (avoid.append(w) if dropped else named.append((m.start(), w))); rest = rest[:m.start()] + " " * len(w) + rest[m.end():]
+    genres = [w for _, w in sorted((t.find(w), w) for w in GENRES if re.search(r"\b" + re.escape(w) + r"\b", t))]
+    family = next((f for f, words in MOOD_FAMILIES.items() if any(has(w) for w in words)), None)
+    return {"energy": max(-1, min(1, energy)), "tempo": max(-1, min(1, tempo)), "instruments": [w for _, w in sorted(named)][:4], "avoid": avoid,
+            "genres": genres[:2], "family": family or ("energetic" if energy > 0 else "calm" if energy < 0 else None)}
+
+
+def move_tempo(bpm, direction):
+    return int(max(60, min(180, round(bpm * (1 + TEMPO_MOVE * direction))))) if direction else bpm
+
+
+def apply_preference(spec, pref):
+    """The video's spec with the creator's text applied, the same rules the language model gets: more energy raises
+    every arc level (none below "a steady groove"), less lowers it (none above); where the arc rises and falls stays
+    the video's. "Faster"/"slower" moves the tempo (not when it comes from a hum). The mood family sets the playing
+    cues. Returns a new spec plus "applied": short notes on what the text changed."""
+    s, applied = dict(spec), []
+    if pref["energy"] > 0:
+        s["arc"] = [(a, b, max(3, min(5, l + 1))) for a, b, l in spec["arc"]]; applied.append("more energy")
+    elif pref["energy"] < 0:
+        s["arc"] = [(a, b, min(3, max(1, l - 1))) for a, b, l in spec["arc"]]; applied.append("less energy")
+    if pref["tempo"] and spec.get("bpm_source") != "hum":
+        s["bpm"] = move_tempo(spec["bpm"], pref["tempo"]); applied.append("faster" if pref["tempo"] > 0 else "slower")
+    if pref["family"] in FAMILY_CUES:
+        e = FAMILY_CUES[pref["family"]]; s["cues"] = {"emotion": e, "words": CUES[e]}
+    s["applied"] = applied
+    return s
 
 
 def expressive_cues(valence, arousal):
@@ -438,10 +513,43 @@ def facts_for_range(spec, start, end):
             "mood_shift": " and ".join(shift)}
 
 
-def template_edit_suggestions(facts):
+def words_first_edit_suggestions(facts, text):
+    """Rule-based range ideas when the creator typed what should change: their words open every idea and the range
+    facts only fit them. accent = their words landing on the on-screen moment; contrast = their words pushed far from
+    the rest of the track; follow = their words shaped by the range's energy, moved by their own energy words."""
+    pref = read_preference(text)
+    mine = f"from your words: {text}"
+    shift = lambda l: max(1, min(LEVELS, l + pref["energy"]))
+    lin, lout = shift(facts["level_in"]), shift(facts["level_out"])
+    swell = "" if pref["instruments"] or pref["avoid"] else ", with a soft cymbal swell into it"   # only if the words name no sound
+    if facts["hits"]:
+        h = facts["hits"][0]
+        accent = {"instruction": f"{text}, landing {h['at']:.1f} s in, as {h['event'][0].lower()}{h['event'][1:]}{swell}",
+                  "why": f"{mine}; from the video: key moment {h['at']:.1f} s into the range ({h['event']})"}
+    elif facts["cuts"]:
+        c = facts["cuts"][0] - facts["start"]
+        accent = {"instruction": f"{text}, starting right at the scene change {c:.1f} s in", "why": f"{mine}; from the video: scene change {c:.1f} s into the range"}
+    elif facts["scenes"] and facts["scenes"][0]["description"]:
+        d = facts["scenes"][0]["description"]
+        accent = {"instruction": f"{text}, following what happens on screen: {d[:60].rstrip('.')}", "why": f"{mine}; on screen here: {d}"}
+    else:
+        accent = {"instruction": f"{text}, as a new layer on top of the track", "why": f"{mine}; no distinct moment in this range, so a new layer makes it audible"}
+    louder = pref["energy"] > 0 or (pref["energy"] == 0 and facts["clip_arousal"] < 0.5)   # against the track unless the words say
+    contrast = {"instruction": f"{text}, pushed far from the rest of the track: " + ("full and climactic, every player in" if louder else "stripped back, sparse and quiet, no drums"),
+                "why": f"{mine}; a deliberate contrast with the track's overall mood" + (f" (this range reads {facts['mood_shift']} than the clip)" if facts["mood_shift"] else "")}
+    shape, why = ((f"building from {LEVEL_WORDS[lin]} to {LEVEL_WORDS[lout]}", "the video's energy rises across this range") if lout > lin else
+                  (f"settling from {LEVEL_WORDS[lin]} to {LEVEL_WORDS[lout]}", "the video's energy drops across this range") if lout < lin else
+                  (f"staying {LEVEL_WORDS[lin]}", "the video's energy holds steady here"))
+    follow = {"instruction": f"{text}, {shape}", "why": f"{mine}" + (" (its energy words move the level)" if pref["energy"] else "") + f"; from the video: {why}"}
+    return [dict(accent, role="accent"), dict(contrast, role="contrast"), dict(follow, role="follow")]
+
+
+def template_edit_suggestions(facts, words=""):
     """Three rule-based edit instructions for a range, one per role (the no-language-model path):
     accent = sound a concrete on-screen moment; contrast = deliberately depart from the track's overall mood;
-    follow = the energy direction of the range."""
+    follow = the energy direction of the range. If the creator typed what should change, their words lead."""
+    if words and words.strip():
+        return words_first_edit_suggestions(facts, words.strip().rstrip("."))
     # accent: the key moment if there is one, else the scene description, else the scene change
     if facts["hits"]:
         h = facts["hits"][0]

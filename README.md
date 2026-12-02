@@ -208,7 +208,7 @@ Type a participant id in the header, run a session, then press **Export log** to
 ```
 
 Event types: `session_start`, `condition`, `reset`, `video`, `analyze`, `suggest`, `use_suggestion`, `hum`,
-`hum_clear`, `generate`, `hum_analysis`, `spec`, `suggest_edit`, `use_edit_suggestion`, `select` (`range`, `how`: drag, resize, move, whole), `back` (`from`, `to`), `chip`, `screen`, `accept`, `error`, `export_wav`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
+`hum_clear`, `compose` (`words`, `feeling`, `previous`, `script`, `why`, `source`, `error`: the script written at Generate), `generate`, `hum_analysis`, `spec`, `suggest_edit` (with the creator's `words` the ideas started from), `use_edit_suggestion`, `select` (`range`, `how`: drag, resize, move, whole), `back` (`from`, `to`), `chip`, `screen`, `clip_play` (`from`: the clip played on its own, without music, on the Seed screen), `accept`, `error`, `export_wav`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
 the hum is played), `wait`. The hum's audio is never put in the log, only its source, file name and length.
 `video` records `source`: `"file"` (the creator's own) or `"demo"` (picked from the list). `analyze` records
 `saved` (a stored analysis was reused) and `fresh` (*Re-analyse*); `freeze` records that an analysis was saved.
@@ -219,7 +219,9 @@ With the video analysis (below) the log also carries `analysis` (the music spec,
 description and the per-second numbers), `analyze` events (`ms`, `spec`, `vlm`), `suggest.source`
 (`llm` or `template`) and, per edit, `augmented` and `augmentSource`: the instruction that actually went
 to the model and whether it was worded by the language model or by the rules. `prompt` on an edit stays the
-creator's own words.
+creator's own words. On a generated version (`generate`, `regenerate`) made through the script step, `prompt` is
+the script the music model got, `words` and `feeling` are what the creator typed, `scriptSource` says who wrote the
+script (`llm:api`, `llm:cli`, `template`) and `scriptEdited` whether the creator changed it before generating.
 
 See [docs/design.md](docs/design.md) for how each design goal and measure maps to the code.
 
@@ -310,12 +312,22 @@ card shows a one-line summary. The spec then drives two things:
   (`SOUND` in `server.py`); the creator's own words override that. Every prompt ends with a short
   "for a scene of …" clause naming who is on screen and what they do. The analysis above the cards shows chips (tempo, key,
   playing, look), then the scenes and key moments in time order and the energy over time; each card shows its
-  style, role, instruments and a short reason, with the full prompt folded underneath. Without a language model three rule-based prompts are returned.
-- **Suggest edits for this range** (C3) proposes three instructions from the facts of the selected range
-  (what is on screen there, key moments with their offset, scene changes, energy at entry/exit, the range's
-  mood against the clip), in three roles: *accent* a concrete on-screen moment with a sound that is not in the
-  seed, *contrast* the track's overall mood on purpose, or *follow* the energy direction. Each says why, from the
-  video. Without a language model three rule-based ones are returned.
+  style, role, instruments and a short reason, with the full prompt folded underneath. Without a language model three rule-based prompts are returned, still text first: energy and tempo words in the creator's text adjust the spec, named instruments or a genre become the arrangement, a mood word picks it, and the video only fits that (see [docs/video_to_prompt.md](docs/video_to_prompt.md#first-track)).
+- **Ideas for this part** (C3) works like the seed: the creator first types what should change in the range (the
+  button waits for words), and the three ideas start from those words. The facts of the selected range (what is
+  on screen there, key moments with their offset, scene changes, energy at entry/exit, the range's mood against
+  the clip) then fit them, in three roles: *accent* ties the words to a concrete on-screen moment, *contrast*
+  takes them further from the track's overall mood, *follow* shapes them along the range's energy (the words'
+  own energy words move the level). Each says which part of the words it keeps and which fact it fits. Without a
+  language model three rule-based ones are returned, still starting with the words.
+- **Generate** (every condition, the first take and every C2 regeneration) takes two clicks. *Write the script*
+  sends the creator's words (their prompt box: own text, a picked suggestion, or both), their feeling and, for
+  another whole-track take, the previous script to `POST /compose`, where the language model fuses them with the
+  music spec and contact sheets into one script. Every concrete request in the creator's words is kept; tempo,
+  arc and scene come from the video unless the words say otherwise. The script appears in an editable box with
+  a short reason; the second click (*Generate v1* / *Regenerate → vN*) sends it to the music model. Changing the
+  words afterwards discards the script. Without a language model (or if it fails) the script is rule-based: the
+  words as typed, plus the video's tempo, arc and scene when the words state no tempo.
 - **Apply to range** (C3) grounds the creator's words in the same range facts. The creator's words stay
   verbatim and at most one clause is appended; the Versions panel shows the grounded instruction and why.
 - **A hum** (mic or file) is measured locally too (`hum_features.py`: tempo and key, numbers only). Where the

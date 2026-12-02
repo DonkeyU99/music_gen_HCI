@@ -70,6 +70,11 @@ guide prompt construction, refine automatically, show alternatives, explain the 
 assistant returns three alternatives with reasons and the creator stays in control of the final prompt.
 Treat it as part of the system under test: if it is on in one condition it must be on in all of them.
 
+At every Generate (the first take in all conditions and every whole-track take in C2), the creator's words and
+feeling are fused with the video analysis, and in C2 with the previous script, into one script by the language
+model (`/compose`). The creator reads and may edit it before the music is made. This step is the same in C1, C2
+and C3, so it does not separate the conditions; the log records the words, the script and whether it was edited.
+
 ## Video analysis
 
 The clip is measured once (`/analyze`): motion, cuts, colour and visual tempo per second, plus a

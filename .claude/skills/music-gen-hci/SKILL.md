@@ -27,7 +27,7 @@ Read `README.md` for usage and `docs/design.md` for the research intent behind t
 2. **State and analysis**: the `S` state object, `peaks`, `diff`, `addVersion`, `wavBlob`.
 3. **Playback**: `play`, `stop`, `tick`, `seek` (music from an `AudioBuffer`, video kept in step).
 4. **Timeline**: `draw()` (canvas: video thumbs, ruler, waveforms, selection, playhead) and pointer handlers.
-5. **Actions**: `run()` (busy + waiting-time accounting), generate/edit/revert/reset handlers, the hum seed (`setHum`, mic via `MediaRecorder`, file input; `loopTo` fits it to the track), export, `loadClip` (a file or a demo clip from `/clips`), `makeThumbs`, `analyzeClip` (`/analyze` once per clip, result in `S.analysis`), `ground` (`/augment` before a range edit), the `editSuggestBtn` handler (`/suggest_edit` for the selected range; cleared when the selection changes), `sampleFrames`, the suggest handler.
+5. **Actions**: `run()` (busy + waiting-time accounting), generate/edit/revert/reset handlers, the hum seed (`setHum`, mic via `MediaRecorder`, file input; `loopTo` fits it to the track), export, `loadClip` (a file or a demo clip from `/clips`), `makeThumbs`, `analyzeClip` (`/analyze` once per clip, result in `S.analysis`), `composeScript` (`/compose` at Generate: words + feeling + previous script + video into the script the creator checks before the second click; `S.script`, dropped when the words change), `ground` (`/augment` before a range edit), the `editSuggestBtn` handler (`/suggest_edit` for the selected range; cleared when the selection changes), `sampleFrames`, the suggest handler.
 6. **UI state**: `ui()` (the single place that enables/disables controls per condition) and `renderVersions()`.
 
 ## Invariants: do not break these

@@ -100,9 +100,10 @@ The music model never receives the spec itself. The video affects the sound **on
 
 | What the creator does | Text sent to the music model |
 |---|---|
-| Types a prompt and presses *Generate* | exactly what was typed, **nothing from the video is added** |
-| Types only a feeling and presses *Generate* | that feeling as it is |
-| Types a feeling, presses *Turn into prompts*, picks one and presses *Generate* | that prompt (it starts from the feeling) |
+| Types a prompt and/or a feeling and presses *Write the script*, then *Generate* | the script: the words and feeling fused with the spec and contact sheets by the language model (see [Script at Generate](#script-at-generate)), as the creator left it after reading or editing it |
+| Picks a suggestion, maybe adds words, and does the same | the script, which keeps the suggestion's wording and adds what the words or the video require |
+| Regenerates the whole track (C2) | a new script from the new words, the previous script and the video |
+| Any of the above without a language model | the words as typed, plus the spec's tempo, arc and scene when the words state no tempo |
 | Adds a hum | the prompt, plus the hum as audio |
 | Presses *Regenerate a–b* (C3) | the grounded instruction, then "In the style of:" and the seed prompt, plus the range and 1 s around it as audio |
 | Applies a *contrast* suggestion unchanged (C3) | the grounded instruction, then only the seed's tempo and key, plus the same audio |
@@ -318,8 +319,23 @@ the feeling wins, the spec's timing is kept, and "why" says so. They differ in s
 
 Why the feeling first: a prompt written only from the video picks a mood for the creator, and the creator then
 has to argue with it. Starting from their own words and refining them with the video keeps the direction theirs
-and adds only what the video knows (tempo, timing, scene). Without a language model the template prompts start
-with the feeling, followed by the rule-based style and spec.
+and adds only what the video knows (tempo, timing, scene).
+
+**Without a language model** the same order holds, by keyword rules (`read_preference` and `apply_preference` in
+`video_features.py`, `template_prompt` in `server.py`). The text is read first:
+
+- energy words ("loud", "intense" / "calm", "gentle") raise or lower every level of the arc, the same rule as above;
+- tempo words ("faster" / "slower", "not too fast") move the tempo by 20 percent;
+- named instruments or a genre become the arrangement: the creator's sentence opens all three prompts, which only
+  vary it (full, stripped back to the first two instruments, bolder production);
+- otherwise a mood word picks the arrangements from a small table (playful, tense, dreamy, cinematic, energetic;
+  calm keeps the house rows) and the creator's words follow as the mood;
+- the mood also sets the playing cues.
+
+The video then only fits that: tempo base, where the arc rises and falls, the first key moment and the scene.
+Each card's reason says what came from the words. Keyword rules cannot understand a sentence the way the language
+model does, so they are a fallback, not a replacement. The earlier version glued the words in front of three fixed
+styles, so the video's part ignored them.
 
 Fixed roles keep the three from being near-copies. Seeing different options side by side supports exploration
 (Marks et al., 1997; Dow et al., 2010). If the creator's intent disagrees with the spec, the intent wins.
@@ -330,8 +346,34 @@ Whether the music model makes use of it has not been measured.
 
 **On the page.** Each card shows the style, its role, its instruments and a short reason, with the full prompt
 folded underneath. Picking a card puts the full prompt into the *Prompt for v1* box, where it can still be edited;
-that text is what goes to the music model. If the button is pressed while the clip is still being analysed, it
-waits for the analysis instead of falling back to frames only.
+that text, with the feeling, is what the script step below starts from. If the button is pressed while the clip is
+still being analysed, it waits for the analysis instead of falling back to frames only.
+
+### Script at Generate
+
+Whatever the creator ends up with (their own words, a picked suggestion, a suggestion they edited, or only a
+feeling) is fused once more with the video before any music is made, in every condition and on every whole-track
+take. *Write the script* sends `compose()` four things, in this order of authority:
+
+1. **the creator's words and feeling**: every concrete request in them (mood, genre, instruments, faster or slower,
+   more or less energy, a moment they name) must survive;
+2. **the previous script**, only for another whole-track take (C2): the new words may be a change to it ("more
+   drums", "calmer at the end"); the change is applied and everything else is kept;
+3. **the music spec**, applied to the feeling with the same energy and tempo rules as the first-track prompts;
+4. **the contact sheets**, to check the spec and to tie the arc and the scene clause to what is on screen.
+
+The result is one script of at most 60 words (`COMPOSE_SYSTEM` in `server.py`). If the words are already a full
+prompt, its wording is kept and only corrected or extended. The page shows the script in an editable box with a
+short reason; the creator reads it, may edit it, and the second click sends it to the music model. Changing the
+words or feeling afterwards discards it, so a script never outlives the words it came from. The log keeps the
+words, the feeling, the script, who wrote it and whether the creator edited it.
+
+Why a second fusion: a picked suggestion was written before the creator added their own words, and in C2 the
+creator's later words are often relative to the previous take. Sending them as typed would drop the video
+("more drums" alone has no tempo, arc or scene) or the earlier take. Showing the script before the music is made
+keeps the creator in control of what the model gets (explaining how a prompt was interpreted, one of the
+strategies surveyed in the DIS '26 review). Without a language model the script is the words as typed plus the
+spec's tempo, arc and scene when the words state no tempo.
 
 **House sound.** `SOUND` in `server.py` asks for soft, human-played, acoustic music with no synths or programmed
 drums, because early listening by the team found the tracks too mechanical. The creator's own words override it.
@@ -361,6 +403,17 @@ what the track already does, so each role must give an audible change and quote 
 | **follow** | follows the energy of the range, played with the range's own cues | same idea as the energy arc and the playing cues |
 
 Accent and contrast may name instruments. None of the three should set tempo or key.
+
+**The creator's words come first** (as for the first track). The ideas button waits until the creator has typed
+what should change in the range (a chip counts). `suggest_edit()` then gets those words ahead of the seed prompt and
+the range facts (`EDIT_WORDS_FIRST` in `server.py`), and the three roles become three ways of fitting the words to
+the range: *accent* ties them to the on-screen moment, *contrast* takes them further from the track, *follow*
+shapes them along the range's energy, moved up or down by the words' own energy words. Every concrete request in
+the words is kept. Without a language model, `words_first_edit_suggestions()` in `video_features.py` does the same
+by rules: each idea opens with the words, then adds the moment ("landing 1.6 s in, as …"), the contrast or the
+energy shape; a sound is added to the accent only when the words name none, and instruments the words drop
+("no drums") are never added back. Without words (only possible through the API) the ideas come from the facts
+alone, as before.
 
 **Apply to range** grounds the instruction. `augment()` keeps the creator's words first and unchanged, and adds at
 most one clause about timing. If the words already set the energy, or a contrast was chosen, no energy is added.
