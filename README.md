@@ -366,6 +366,9 @@ scripts/setup_ace.sh    install ACE-Step 1.5 into .ace/ (pinned commit)
 scripts/setup_sa3.sh    install Stable Audio 3 into .sa3/ (pinned commit)
 samples/                tigers_dancing.mp4 test clip and the script that draws it
 tests/test_server.py    model-free tests for the server (fake engine)
+study/formative/             formative listening study: index.html (page), serve.py (run it), analyze.py (report), stimuli/
+docs/formative_study.md       why and how to run it, and what it decides for the C1-C3 study
+tests/test_formative.py       the study server and its statistics
 tests/test_video_features.py  feature extraction, mapping rules, hum analysis and the /analyze, /suggest, /augment, /suggest_edit, /analyze_hum, /spec routes (no network)
 docs/design.md          design goals, conditions and measures mapped to the code
 SKILL.md                guide for AI coding assistants and new contributors

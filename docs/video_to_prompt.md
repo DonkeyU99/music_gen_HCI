@@ -200,6 +200,39 @@ arousal but not the same genre, and these are choices the creator should own.
 
 Step D is told to use only these words for energy, so the same level is always described the same way.
 
+### How the energy is computed
+
+"Energy" in this pipeline means **arousal over time**: how much is going on in each second of the clip. It is
+computed in six steps. The figure shows each step on the *Spring* demo clip, with the real numbers.
+
+![The six steps on the Spring demo clip. 1: motion per second. 2: motion, Claude's scene rating and colour as three estimates of arousal. 3: their weighted sum. 4: that sum as a level from 1 to 5 per second. 5: runs of the same level, with runs shorter than 2 s merged. 6: the main shape, where short runs within one level of a neighbour are merged too.](energy_pipeline.svg)
+
+1. **Motion (code).** At 8 frames per second, each frame is compared with the one before it: the mean absolute
+   difference of their grey values. Frames at a cut take the value of the frame before, because a cut is not
+   movement. The values are divided by the clip's own 95th percentile and capped at 1, so the busiest 5% of the
+   clip counts as 1. They are then smoothed over 0.5 s and averaged per second. In the figure, the motion stays
+   low in the dark forest and rises to 0.95 at 22–23 s, when the cloud surges at the child.
+2. **Three estimates (code and Claude).** Motion is one estimate of arousal. The second is Claude's rating of
+   each scene on fixed anchors (0 still, 0.5 ordinary activity, 1 maximal), spread over the seconds of that
+   scene: 0.3 for the forest, 0.15 for the calm meadow, 0.9 for the cloud surge. The third is colour:
+   0.5 + 0.5 × (−0.31 B + 0.60 S) / 0.91, with brightness B and saturation S rescaled to −1..1
+   (Valdez & Mehrabian, 1994).
+3. **Mix.** mixed(t) = 0.6 × motion + 0.3 × Claude + 0.1 × colour. Without Claude it is 0.85 × motion +
+   0.15 × colour. Motion is relative to the clip, so on its own a calm clip's busiest second would still read 1;
+   Claude's absolute rating keeps a calm clip calm.
+4. **Levels.** level(t) = 1 + round(4 × mixed(t)), so mixed values below 0.125 give level 1, 0.125–0.375 level 2,
+   0.375–0.625 level 3, 0.625–0.875 level 4, and above that level 5.
+5. **Energy arc.** Seconds with the same level form runs. A run shorter than 2 s joins the neighbour with the
+   closer level, so second 24 (level 3, one second) joins 20–24 (level 4). Each run gets its energy word. This
+   arc is what the first-track prompts list today.
+6. **Main shape.** For wording that a music model can follow, runs shorter than 20% of the clip join a
+   neighbour that is at most one level away; a jump of two levels or more always stays. Here 16–18 s (level 2)
+   joins its level-3 neighbours, leaving soft, then a steady groove, then driving. `arc_phrase()` words this
+   shape in relative positions ("a steady groove from about the middle").
+
+Tempo and density come from the mean of the same mixed curve (or from the visual beat for tempo).
+Key moments are separate: they are motion peaks and Claude's key moments, marked ▲ above the strip.
+
 ### Adding a hum
 
 A hum is a direct statement by the creator, so it replaces what the video only suggests. `hum_features.py` measures
@@ -369,6 +402,37 @@ ffmpeg -ss 336 -t 25 -i sintel.ogv -vf scale=1280:-2 $enc sintel_sunset_to_anger
 ffmpeg -ss 433 -t 25 -i BigBuckBunny_320x180.mp4 -vf scale=640:-2 $enc bbb_glide_to_trap.mp4
 ```
 
+## Does the music follow the energy? A measurement
+
+The first test with Stable Audio 3 asked whether a music model follows the energy words at all, and which
+wording works best. For each of the three demo clips, the same instruments were kept and only the energy
+wording changed:
+
+| Wording | Example (*Spring*) |
+|---|---|
+| A: every run in order, no times (the current prompts) | "Soft and laid back, then a steady groove, then soft and laid back, then a steady groove, then driving and building." |
+| B: main shape, relative positions | "Starts soft and laid back, a steady groove from about the middle, ends driving and building." |
+| C: main shape, in seconds | "Soft and laid back from 0 s to 12 s, a steady groove from 12 s to 20 s, driving and building from 20 s to the end." |
+
+Each wording was generated twice per clip, 18 tracks in all. The music's energy was measured as **loudness per
+second**: 20 × log10 of the RMS over each one-second window, in dB. The figure compares it with the clip's mixed
+arousal. The number under each panel says how much louder the music is in the clip's strongest part (the
+highest run of the main shape) than in the rest, as the mean of two takes.
+
+![Music loudness per second for wordings A, B and C against the video's mixed arousal, on the three demo clips.](energy_test.svg)
+
+- **Rising to the end (*Spring*):** every wording followed it, B most clearly (+11.6 dB in the last 5 s).
+- **Strongest at the start (*Sintel*):** no wording worked. Every track started quietly and grew, so the
+  strongest part was 3 to 7 dB quieter than the rest. This clip's cues ("soft dynamics, legato") may also hold
+  the opening down.
+- **Short peak in the middle (*Big Buck Bunny*):** no wording placed the 3-second peak.
+- Seconds (C) did no better than relative positions (B).
+
+So the prompt can carry the overall direction of energy, mostly a rise, but not a peak at a given second. This
+is the gap the C3 range edit is for. Loudness is only a stand-in for energy, and two takes per cell is too few
+for a firm conclusion. A formative study (`docs/formative_study.md`) has people rate the same 18 tracks blind.
+The prompts still use wording A until that study is in.
+
 ## What is guaranteed, and what is not
 
 | Claim | Status |
@@ -469,7 +533,8 @@ Hanjalic & Xu also use sound energy. It is left out because these clips usually 
 
 | Part | File | Functions | Route |
 |---|---|---|---|
-| A, C | `video_features.py` | `low_level`, `fuse`, `music_spec`, `expressive_cues`, `facts_for_range` | `POST /analyze` |
+| A, C | `video_features.py` | `low_level`, `fuse`, `music_spec`, `expressive_cues`, `arc_shape`, `arc_phrase`, `facts_for_range` | `POST /analyze` |
+| Figures | `docs/figures/make_energy_figures.py` | draws `energy_pipeline.svg` and `energy_test.svg` from a saved analysis and the test results | |
 | B | `server.py` | `describe` | `POST /analyze` |
 | D, first track | `server.py` | `write_prompts`, `template_prompt` | `POST /suggest` |
 | D, range | `server.py`, `video_features.py` | `suggest_edit`, `augment`, `template_edit_suggestions`, `template_instruction` | `POST /suggest_edit`, `POST /augment` |
