@@ -102,6 +102,19 @@ class MusicSpecTest(unittest.TestCase):
         f = vf.facts_for_range(spec, 15.0, 22.0)
         self.assertEqual(f["cues"], vf.expressive_cues(f["range_valence"], f["range_arousal"])); self.assertIn("expressive cues", server.fact_lines(f))
 
+    def test_arc_shape_keeps_peaks_and_drops_wiggles(self):
+        spring = [[0, 12, 2], [12, 16, 3], [16, 18, 2], [18, 20, 3], [20, 25, 4]]
+        self.assertEqual(vf.arc_shape(spring, 25), [[0, 12, 2], [12, 20, 3], [20, 25, 4]])
+        self.assertEqual(vf.arc_phrase(spring, 25), "starts soft and laid back, a steady groove from about the middle, ends driving and building")
+        self.assertEqual(vf.arc_phrase(spring, 25, seconds=True),
+                         "soft and laid back from 0 s to 12 s, a steady groove from 12 s to 20 s, driving and building from 20 s to the end")
+        bunny = [[0, 9, 2], [9, 12, 4], [12, 25, 2]]                       # a two-level peak survives
+        self.assertEqual(vf.arc_shape(bunny, 25), bunny)
+        self.assertEqual(vf.arc_phrase(bunny, 25), "starts soft and laid back, driving and building from about a third in, then soft and laid back for the rest")
+        sintel = [[0, 3, 4], [3, 6, 1], [6, 9, 2], [9, 11, 3], [11, 14, 2], [14, 17, 3], [17, 25, 2]]
+        self.assertEqual(vf.arc_shape(sintel, 25), [[0, 3, 4], [3, 25, 2]])
+        self.assertEqual(vf.arc_phrase([[0, 25, 3]], 25), "a steady groove throughout")
+
     def test_visual_tempo_overrides_and_picks_the_octave(self):
         low = synthetic_low(); low["visual_bpm"], low["visual_bpm_conf"] = 61.0, 0.8
         spec = vf.music_spec(low)

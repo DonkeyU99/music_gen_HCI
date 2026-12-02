@@ -422,6 +422,49 @@ def template_instruction(instruction, facts, role=None):
     return (text + "; " if text else "") + "; ".join(parts)
 
 
+SHAPE_MIN = 0.2      # a dynamics run shorter than this share of the clip is merged away if its level is within 1 of a neighbour
+
+
+def arc_shape(arc, dur):
+    """The energy arc reduced to its main shape: short runs within one level of a neighbour are merged into it, so
+    small ups and downs disappear but a real peak or drop (two levels or more) stays. [[start, end, level]]."""
+    runs = [list(r) for r in arc]
+    while len(runs) > 1:
+        cand = [(r[1] - r[0], i) for i, r in enumerate(runs) if r[1] - r[0] < SHAPE_MIN * dur
+                and any(abs(runs[j][2] - r[2]) <= 1 for j in (i - 1, i + 1) if 0 <= j < len(runs))]
+        if not cand:
+            break
+        _, i = min(cand)
+        nbrs = [j for j in (i - 1, i + 1) if 0 <= j < len(runs) and abs(runs[j][2] - runs[i][2]) <= 1]
+        j = min(nbrs, key=lambda j: (abs(runs[j][2] - runs[i][2]), j))
+        runs[j][0], runs[j][1] = min(runs[j][0], runs[i][0]), max(runs[j][1], runs[i][1]); runs.pop(i)
+        merged = [runs[0]]
+        for r in runs[1:]:
+            if r[2] == merged[-1][2]: merged[-1][1] = r[1]
+            else: merged.append(r)
+        runs = merged
+    return runs
+
+
+def arc_phrase(arc, dur, seconds=False):
+    """The main shape as words, with positions relative to the clip ("from about the middle") or in seconds."""
+    runs = arc_shape(arc, dur)
+    def pos(t):
+        f = t / max(dur, 1e-6)
+        return "soon after the start" if f < .15 else "about a third in" if f < .42 else "about the middle" if f < .6 \
+            else "about two thirds in" if f < .8 else "near the end"
+    if seconds:
+        return ", ".join(f"{LEVEL_WORDS[l]} from {a:.0f} s" + (f" to {b:.0f} s" if i < len(runs) - 1 else " to the end")
+                         for i, (a, b, l) in enumerate(runs))
+    if len(runs) == 1:
+        return f"{LEVEL_WORDS[runs[0][2]]} throughout"
+    parts = [f"starts {LEVEL_WORDS[runs[0][2]]}"]
+    parts += [f"{LEVEL_WORDS[l]} from {pos(a)}" for a, b, l in runs[1:-1]]
+    a, b, l = runs[-1]
+    parts.append(f"ends {LEVEL_WORDS[l]}" if a / max(dur, 1e-6) >= .6 else f"then {LEVEL_WORDS[l]} for the rest")
+    return ", ".join(parts)
+
+
 def spec_summary(spec):
     """One line for the UI and for the prompt writer's context."""
     hits = ", ".join(f"{h['event']} at {h['t']:.1f}s" for h in spec["hits"][:3]) or "none"
