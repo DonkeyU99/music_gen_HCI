@@ -11,6 +11,7 @@ import shutil
 import sys
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -245,6 +246,16 @@ class RoutesTest(unittest.TestCase):
         texts += [x["instruction"] for a, b in ((0, 5), (10, 14), (15, 22)) for x in vf.template_edit_suggestions(vf.facts_for_range(spec, a, b))]
         for t in texts:
             self.assertNotRegex(t.lower(), r"synth|electro|edm|drum machine|distort|riser|\bpads?\b")
+
+    def test_demo_clips_are_listed_and_served(self):
+        clips = json.load(urllib.request.urlopen(self.url + "/clips"))["clips"]
+        self.assertIn({"name": SAMPLE.name, "size": SAMPLE.stat().st_size}, clips)
+        r = urllib.request.urlopen(self.url + "/clips/" + SAMPLE.name)
+        self.assertEqual(r.headers["Content-Type"], "video/mp4"); self.assertEqual(r.read(), SAMPLE.read_bytes())
+        for bad in ("../server.py", "%2e%2e%2fserver.py", "nope.mp4", "make_tigers.py"):   # only listed videos are served
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(self.url + "/clips/" + bad)
+            self.assertEqual(e.exception.code, 404)
 
     def test_llm_mode_resolution(self):
         env = dict(os.environ)

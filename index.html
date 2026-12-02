@@ -70,6 +70,7 @@ ul{list-style:none;margin:0;padding:0}
         <div id="noVideo">No clip loaded. Load a short video, or use a blank timeline of
           <input type="number" id="dur" value="30" min="5" max="90" step="1"> s.</div>
         <input type="file" id="videoFile" accept="video/*">
+        <select id="demoClip" hidden><option value="">or pick a demo clip…</option></select>
       </div>
     </div>
 
@@ -591,16 +592,30 @@ $('exportLog').onclick = () => download(new Blob([JSON.stringify({
   events: S.log}, null, 2)], {type: 'application/json'}), `log_${$('pid').value || 'anon'}_${S.cond}.json`);
 $('dur').onchange = e => { if (S.versions.length) { e.target.value = S.dur; return; } S.dur = clamp(+e.target.value || 30, 5, 90); draw(); };
 
-$('videoFile').onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
+// A clip comes from the creator's own file or from a demo folder the server offers (/clips); both go the same way.
+$('videoFile').onchange = e => { const f = e.target.files[0]; if (f) { $('demoClip').value = ''; loadClip(f, 'file'); } };
+$('demoClip').onchange = async e => {
+  const name = e.target.value; if (!name) return;
+  $('videoFile').value = ''; S.analysisNote = `loading ${name}…`; ui();
+  try {
+    const b = await (await call('/clips/' + encodeURIComponent(name))).blob();
+    loadClip(new File([b], name, {type: b.type}), 'demo');
+  } catch (err) { S.analysisNote = `could not load ${name}: ${err.message}`; ui(); }
+};
+if (location.protocol.startsWith('http')) fetch('/clips').then(r => r.ok ? r.json() : {clips: []}).then(({clips}) => {
+  const sel = $('demoClip');
+  for (const c of clips) { const o = document.createElement('option'); o.value = c.name; o.textContent = `${c.name} (${(c.size / 1e6).toFixed(1)} MB)`; sel.append(o); }
+  sel.hidden = !clips.length;
+}).catch(() => {});
+function loadClip(f, source) {
   reset(); const url = S.videoUrl = URL.createObjectURL(f); vid.src = url;
   S.suggestions = []; S.chosen = -1; S.suggestErr = ''; S.analysis = null; S.analysisNote = '';
   vid.onloadedmetadata = () => {
     hasVideo = true; S.dur = Math.min(90, Math.round(vid.duration * 10) / 10);
-    vid.style.display = 'block'; $('noVideo').style.display = 'none'; makeThumbs(url); log('video', {name: f.name, dur: S.dur}); ui();
+    vid.style.display = 'block'; $('noVideo').style.display = 'none'; makeThumbs(url); log('video', {name: f.name, dur: S.dur, source}); ui();
     if (canAnalyze) analyzeClip(f);
   };
-};
+}
 // Video analysis: the clip goes to the local server once; stage A (numbers), B (vision model, if a key is
 // set) and C (rules) produce a music spec that /suggest and /augment then word. Runs in the background.
 async function analyzeClip(f) {

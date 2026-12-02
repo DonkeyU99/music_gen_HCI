@@ -1,6 +1,8 @@
 """Local server for the timeline music editor: serves index.html and wraps a music model.
 
     GET  /health                       -> {"model": name or null, "suggest": bool}
+    GET  /clips                        -> {clips: [{name, size}]}  demo videos in samples/ and --clips folders
+    GET  /clips/<name>                 -> that video file (only files in the list are served)
     POST /generate  {prompt, duration} -> WAV (text-to-music)
     POST /edit?prompt=&start=&end=&abrupt=   (body: WAV) -> WAV, the model regenerates [start, end] (inpainting);
         abrupt in [0, 1] (default 0): 0 blends smoothly into the surroundings, 1 cuts in sharply and changes more
@@ -29,10 +31,10 @@ Engines (each runs in its own virtual environment, see scripts/):
     python server.py --no-music                     no music model: the page keeps its mock synth, /suggest still works
     python server.py --fake                         stand-in model for wiring tests (used by tests/)
 """
-import argparse, base64, io, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid, wave
+import argparse, base64, io, json, mimetypes, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import numpy as np
 
@@ -546,8 +548,25 @@ def augment(req):
         fallback["error"] = str(e)[:300]; return fallback
 
 
+VIDEO_EXT = {".mp4", ".webm", ".mov", ".m4v", ".ogv", ".mkv"}
+
+
+def clip_index(dirs):
+    """{file name: path} of the video files directly inside the given folders; the first folder wins a name clash.
+    Only these files can be served by /clips/<name>, so a request cannot reach anything else on disk."""
+    out = {}
+    for d in dirs:
+        d = Path(d)
+        if d.is_dir():
+            for p in sorted(d.iterdir()):
+                if p.is_file() and p.suffix.lower() in VIDEO_EXT:
+                    out.setdefault(p.name, p)
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     model = None
+    clip_dirs = [ROOT / "samples"]   # demo clips offered in the page; --clips and MUSIC_GEN_CLIPS add folders
 
     def send(self, code, body, ctype, **headers):
         self.send_response(code); self.send_header("Content-Type", ctype)
@@ -562,6 +581,14 @@ class Handler(BaseHTTPRequestHandler):
                                        "llm": llm_mode()}).encode(), "application/json")
         elif path in ("/", "/index.html"):
             self.send(200, (ROOT / "index.html").read_bytes(), "text/html; charset=utf-8")
+        elif path == "/clips":
+            clips = [{"name": n, "size": p.stat().st_size} for n, p in clip_index(self.clip_dirs).items()]
+            self.send(200, json.dumps({"clips": clips}).encode(), "application/json")
+        elif path.startswith("/clips/"):
+            p = clip_index(self.clip_dirs).get(unquote(path[len("/clips/"):]))
+            if p is None:
+                return self.send(404, b"no such clip", "text/plain")
+            self.send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
         else:
             self.send(404, b"not found", "text/plain")
 
@@ -613,7 +640,11 @@ if __name__ == "__main__":
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--no-music", action="store_true", help="skip the music model; page keeps its mock synth")
     ap.add_argument("--device", default=None, help="cuda | mps | cpu (default: auto)")
+    ap.add_argument("--clips", action="append", default=[], metavar="DIR",
+                    help="folder of demo videos to offer in the page (repeatable; MUSIC_GEN_CLIPS also works, "
+                         "folders separated by ':'); samples/ is always offered")
     a = ap.parse_args()
+    Handler.clip_dirs += [Path(d) for d in a.clips + os.environ.get("MUSIC_GEN_CLIPS", "").split(os.pathsep) if d]
     try:
         Handler.model = (None if a.no_music else Fake() if a.fake
                          else AceStep() if a.engine == "ace"
@@ -626,5 +657,5 @@ if __name__ == "__main__":
         raise SystemExit("Hugging Face access missing: accept the license on the model page and run "
                          ".sa3/.venv/bin/hf auth login, or use the default engine (ACE-Step, no login).")
     print(f"{Handler.model.name if Handler.model else 'no music model'} ready at http://localhost:{a.port}; "
-          f"language model: {llm_mode() or 'none (rule-based templates)'}", flush=True)
+          f"language model: {llm_mode() or 'none (rule-based templates)'}; demo clips: {len(clip_index(Handler.clip_dirs))}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()
