@@ -55,7 +55,10 @@ ul{list-style:none;margin:0;padding:0}
 .an .who{margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .an .ln{display:flex;gap:8px;align-items:baseline;margin-top:2px}
 .an .tc{font-variant-numeric:tabular-nums;color:var(--muted);min-width:76px;white-space:nowrap;flex:none}
-.an .mk{color:var(--changed-wave)}
+.an .mk{color:var(--changed-wave);font-size:11px;border:1px solid var(--changed-wave);border-radius:8px;padding:0 6px;white-space:nowrap;flex:none}
+.an .ln.sub{padding-left:14px}.an .legend{color:var(--muted);font-size:11px;margin-top:2px}
+.an .hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.an .hd button{font-size:11px;padding:1px 7px;margin-left:auto}
+.an .hd button+button{margin-left:0}
 .an .lv{display:inline-block;height:8px;border-radius:2px;background:var(--accent);opacity:.75;flex:none;align-self:center}
 .an .tx{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 </style>
@@ -72,7 +75,7 @@ ul{list-style:none;margin:0;padding:0}
       </select>
     </label>
     <label>Participant <input id="pid" size="6" placeholder="P01"></label>
-    <button id="exportWav" disabled>Export WAV</button>
+    <button id="exportWav" disabled title="the selected version as a WAV file">Download music</button>
     <button id="exportLog">Export log</button>
   </div>
 </header>
@@ -101,7 +104,7 @@ ul{list-style:none;margin:0;padding:0}
         <button id="clearSel" disabled>Clear</button>
         <span id="time" class="muted">0:00.0 / 0:00.0</span>
       </div>
-      <div class="muted" style="margin-top:6px">Click to seek. In C3, drag to select a range. Gray = parent version, orange = the part that was regenerated. ▲ marks a key moment in the video.</div>
+      <div class="muted" style="margin-top:6px">Click to seek. In C3, drag to select a range. Gray = parent version, orange = the part that was regenerated. ▲ = a key moment, where the music can react.</div>
     </div>
   </div>
 
@@ -598,7 +601,7 @@ $('clearSel').onclick = () => { S.sel = null; ui(); };
 const setSel = () => { const a = $('selS').value === '' ? 0 : +$('selS').value, b = $('selE').value === '' ? S.dur : +$('selE').value; S.sel = [clamp(Math.min(a, b), 0, S.dur), clamp(Math.max(a, b), 0, S.dur)]; ui(); };
 $('selS').onchange = $('selE').onchange = setSel;
 $('abrupt').oninput = () => { $('abruptVal').textContent = $('abrupt').value + '%'; };
-$('exportWav').onclick = () => download(wavBlob(cur().buffer), `${cur().id}.wav`);
+$('exportWav').onclick = () => download(wavBlob(cur().buffer), `${S.clipName ? S.clipName.replace(/\.[^.]+$/, '') + '_' : ''}${cur().id}.wav`);
 $('exportLog').onclick = () => download(new Blob([JSON.stringify({
   participant: $('pid').value, condition: S.cond, sessionMs: Date.now() - S.t0, waitingMs: S.waitMs, backend: modelName || 'mock',
   versions: S.versions.map(({id, parent, kind, prompt, range, abrupt, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, range, abrupt, hum, follow, desc, label, changedFrac: diff.frac,
@@ -624,7 +627,7 @@ if (location.protocol.startsWith('http')) fetch('/clips').then(r => r.ok ? r.jso
   sel.hidden = !clips.length;
 }).catch(() => {});
 function loadClip(f, source) {
-  reset(); const url = S.videoUrl = URL.createObjectURL(f); vid.src = url;
+  reset(); const url = S.videoUrl = URL.createObjectURL(f); vid.src = url; S.clip = f; S.clipName = f.name; S.clipSource = source;
   S.suggestions = []; S.chosen = -1; S.suggestErr = ''; S.analysis = null; S.analysisNote = '';
   vid.onloadedmetadata = () => {
     hasVideo = true; S.dur = Math.min(90, Math.round(vid.duration * 10) / 10);
@@ -634,12 +637,12 @@ function loadClip(f, source) {
 }
 // Video analysis: the clip goes to the local server once; stage A (numbers), B (vision model, if a key is
 // set) and C (rules) produce a music spec that /suggest and /augment then word. Runs in the background.
-async function analyzeClip(f) {
+async function analyzeClip(f, fresh = false) {
   const t = Date.now(); S.analysisNote = 'analysing the clip…'; let done; S.analysisPending = new Promise(r => done = r); ui();
   try {
-    const a = await (await call('/analyze?' + new URLSearchParams({name: f.name}), {method: 'POST', body: f})).json();
+    const a = await (await call('/analyze?' + new URLSearchParams({name: f.name, ...(fresh ? {fresh: 1} : {})}), {method: 'POST', body: f})).json();
     a.videoSpec = a.spec; a.videoSummary = a.summary; S.analysis = a; S.analysisNote = '';
-    log('analyze', {ms: Date.now() - t, spec: {...a.spec, fused: undefined}, vlm: !!a.vlm, vlmError: a.vlm_error, summary: a.summary});
+    log('analyze', {ms: Date.now() - t, spec: {...a.spec, fused: undefined}, vlm: !!a.vlm, vlmError: a.vlm_error, summary: a.summary, saved: !!a.frozen, fresh});
   } catch (e) { S.analysisNote = 'analysis failed: ' + e.message; log('analyze', {ms: Date.now() - t, error: e.message}); }
   await refreshSpec(); S.analysisPending = null; done();
 }
@@ -734,7 +737,18 @@ function renderAnalysis() {
   if (!a) { el.className = 'muted'; el.style.marginBottom = '6px'; el.textContent = S.analysisNote; return; }
   el.className = 'an'; el.style.marginBottom = '';
   const m = analysisModel(a.spec), div = (cls, text) => { const d = document.createElement('div'); d.className = cls; if (text != null) d.textContent = text; return d; };
-  const hd = div('hd', 'Video analysis'); if (!a.vlm) { const sp = document.createElement('span'); sp.textContent = ' · numbers only, no vision model'; hd.append(sp); } el.append(hd);
+  const hd = div('hd', 'Video analysis');
+  const note = a.frozen ? ' · saved for this clip' : a.vlm ? '' : ' · numbers only, no vision model';
+  if (note) { const sp = document.createElement('span'); sp.textContent = note; if (a.frozen) sp.title = `Saved ${a.saved_at || ''}. Every session with this clip gets this same analysis.`; hd.append(sp); }
+  const btn = (text, title, fn) => { const b = document.createElement('button'); b.textContent = text; b.title = title; b.onclick = fn; b.disabled = S.busy; hd.append(b); };
+  if (S.clipSource === 'demo' && !a.frozen)
+    btn('Save for this clip', 'Keep this analysis: every later session with this clip shows exactly this', async () => {
+      try { await call('/freeze?' + new URLSearchParams({name: S.clipName}), {method: 'POST'}); a.frozen = true; a.saved_at = 'just now'; log('freeze', {name: S.clipName}); }
+      catch (e) { S.analysisNote = 'could not save: ' + e.message; }
+      ui();
+    });
+  btn('Re-analyse', 'Run the analysis again, ignoring any saved one (the saved one stays until you save again)', () => S.clip && analyzeClip(S.clip, true));
+  el.append(hd);
   const chips = div('chips'); for (const [t, title] of m.chips) chips.append(chip(t, title)); el.append(chips);
   if (m.who) { const w = div('who', m.who); w.title = m.who; el.append(w); }
   const line = (time, text, title, extra) => {
@@ -744,9 +758,10 @@ function renderAnalysis() {
   };
   if (m.video.length) {
     el.append(div('sec', 'In the video'));
+    if (m.video.some(v => v.kind === 'moment')) el.append(div('legend', '▲ moment = an instant the music can react to (a hit). Also marked on the timeline.'));
     for (const v of m.video) {
-      const mk = v.kind === 'moment' ? Object.assign(document.createElement('span'), {className: 'mk', textContent: '▲'}) : null;
-      el.append(line(v.time, v.text, v.full, mk));
+      const mk = v.kind === 'moment' ? Object.assign(document.createElement('span'), {className: 'mk', textContent: '▲ moment'}) : null;
+      const d = line(v.time, v.text, v.full, mk); if (mk) d.classList.add('sub'); el.append(d);
     }
   }
   el.append(div('sec', 'Music energy'));

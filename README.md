@@ -148,7 +148,10 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
 1. **Video.** Choose a short clip (30 to 60 s is the target), or pick one from the *demo clip* list. The list
    shows the videos in `samples/` plus any folder given with `--clips DIR` (or `MUSIC_GEN_CLIPS`, folders
    separated by `:`). Without a clip you get a blank timeline whose length you can set. The track length
-   equals the clip length (max 90 s).
+   equals the clip length (max 90 s). For a demo clip, *Save for this clip* in the analysis panel stores the
+   analysis next to the clip (`<clip>.analysis.json`); from then on the same file, under any name, gets that
+   analysis back, so every participant sees the same one. *Re-analyse* runs it again without changing the saved
+   one. *Download music* (top right) saves the selected version as `<clip>_<version>.wav`.
 2. **Seed.** Optionally type a rough intent and press *Suggest prompts from video* (needs the prompt
    assistant). Pick a suggestion or write your own description, then press *Generate v1*.
    To steer it with a melody, press **● Record hum** (the clip plays muted from the start so you can hum
@@ -212,7 +215,8 @@ Type a participant id in the header, run a session, then press **Export log** to
 Event types: `session_start`, `condition`, `reset`, `video`, `analyze`, `suggest`, `use_suggestion`, `hum`,
 `hum_clear`, `generate`, `hum_analysis`, `spec`, `suggest_edit`, `use_edit_suggestion`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
 the hum is played), `wait`. The hum's audio is never put in the log, only its source, file name and length.
-`video` records `source`: `"file"` (the creator's own) or `"demo"` (picked from the list).
+`video` records `source`: `"file"` (the creator's own) or `"demo"` (picked from the list). `analyze` records
+`saved` (a stored analysis was reused) and `fresh` (*Re-analyse*); `freeze` records that an analysis was saved.
 Active time can be derived as `sessionMs - waitingMs`;
 before/after ratings and interviews are collected outside the tool.
 

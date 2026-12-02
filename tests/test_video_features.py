@@ -216,7 +216,7 @@ class RoutesTest(unittest.TestCase):
     def test_analyze_suggest_augment_without_a_language_model(self):
         info = json.load(urllib.request.urlopen(self.url + "/health"))
         self.assertTrue(info["analyze"]); self.assertIsNone(info["llm"]); self.assertFalse(info["suggest"])
-        a = self.post("/analyze?name=tigers_dancing.mp4", SAMPLE.read_bytes(), "video/mp4")
+        a = self.post("/analyze?name=tigers_dancing.mp4&fresh=1", SAMPLE.read_bytes(), "video/mp4")
         self.assertIsNone(a["vlm"]); self.assertEqual(a["spec"]["bpm"], 120); self.assertIn("120 bpm", a["summary"])
         s = self.post("/suggest", json.dumps({"intent": "", "duration": 5, "frames": [], "analysis": {"spec": a["spec"]}}).encode())
         self.assertEqual(s["source"], "template"); self.assertEqual(len(s["suggestions"]), 3)
@@ -251,7 +251,7 @@ class RoutesTest(unittest.TestCase):
 
     def test_demo_clips_are_listed_and_served(self):
         clips = json.load(urllib.request.urlopen(self.url + "/clips"))["clips"]
-        self.assertIn({"name": SAMPLE.name, "size": SAMPLE.stat().st_size}, clips)
+        self.assertIn({"name": SAMPLE.name, "size": SAMPLE.stat().st_size, "saved": False}, clips)
         r = urllib.request.urlopen(self.url + "/clips/" + SAMPLE.name)
         self.assertEqual(r.headers["Content-Type"], "video/mp4"); self.assertEqual(r.read(), SAMPLE.read_bytes())
         for bad in ("../server.py", "%2e%2e%2fserver.py", "nope.mp4", "make_tigers.py"):   # only listed videos are served
@@ -277,6 +277,26 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(server.style_part(p), "Upright piano, fingerpicked nylon guitar and brushed drums, warm room")
         self.assertEqual(server.style_part("Felt piano duo, warm room, 96 bpm, minor"), "Felt piano duo, warm room")
         self.assertEqual(server.style_part("no tempo here"), ""); self.assertEqual(server.style_part("120 bpm, major"), "")
+
+    def test_a_saved_analysis_is_returned_for_the_same_clip(self):
+        import tempfile
+        d = Path(tempfile.mkdtemp(dir=os.environ.get("RISELAB_SCRATCH"))); clip = d / "demo.mp4"; shutil.copy(SAMPLE, clip)
+        server.Handler.clip_dirs = server.Handler.clip_dirs + [d]
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as e:     # nothing analysed yet
+                self.post("/freeze?name=demo.mp4", b"")
+            self.assertEqual(e.exception.code, 409)
+            a = self.post("/analyze?name=demo.mp4&fresh=1", clip.read_bytes(), "video/mp4"); self.assertFalse(a["frozen"])
+            self.assertEqual(self.post("/freeze?name=demo.mp4", b"")["saved"], "demo.analysis.json")
+            b = self.post("/analyze?name=renamed.mp4", clip.read_bytes(), "video/mp4")   # matched by content, not by name
+            self.assertTrue(b["frozen"]); self.assertEqual(b["spec"], a["spec"])
+            self.assertFalse(self.post("/analyze?name=x&fresh=1", clip.read_bytes(), "video/mp4")["frozen"])
+            self.assertTrue(next(c for c in json.load(urllib.request.urlopen(self.url + "/clips"))["clips"] if c["name"] == "demo.mp4")["saved"])
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.post("/freeze?name=../server.py", b"")
+            self.assertEqual(e.exception.code, 404)
+        finally:
+            server.Handler.clip_dirs = [p for p in server.Handler.clip_dirs if p != d]; shutil.rmtree(d)
 
     def test_llm_mode_resolution(self):
         env = dict(os.environ)

@@ -374,7 +374,7 @@ ffmpeg -ss 433 -t 25 -i BigBuckBunny_320x180.mp4 -vf scale=640:-2 $enc bbb_glide
 | Claim | Status |
 |---|---|
 | The same A and B always give the same spec | **Guaranteed.** Step C is plain code. |
-| The same clip always gives the same spec | **Not guaranteed.** Step B is a language model. It runs once per loaded clip and the result is kept. |
+| The same clip always gives the same spec | **Not guaranteed** for a new clip: step B is a language model. **Guaranteed** once an analysis is saved for the clip: the server returns that file for the same video content. |
 | The creator's words stay in a grounded instruction | **Checked** by the server, ignoring case and closing punctuation. On failure a template is used. |
 | A first-track prompt has the right tempo | **Checked once.** A stated bpm more than 6 off causes one retry, and the second answer is used as is. Not enforced when the creator typed an intent. |
 | Prompts state the right mode, arc, energy words and playing cues, and name the scene | **Asked for, not checked.** |
@@ -395,6 +395,8 @@ With `--engine stability`, prompts and the current track or hum also go to Stabi
 ## In the study
 
 - The analysis runs in all three conditions. Switch it on or off for all of them together.
+- Save one reviewed analysis per study clip (*Save for this clip*), so every participant gets the same scenes,
+  moments and spec. The three demo clips have one each.
 - C1 and C2 use it through the first-track suggestions. C3 also uses it for range suggestions and grounding.
 - The log keeps the analysis, every suggestion shown, which one was picked and its role, and the text added to each
   edit (`analyze`, `suggest`, `use_suggestion`, `suggest_edit`, `use_edit_suggestion`, `edit.augmented`).

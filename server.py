@@ -3,6 +3,8 @@
     GET  /health                       -> {"model": name or null, "suggest": bool}
     GET  /clips                        -> {clips: [{name, size}]}  demo videos in samples/ and --clips folders
     GET  /clips/<name>                 -> that video file (only files in the list are served)
+    POST /freeze?name=<clip>           -> save that clip's latest analysis as <clip>.analysis.json next to it; from then
+        on /analyze returns it for the same file (matched by sha256), so every session sees the same analysis
     POST /generate  {prompt, duration} -> WAV (text-to-music)
     POST /edit?prompt=&start=&end=&abrupt=   (body: WAV) -> WAV, the model regenerates [start, end] (inpainting);
         abrupt in [0, 1] (default 0): 0 blends smoothly into the surroundings, 1 cuts in sharply and changes more
@@ -31,7 +33,7 @@ Engines (each runs in its own virtual environment, see scripts/):
     python server.py --no-music                     no music model: the page keeps its mock synth, /suggest still works
     python server.py --fake                         stand-in model for wiring tests (used by tests/)
 """
-import argparse, base64, io, json, mimetypes, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid, wave
+import argparse, base64, hashlib, io, json, mimetypes, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -597,6 +599,21 @@ def clip_index(dirs):
     return out
 
 
+SAVED_SUFFIX = ".analysis.json"   # a saved analysis sits next to its clip: clip.mp4 -> clip.analysis.json
+RECENT = {}                        # sha256 of a clip -> its latest analysis, so /freeze can save exactly what was shown
+
+
+def saved_analysis(dirs, digest):
+    """The saved analysis of the clip with this sha256, if one of the listed clips has one; else None."""
+    for p in clip_index(dirs).values():
+        f = p.with_name(p.stem + SAVED_SUFFIX)
+        if f.is_file():
+            j = json.loads(f.read_text())
+            if j.get("sha256") == digest:
+                return dict(j["analysis"], frozen=True, saved_at=j.get("saved_at"))
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     model = None
     clip_dirs = [ROOT / "samples"]   # demo clips offered in the page; --clips and MUSIC_GEN_CLIPS add folders
@@ -615,7 +632,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path in ("/", "/index.html"):
             self.send(200, (ROOT / "index.html").read_bytes(), "text/html; charset=utf-8")
         elif path == "/clips":
-            clips = [{"name": n, "size": p.stat().st_size} for n, p in clip_index(self.clip_dirs).items()]
+            clips = [{"name": n, "size": p.stat().st_size, "saved": p.with_name(p.stem + SAVED_SUFFIX).is_file()}
+                     for n, p in clip_index(self.clip_dirs).items()]
             self.send(200, json.dumps({"clips": clips}).encode(), "application/json")
         elif path.startswith("/clips/"):
             p = clip_index(self.clip_dirs).get(unquote(path[len("/clips/"):]))
@@ -631,8 +649,23 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/suggest":
                 return self.send(200, json.dumps(suggest(json.loads(body))).encode(), "application/json")
-            if url.path == "/analyze":
-                return self.send(200, json.dumps(analyze(body, q.get("name", "clip"))).encode(), "application/json")
+            if url.path == "/analyze":   # a clip with a saved analysis gets it back unchanged, unless ?fresh=1
+                digest = hashlib.sha256(body).hexdigest()
+                out = None if q.get("fresh") else saved_analysis(self.clip_dirs, digest)
+                if out is None:
+                    out = RECENT[digest] = dict(analyze(body, q.get("name", "clip")), frozen=False)
+                return self.send(200, json.dumps(out).encode(), "application/json")
+            if url.path == "/freeze":    # save the latest analysis of a listed clip next to it, for every later session
+                p = clip_index(self.clip_dirs).get(q.get("name", ""))
+                if p is None:
+                    return self.send(404, b"only listed demo clips can keep a saved analysis", "text/plain")
+                digest = hashlib.sha256(p.read_bytes()).hexdigest()
+                if digest not in RECENT:
+                    return self.send(409, b"analyse this clip first", "text/plain")
+                a = {k: v for k, v in RECENT[digest].items() if k != "frozen"}
+                p.with_name(p.stem + SAVED_SUFFIX).write_text(json.dumps(
+                    {"clip": p.name, "sha256": digest, "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"), "analysis": a}))
+                return self.send(200, json.dumps({"saved": p.stem + SAVED_SUFFIX}).encode(), "application/json")
             if url.path == "/augment":
                 return self.send(200, json.dumps(augment(json.loads(body))).encode(), "application/json")
             if url.path == "/suggest_edit":
