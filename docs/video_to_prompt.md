@@ -297,7 +297,12 @@ prompts for my clip*. `write_prompts()` gives Claude three things, in this order
 3. **the contact sheets** from step B, to check the spec against what is on screen, to time the arc and to write
    the scene clause.
 
-Claude refines the feeling into three prompts that fit this video. All three keep the feeling and carry the spec's
+Claude refines the feeling into three prompts that fit this video. The spec describes the video, not what the
+creator wants, so the feeling is applied to it first (`WRITE_SYSTEM` in `server.py`): a request for more energy
+raises every level of the arc (none below "a steady groove"), a request for less lowers it (none above); where the
+arc rises and falls stays the video's. "Faster" or "slower" moves the tempo 15 to 25 percent. Playing cues that do
+not fit the feeling are replaced (calm: legato; busy: detached, accented). Found on the funny-video test: without
+these rules a "more busy" request still got the video's "soft and laid back" opening at the video's tempo. All three keep the feeling and carry the spec's
 tempo, mode, energy arc and playing cues; where the feeling and the spec disagree (calm against a driving arc),
 the feeling wins, the spec's timing is kept, and "why" says so. They differ in style, by fixed roles:
 

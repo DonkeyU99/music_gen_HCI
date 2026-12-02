@@ -397,11 +397,20 @@ video creator. You get, in this order of authority:
 3. CONTACT SHEETS of the clip: small frames at a fixed interval, each labelled with its time.
 Your job is to refine the creator's feeling into prompts that fit this particular video. Use the spec for tempo,
 mode, arc and cues, and look at the contact sheets to check the spec against what is really on screen and to time
-the arc ("builds as they start running, eases off when they reach the door"). Where the creator's feeling and the
-spec disagree (they ask for calm, the spec says driving), follow the creator and adapt the spec to them (keep its
-timing, change its energy words or tempo), and say so in "why".
-Propose 3 prompts, each at most 45 words, that ALL state a tempo in bpm (the spec's unless the creator's feeling
-asks for faster or slower), the mode if it is major or minor (when the spec's mode is "open", write no mode at
+the arc ("builds as they start running, eases off when they reach the door").
+The spec describes the video, not what the creator wants. Before writing, apply the feeling to it:
+- Overall energy: if the feeling asks for more energy (busy, dynamic, intense, driving, exciting), raise every
+  level of the arc: no level below "a steady groove", and the spec's peaks become "full and climactic". If it asks
+  for less (calm, soft, gentle, relaxed), lower every level: none above "a steady groove". Keep WHERE the arc rises
+  and falls (that comes from the video); change only how high it sits. Never write an energy word that goes
+  against the feeling (no "soft and laid back" for a busy request, no "driving" for a calm one).
+- Tempo: if the feeling asks for faster or slower, move the spec's tempo by 15 to 25 percent in that direction
+  (stay within 60 to 180 bpm); otherwise keep the spec's tempo.
+- Mood, character, genre or instruments the feeling names replace the spec's.
+- Playing cues: keep the spec's cues only if they fit the feeling; otherwise use cues that do (calm or sleepy:
+  legato, soft dynamics; busy or excited: detached, accented, fuller playing).
+In "why", say in a few words what you changed from the video because of the feeling.
+Propose 3 prompts, each at most 45 words, that ALL state the tempo in bpm (after the rule above), the mode if it is major or minor (when the spec's mode is "open", write no mode at
 all), and the energy arc using only the energy words given, and that differ ONLY in genre, instrumentation or
 production style. Start each prompt with the style (genre, instruments, production), then the tempo, mode and arc.
 Write the arc as its main changes tied to what happens on screen at that time, as seen in the contact sheets (e.g.
@@ -416,7 +425,7 @@ the arc. Give each a 2-4 word "style" label, its 2 to 6 main instruments in "ins
 words that says which part of the creator's words it keeps and what in the video (cite a time) it fits; do not
 repeat the tempo or the key moments in "why", they are the same for all three. If the feeling names a genre, all
 three follow it and differ in instrumentation and production. All three also carry the spec's expressive cues
-(register, dynamics, articulation, timbre) in their own words, unless the creator's feeling asks otherwise. If the
+(register, dynamics, articulation, timbre) in their own words, after the rule above. If the
 tempo or key comes from the creator's own hum, every prompt states both (e.g. "100 bpm, A minor"): the track will
 be generated from that hum and must not fight it.""" + SOUND
 
