@@ -25,6 +25,7 @@ import server  # noqa: E402
 import video_features as vf  # noqa: E402
 
 SAMPLE = ROOT / "samples" / "tigers_dancing.mp4"
+DEMO = ROOT / "samples" / "demo" / "spring_forest_to_dawn.mp4"
 HAVE_FFMPEG = shutil.which("ffmpeg") and shutil.which("ffprobe")
 
 
@@ -264,9 +265,12 @@ class RoutesTest(unittest.TestCase):
 
     def test_demo_clips_are_listed_and_served(self):
         clips = json.load(urllib.request.urlopen(self.url + "/clips"))["clips"]
-        self.assertIn({"name": SAMPLE.name, "size": SAMPLE.stat().st_size, "saved": False}, clips)
-        r = urllib.request.urlopen(self.url + "/clips/" + SAMPLE.name)
-        self.assertEqual(r.headers["Content-Type"], "video/mp4"); self.assertEqual(r.read(), SAMPLE.read_bytes())
+        self.assertEqual(sorted(c["name"] for c in clips), ["bbb_glide_to_trap.mp4", "sintel_sunset_to_anger.mp4", "spring_forest_to_dawn.mp4"])
+        self.assertTrue(all(c["saved"] for c in clips))                     # each demo clip ships its reviewed analysis
+        r = urllib.request.urlopen(self.url + "/clips/" + DEMO.name)
+        self.assertEqual(r.headers["Content-Type"], "video/mp4"); self.assertEqual(r.read(), DEMO.read_bytes())
+        a = self.post("/analyze?name=x.mp4", DEMO.read_bytes(), "video/mp4")   # the saved analysis comes back, no model call
+        self.assertTrue(a["frozen"]); self.assertEqual(a["spec"]["bpm"], 102)
         for bad in ("../server.py", "%2e%2e%2fserver.py", "nope.mp4", "make_tigers.py"):   # only listed videos are served
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(self.url + "/clips/" + bad)

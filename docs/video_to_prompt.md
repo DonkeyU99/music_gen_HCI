@@ -380,8 +380,10 @@ words override everything. The soft acoustic house sound is a design choice, not
 ## Demo clips with mood changes
 
 Three 25-second excerpts from Blender open movies, chosen because the mood clearly changes within the clip. They
-are not in the repository because of their size. The frame scan that found them compared the two halves of every
-25-second window in motion, brightness and colour, then the candidates were checked by eye.
+are in `samples/demo/`, each with its reviewed analysis (`<clip>.analysis.json`), and they are the demo clips the
+page offers. The same three clips, with six generated tracks each, are the stimuli of the formative study. The
+frame scan that found them compared the two halves of every 25-second window in motion, brightness and colour,
+then the candidates were checked by eye.
 
 | Clip | Source | What changes | What the analysis found |
 |---|---|---|---|
@@ -390,7 +392,7 @@ are not in the repository because of their size. The frame scan that found them 
 | `bbb_glide_to_trap.mp4` | *Big Buck Bunny* (2008) 7:13–7:38, CC BY 3.0 | a playful glide, a fall, then a dark branch above a row of spikes | scene valence +0.3 down to −0.3; six energy changes; range 17–25 s gets its own accent and contrast ideas |
 
 Credit line for all three: © Blender Foundation, blender.org, under the licence above; excerpted, scaled,
-re-encoded, sound removed. To recreate them:
+re-encoded, sound removed. To recreate them from the sources:
 
 ```bash
 curl -L -o spring.webm "https://commons.wikimedia.org/wiki/Special:FilePath/Spring_-_Blender_Open_Movie.webm"

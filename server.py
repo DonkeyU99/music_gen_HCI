@@ -1,7 +1,7 @@
 """Local server for the timeline music editor: serves index.html and wraps a music model.
 
     GET  /health                       -> {"model": name or null, "suggest": bool}
-    GET  /clips                        -> {clips: [{name, size}]}  demo videos in samples/ and --clips folders
+    GET  /clips                        -> {clips: [{name, size, saved}]}  demo videos in samples/demo/ and --clips folders
     GET  /clips/<name>                 -> that video file (only files in the list are served)
     POST /freeze?name=<clip>           -> save that clip's latest analysis as <clip>.analysis.json next to it; from then
         on /analyze returns it for the same file (matched by sha256), so every session sees the same analysis
@@ -616,7 +616,7 @@ def saved_analysis(dirs, digest):
 
 class Handler(BaseHTTPRequestHandler):
     model = None
-    clip_dirs = [ROOT / "samples"]   # demo clips offered in the page; --clips and MUSIC_GEN_CLIPS add folders
+    clip_dirs = [ROOT / "samples" / "demo"]   # demo clips offered in the page; --clips and MUSIC_GEN_CLIPS add folders
 
     def send(self, code, body, ctype, **headers):
         self.send_response(code); self.send_header("Content-Type", ctype)
@@ -708,7 +708,7 @@ if __name__ == "__main__":
     ap.add_argument("--device", default=None, help="cuda | mps | cpu (default: auto)")
     ap.add_argument("--clips", action="append", default=[], metavar="DIR",
                     help="folder of demo videos to offer in the page (repeatable; MUSIC_GEN_CLIPS also works, "
-                         "folders separated by ':'); samples/ is always offered")
+                         "folders separated by ':'); samples/demo/ is always offered")
     a = ap.parse_args()
     Handler.clip_dirs += [Path(d) for d in a.clips + os.environ.get("MUSIC_GEN_CLIPS", "").split(os.pathsep) if d]
     try:

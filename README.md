@@ -146,7 +146,7 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
 ## Using the interface
 
 1. **Video.** Choose a short clip (30 to 60 s is the target), or pick one from the *demo clip* list. The list
-   shows the videos in `samples/` plus any folder given with `--clips DIR` (or `MUSIC_GEN_CLIPS`, folders
+   shows the three demo clips in `samples/demo/` (each with a reviewed, saved analysis) plus any folder given with `--clips DIR` (or `MUSIC_GEN_CLIPS`, folders
    separated by `:`). Without a clip you get a blank timeline whose length you can set. The track length
    equals the clip length (max 90 s). For a demo clip, *Save for this clip* in the analysis panel stores the
    analysis next to the clip (`<clip>.analysis.json`); from then on the same file, under any name, gets that
