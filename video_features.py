@@ -328,7 +328,7 @@ def music_spec(low, vlm=None):
                         "valence": float(s.get("valence", g.get("valence", 0))), "arousal": float(s.get("arousal", g.get("arousal", 0.5)))}
                        for s in (vlm or {}).get("segments", [])],
             "cut_rate": round(len(low["cuts"]) / max(dur, 1e-6), 3),
-            "mood_tags": list(g.get("mood_tags", []))[:5], "setting": g.get("setting", ""), "activity": g.get("activity", ""),
+            "mood_tags": list(g.get("mood_tags", []))[:5], "setting": g.get("setting", ""), "activity": g.get("activity", ""), "subject": g.get("subject", ""),
             "people_count": int(g.get("people_count", 0) or 0), "facial_affect": g.get("facial_affect", "none"),
             "fused": fused}
 

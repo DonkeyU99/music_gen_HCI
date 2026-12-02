@@ -202,8 +202,13 @@ class StabilityAPI:
         raise RuntimeError("Stability API: job still running after 10 minutes")
 
     def generate(self, prompt, duration):
-        return self._call("text-to-audio", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
-                                            "duration": f"{max(1.0, duration):.2f}"})
+        # The model ends its piece by fading out over the last part of whatever length it is asked for (measured:
+        # asked for 5 s it fades from about 3 s, asked for 10 s from about 5.5 s). So ask for more than the clip
+        # and keep the start, which is still full, ending in a 50 ms fade against a click.
+        ask = min(GEN_MAX, max(GEN_MIN, GEN_MARGIN * duration))
+        out, sr = self._call("text-to-audio", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
+                                               "duration": f"{ask:.2f}"})
+        return fade_out(out[:, :round(duration * sr)], sr), sr
 
     def edit(self, audio, sr, prompt, start, end, abrupt=0.0):  # abrupt: no matching control in this API
         n = audio.shape[1]; src = np.pad(audio, ((0, 0), (0, max(0, int(6 * sr) - n))))  # pad short clips to 6 s
@@ -223,6 +228,15 @@ class StabilityAPI:
 
 
 LOCK = threading.Lock()  # one generation at a time
+GEN_MARGIN, GEN_MIN, GEN_MAX = 1.5, 10.0, 180.0   # StabilityAPI.generate asks for 1.5x the clip, 10 to 180 s
+
+
+def fade_out(x, sr, seconds=0.05):
+    """(channels, samples) with a short linear fade at the end, so a cut-off track does not click."""
+    n = min(x.shape[1], int(seconds * sr))
+    if n:
+        x = x.copy(); x[:, -n:] *= np.linspace(1, 0, n, dtype=x.dtype)
+    return x
 
 SUGGEST_MODEL = "claude-sonnet-5-5"
 # House sound: soft, human-played. Appended to every instruction that writes music text; the creator's words override it.
@@ -238,7 +252,8 @@ SUGGEST_SYSTEM = """You help non-musician short-form video creators write the fi
 You get the creator's rough intent (it may be empty) and frames sampled evenly from their clip, each with a timestamp.
 Propose 3 alternative prompts that differ in a meaningful way (for example mood, energy arc or instrumentation), so the creator can choose.
 Each prompt: instrumental, at most 40 words, naming genre, mood, tempo in bpm, key instruments and how the energy moves over time, matched to what the frames show.
-No artist names, no lyrics, no mention of the video itself.
+No artist names, no lyrics. End each prompt with one short clause of at most 12 words, "for a scene of ...", saying who is on screen and
+what they do; it tells the music model the context. Name no sound effects (no roars, footsteps or crowd noise).
 For each, give a one-sentence "why" that points at what you saw (cite timestamps) and at the creator's intent.
 If the intent conflicts with the visuals, follow the intent and say so. If there are no frames, rely on the intent alone and say so.""" + SOUND
 SUGGEST_TOOL = {
@@ -359,7 +374,8 @@ video creator. You get the creator's rough intent (may be empty) and a MUSIC SPE
 Propose 3 prompts, each at most 40 words, that ALL state the spec's tempo in bpm, its mode (unless "open")
 and its energy arc using only the energy words given, and that differ ONLY in genre, instrumentation or
 production style. Start each prompt with the style (genre, instruments, production), then the tempo, mode
-and arc. No artist names, no lyrics, no mention of the video itself.
+and arc. No artist names, no lyrics. End each prompt with one short clause of at most 12 words, "for a scene of ...", saying who is on screen and
+what they do; it tells the music model the context. Name no sound effects (no roars, footsteps or crowd noise).
 The three take fixed roles, in this order: "typical" = the conventional genre for this kind of video, softly played;
 "organic" = a smaller, more intimate arrangement (one to three instruments); "contrast" = a deliberately
 different mood or genre that still follows the arc. Give each a 2-4 word "style" label and a one-sentence "why" that
@@ -441,7 +457,7 @@ def spec_text(spec):
              "key moments: " + ("; ".join(f"{h['t']:.1f} s {h['event']} (build from {h['build_from']:.1f} s)" for h in spec["hits"]) or "none")]
     if spec.get("cues"): lines.append(f"expressive cues for a {spec['cues']['emotion']} mood (music emotion research): {spec['cues']['words']}")
     if spec.get("mood_tags"): lines.append("mood: " + ", ".join(spec["mood_tags"]))
-    if spec.get("setting"): lines.append(f"scene: {spec['setting']}; {spec['activity']}; people: {spec['people_count']}, faces: {spec['facial_affect']}")
+    if spec.get("setting"): lines.append(f"scene: {spec.get('subject', '')}; {spec['setting']}; {spec['activity']}; people: {spec['people_count']}, faces: {spec['facial_affect']}")
     return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
 
 
@@ -451,6 +467,15 @@ TEMPLATE_STYLES = [  # (role, style label, instrumentation) for the no-language-
     ("contrast", "Mellow jazz trio", "mellow jazz trio with Rhodes, clarinet and upright bass, light brushes, warm room")]
 
 
+def style_part(prompt):
+    """The style part a prompt opens with (genre, instruments, production): the text before the sentence, or else
+    the clause, that states the tempo. Only for display on the card; the full prompt still goes to the model."""
+    m = re.search(r"\d{2,3}\s*bpm", prompt, re.I)
+    head = prompt[:m.start()] if m else ""
+    cut = head.rfind(". ") if ". " in head else head.rfind(", ")
+    return head[:cut].strip(" ,.") if cut > 0 else ""
+
+
 def template_prompt(spec):
     """Three rule-based prompts (typical, organic, contrast) that share the spec and differ in instrumentation."""
     mode = f", {spec['key']}" if spec.get("key") else "" if spec["mode"] == "open" else f", {spec['mode']} key"
@@ -458,8 +483,9 @@ def template_prompt(spec):
     hit = f", accent at {spec['hits'][0]['t']:.0f} s" if spec["hits"] else ""
     mood = ", ".join(spec.get("mood_tags") or [spec["brightness"], spec["warmth"]])
     cues = f", {spec['cues']['words']}" if spec.get("cues") else ""
-    return [{"role": role, "style": style,
-             "prompt": f"{instr}, instrumental, {mood}{cues}, {spec['bpm']} bpm{mode}, {vf.DENSITY_WORDS[spec['density']]}, {arc}{hit}",
+    scene = f", for a scene of {spec['activity'][0].lower()}{spec['activity'][1:].rstrip('.')}" if spec.get("activity") else ""
+    return [{"role": role, "style": style, "style_text": instr,
+             "prompt": f"{instr}, instrumental, {mood}{cues}, {spec['bpm']} bpm{mode}, {vf.DENSITY_WORDS[spec['density']]}, {arc}{hit}{scene}",
              "why": f"Rule-based: {ROLES[role]}; shared part from the video: {vf.spec_summary(spec)}"}
             for role, style, instr in TEMPLATE_STYLES]
 
@@ -479,6 +505,7 @@ def write_prompts(analysis, intent, duration):
             content.append({"type": "text", "text": f"Rejected: the tempo must be {spec['bpm']} bpm. Try again."})
         for s, role in zip(out["suggestions"], ROLES):   # labels the page shows; filled in if the model left them out
             s.setdefault("role", role); s.setdefault("style", " ".join(s["prompt"].split(",")[0].split()[:4]).capitalize())
+            s["style_text"] = style_part(s["prompt"])
         out["source"] = "llm:" + llm_mode(); return out
     except Exception as e:  # the model failed (not logged in, network): the rule-based prompts still work
         t = template_prompt(spec); t[0]["why"] += f" (language model unavailable: {str(e)[:120]})"

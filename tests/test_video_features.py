@@ -223,6 +223,7 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual([x["role"] for x in s["suggestions"]], ["typical", "organic", "contrast"])
         self.assertTrue(all("120 bpm" in x["prompt"] and x["style"] for x in s["suggestions"]))   # the shared part is in all three
         self.assertEqual(len({x["prompt"] for x in s["suggestions"]}), 3)
+        self.assertTrue(all(x["prompt"].startswith(x["style_text"]) for x in s["suggestions"]))   # the card shows this part
         g = self.post("/augment", json.dumps({"analysis": {"spec": a["spec"]}, "range": [2.5, 4.5], "instruction": "build to a peak", "seed_prompt": "x"}).encode())
         self.assertEqual(g["source"], "template"); self.assertTrue(g["instruction"].startswith("build to a peak; "))
         self.assertIn("into the range", g["instruction"])
@@ -256,6 +257,18 @@ class RoutesTest(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(self.url + "/clips/" + bad)
             self.assertEqual(e.exception.code, 404)
+
+    def test_prompts_name_the_scene(self):
+        self.assertIn("for a scene of", server.WRITE_SYSTEM); self.assertNotIn("no mention of the video", server.WRITE_SYSTEM)
+        spec = dict(vf.music_spec(synthetic_low()), activity="Two tigers dance, then jump.", subject="two cartoon tigers")
+        self.assertTrue(all(p["prompt"].endswith(", for a scene of two tigers dance, then jump") for p in server.template_prompt(spec)))
+        self.assertIn("two cartoon tigers", server.spec_text(dict(spec, setting="a stage")))
+
+    def test_style_part_is_the_text_before_the_tempo(self):
+        p = "Upright piano, fingerpicked nylon guitar and brushed drums, warm room. 120 bpm, major, high register. A steady groove."
+        self.assertEqual(server.style_part(p), "Upright piano, fingerpicked nylon guitar and brushed drums, warm room")
+        self.assertEqual(server.style_part("Felt piano duo, warm room, 96 bpm, minor"), "Felt piano duo, warm room")
+        self.assertEqual(server.style_part("no tempo here"), ""); self.assertEqual(server.style_part("120 bpm, major"), "")
 
     def test_llm_mode_resolution(self):
         env = dict(os.environ)

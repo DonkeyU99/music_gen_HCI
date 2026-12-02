@@ -65,13 +65,15 @@ No cuts. One motion peak at 4.19 s. The motion repeats at 119.2 bpm (confidence 
 | Playing cues | high register, detached staccato playing | positive valence and arousal of at least 0.5 is the "happy" quadrant ([why](#emotion-to-how-the-music-is-played)) |
 | Key moments | jump at 4.19 s, landing at 4.2 s | the jump was joined to the motion peak ([a known weakness](#known-limitations)) |
 
-**D. Write, first track.** Three prompts. The tempo, mode, energy and playing cues are the same; the style differs:
+**D. Write, first track.** Three prompts. The part in bold (tempo, mode, energy, scene) comes from the spec and is
+the same in all three. The sound before it differs, and each one works the playing cues (high register, staccato)
+into it in its own words:
 
 | Role | Prompt |
 |---|---|
-| typical | Bright acoustic pop with felt piano, pizzicato strings, hand claps and light brushed drums, **high register, detached staccato playing. 120 bpm, major key, a steady groove, then driving and building.** |
-| organic | Intimate duo of ukulele and toy piano, **plucked high register, short detached staccato notes**, gentle attacks, warm room. **120 bpm, major key, a steady groove, then driving and building.** |
-| contrast | Cheerful small-band swing with muted trumpet, clarinet, upright bass and brushed snare, **high register, crisp detached staccato phrases**, loose human timing. **120 bpm, major key, a steady groove, then driving and building.** |
+| typical | Light acoustic pop band with felt piano, pizzicato strings, upright bass and brushed drums, high register, detached staccato, warm room. **120 bpm, major, a steady groove then driving and building, for a scene of two cartoon tigers dancing and jumping.** |
+| organic | Solo felt piano and plucked upright bass, high-register staccato notes, gentle attacks, loose human timing, close warm room. **120 bpm, major, a steady groove then driving and building, for a scene of two cartoon tigers dancing and jumping.** |
+| contrast | Small swing band with muted trumpet, clarinet, upright bass, brushed snare and hand claps, bright high-register staccato, warm live room. **120 bpm, major, a steady groove then driving and building, for a scene of two cartoon tigers dancing and jumping.** |
 
 **D. Write, range edit.** The creator selects 2.5 to 4.5 s and asks for ideas:
 
@@ -222,6 +224,14 @@ They differ in style, by fixed roles:
 Fixed roles keep the three from being near-copies. Seeing different options side by side supports exploration
 (Marks et al., 1997; Dow et al., 2010). If the creator's intent disagrees with the spec, the intent wins.
 
+**The scene.** Each prompt ends with "for a scene of …" in at most 12 words: who is on screen and what they do,
+taken from step B. It gives the music model the context, not only musical terms. Sound effects are not asked for.
+Whether the music model makes use of it has not been measured.
+
+**On the page.** The analysis is shown as rows with times: what is on screen, the scenes, tempo, key, playing
+cues, energy and key moments. Each card shows only what differs, the sound and why, with the full prompt folded
+underneath. The full prompt is what goes to the music model.
+
 **House sound.** `SOUND` in `server.py` asks for soft, human-played, acoustic music with no synths or programmed
 drums, because early listening by the team found the tracks too mechanical. The creator's own words override it.
 This is a design choice, not a finding from the literature.
@@ -264,7 +274,7 @@ a similar system or idea, cited to show where this design sits; nothing was copi
 | What a music prompt describes | Agostinelli et al. (2023) | related |
 | Prompts as keyword slots: a fixed part and a varied style part | Liu & Chilton (2022) | related |
 | A layer of musical attributes between words and music | Lu et al. (2023) | related |
-| Picture to caption to music prompt with language models | Li et al. (2024) | related |
+| Picture to caption to music prompt with language models; naming the scene in the prompt | Li et al. (2024) | related |
 | Three different alternatives side by side | Marks et al. (1997); Dow et al. (2010) | basis |
 | Contrast as a deliberate choice | Chion (1994); Cook (1998) | basis |
 
@@ -365,7 +375,7 @@ ffmpeg -ss 433 -t 25 -i BigBuckBunny_320x180.mp4 -vf scale=640:-2 $enc bbb_glide
 | The same clip always gives the same spec | **Not guaranteed.** Step B is a language model. It runs once per loaded clip and the result is kept. |
 | The creator's words stay in a grounded instruction | **Checked** by the server, ignoring case and closing punctuation. On failure a template is used. |
 | A first-track prompt has the right tempo | **Checked once.** A stated bpm more than 6 off causes one retry, and the second answer is used as is. Not enforced when the creator typed an intent. |
-| Prompts state the right mode, arc, energy words and playing cues | **Asked for, not checked.** |
+| Prompts state the right mode, arc, energy words and playing cues, and name the scene | **Asked for, not checked.** |
 | Suggestions quote real facts and sound different | **Asked for, not checked.** |
 | The music model does what the text says | **Not guaranteed.** |
 

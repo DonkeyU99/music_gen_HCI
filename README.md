@@ -128,7 +128,8 @@ STABILITY_API_KEY=sk-... python server.py --engine stability
 
 Each Generate or range edit is one API call at 8 credits (US$0.08, per the
 [pricing page](https://docs.stability.ai/pricing) in November 2026); failed calls are not charged. Your audio
-and prompts are sent to Stability AI.
+and prompts are sent to Stability AI. The model fades its piece out over the last part of whatever length it is
+asked for, so *Generate* asks for 1.5 times the clip (at least 10 s) and keeps the start.
 
 **4. Optional: prompt assistant and video analysis.** Set an Anthropic API key in the shell that runs the
 server, or just be logged in to Claude Code on that machine (see
@@ -300,8 +301,10 @@ card shows a one-line summary. The spec then drives two things:
 - **Suggest prompts from video** words the spec as three prompts that share tempo, mode and arc and differ
   in style, in fixed roles: *typical* (the conventional choice for this kind of video), *organic* (smaller,
   more intimate) and *contrast* (a deliberately different mood). All are soft and human-played by default
-  (`SOUND` in `server.py`); the creator's own words override that. Each card shows the style label, the prompt and
-  why that style fits this clip. Without a language model three rule-based prompts are returned.
+  (`SOUND` in `server.py`); the creator's own words override that. Every prompt ends with a short
+  "for a scene of …" clause naming who is on screen and what they do. The analysis above the cards is shown as
+  rows with times (scenes, energy, key moments); each card shows only its sound and why, with the full prompt
+  folded underneath. Without a language model three rule-based prompts are returned.
 - **Suggest edits for this range** (C3) proposes three instructions from the facts of the selected range
   (what is on screen there, key moments with their offset, scene changes, energy at entry/exit, the range's
   mood against the clip), in three roles: *accent* a concrete on-screen moment with a sound that is not in the

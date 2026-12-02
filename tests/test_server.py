@@ -153,6 +153,7 @@ class StabilityAPITest(unittest.TestCase):
         self.assertEqual(auth, "Bearer test-key")
         self.assertEqual((fields[b"model"], fields[b"output_format"]), (b"stable-audio-3", b"wav"))
         self.assertEqual(StubStability.polls, 2)
+        self.assertEqual(fields[b"duration"], b"10.00")    # asks for more than the clip: the model fades out at its end
         self.assertEqual((audio.shape, sr), ((2, 2 * 44100), 44100))
 
     def test_inpaint_pads_short_clips_to_6_s_and_trims_back(self):

@@ -80,6 +80,8 @@ There is no front-end test runner. Do not claim a UI change works without drivin
 
 ## Known gotchas (learned the hard way)
 
+- **Stability API** (`StabilityAPI`): text-to-audio fades its piece out over the last part of the requested length (asked for 5 s it fades from about 3 s). `generate` therefore asks for `GEN_MARGIN` (1.5) times the clip, at least 10 s, and keeps the start with a 50 ms fade. Range edits (inpaint) are not affected in the same way: the rest of the track is given.
+
 - **ACE-Step** (`AceStep`): minimum duration 10 s (the server generates 10 s, the page trims). Repaint needs `task_type="repaint"`, a `src_audio` file path, `repainting_start/end`, and `chunk_mask_mode="explicit"`. `thinking=False` plus an uninitialised `LLMHandler` skips the language model. Output tensors are stereo 48 kHz. First run downloads ~10 GB into `.ace/checkpoints`. Use Python 3.11 or 3.12 (`uv sync --python 3.12`).
 - **Stable Audio 3** (`StableAudio3`): `inpaint_audio` is a `(sample_rate, tensor[channels, samples])` tuple. The README example of the upstream repo shows `torchaudio.load` order, which is wrong; follow the source. `generate()` returns `[batch, channels, samples]` at `model.model.sample_rate`.
 - **Hugging Face gated access** fails with `GatedRepoError`/401 even when logged in if: the license was accepted on another account, or the token is a *fine-grained* token without "read access to public gated repos". A classic *Read* token avoids the second. `HfApi().auth_check(repo)` shows the real state. Never paste a token into chat or files.
