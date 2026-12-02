@@ -21,8 +21,12 @@ FPS = 8            # decode rate, frames per second: enough for motion and cuts,
 WIDTH = 96         # decode width in pixels; height keeps the aspect ratio
 CUT_HIST = 0.5     # colour histogram L1 distance (0..2) above which a frame starts a new shot
 CUT_MOTION = 0.12  # and the frame difference must also jump above this (both, to avoid flashes)
-AROUSAL_P = 95     # motion is normalised so that this percentile maps to 1.0 (robust to a single spike)
-PEAK_MIN = 0.6     # a motion peak must reach this normalised arousal
+MOTION_FLOOR, MOTION_REF = 0.002, 0.10   # fixed log scale for every clip: a mean grey change per frame (8 fps) of 0.002
+                   # (sensor noise, a still shot) is 0 and 0.10 (fast action, a whip pan) is 1. Log, so a calm clip keeps
+                   # its own ups and downs while still reading calmer than a busy one. Measured p95 on five clips:
+                   # 0.02 (slow fog) to 0.19 (fast cuts)
+PEAK_MIN = 0.75    # a motion peak must reach this arousal on that fixed scale
+MEASURE_VERSION = "m2"   # bump when anything above changes: saved analyses of another version are not reused
 PEAK_GAP = 2.0     # seconds between reported peaks
 BPM_RANGE = (60, 180)
 BPM_CONF = 0.3     # autocorrelation needed to trust the visual tempo
@@ -37,6 +41,7 @@ SHEET_PIXELS = 1_150_000
 # ---- stage C constants -------------------------------------------------------------------------------
 BPM_SLOW, BPM_FAST = 70, 150        # tempo at arousal 0 and 1 (linear in between)
 MODE_T = 0.3                        # |valence| above this picks major/minor; below is left open
+MOOD_SHIFT = 0.15                   # a range whose valence/arousal differs from the clip mean by more than this is "a different mood"
 LEVELS = 5                          # dynamics levels; 1 = sparse/quiet, 5 = full/climactic
 MIN_SEG = 2.0                       # seconds; shorter dynamics segments are merged into a neighbour
 BUILD = 3.0                         # seconds of build-up before a hit point
@@ -52,6 +57,26 @@ LEVEL_WORDS = {1: "sparse and quiet", 2: "soft and laid back", 3: "a steady groo
                4: "driving and building", 5: "full and climactic"}
 DENSITY_WORDS = {"sparse": "sparse arrangement, few instruments", "medium": "moderate arrangement",
                  "full": "full arrangement, layered instruments"}
+
+# Expressive cues per emotion quadrant (valence sign x arousal), from Eerola, Friberg & Bresin (2013), Table 3:
+# predictions after Juslin & Scherer (2005), checked against their listening results. Only cues where the
+# prediction and the result agree are kept (register is dropped for "tense" and "peaceful", where they disagree).
+# Tempo and mode are not here: the tempo and mode rules already set them.
+CUE_AROUSAL = 0.5                   # arousal at or above this is the "active" half (0.5 = ordinary activity on the stage B anchors)
+CUES = {"happy": "high register, detached staccato playing",
+        "tense": "strong dynamics, brighter and sharper timbre such as brass or bowed strings",
+        "sad": "low register, soft dynamics, legato playing, dark timbre",
+        "peaceful": "soft dynamics, legato playing, soft dull timbre such as flute or felt piano",
+        "active": "detached staccato playing",                # valence unclear: only the cues shared by happy and tense
+        "calm": "soft dynamics, legato playing"}              # valence unclear: only the cues shared by sad and peaceful
+
+
+def expressive_cues(valence, arousal):
+    """{"emotion", "words"} for a valence (-1..1) and arousal (0..1); valence within MODE_T of 0 counts as unclear."""
+    active = arousal >= CUE_AROUSAL
+    emotion = ("happy" if active else "peaceful") if valence > MODE_T else ("tense" if active else "sad") if valence < -MODE_T \
+        else ("active" if active else "calm")
+    return {"emotion": emotion, "words": CUES[emotion]}
 
 
 # ------------------------------------------------------------------------------------------------------
@@ -181,12 +206,11 @@ def low_level(path):
             t = i / fps
             if not cuts or t - cuts[-1] > 0.5:
                 cuts.append(round(t, 2))
-    # motion without cut frames (a cut is not movement), normalised to a robust 0..1 arousal signal
+    # motion without cut frames (a cut is not movement), on one fixed scale for every clip, so a calm clip stays calm
     m = st["motion"].copy()
     for t in cuts:
         m[int(round(t * fps))] = m[max(0, int(round(t * fps)) - 1)]
-    scale = max(float(np.percentile(m, AROUSAL_P)), 1e-6)
-    a_frame = np.clip(m / scale, 0, 1)
+    a_frame = np.clip(np.log(np.maximum(m, MOTION_FLOOR) / MOTION_FLOOR) / np.log(MOTION_REF / MOTION_FLOOR), 0, 1)
     k = max(1, int(fps * 0.5))                                 # 0.5 s box smoothing
     a_smooth = np.convolve(a_frame, np.ones(k) / k, mode="same")
 
@@ -204,7 +228,10 @@ def low_level(path):
             t = s + (int(np.argmax(seg)) + 0.5) / fps if len(seg) else s + 0.5
             peaks.append({"t": round(float(t), 2), "arousal": round(float(v), 3)})
     bpm, conf = visual_bpm(m, fps)
-    return {"duration": round(dur, 3), "fps": fps, "seconds": n_sec,
+    return {"measure": {"version": MEASURE_VERSION, "fps": fps, "width": WIDTH, "motion_scale": "log", "motion_floor": MOTION_FLOOR, "motion_ref": MOTION_REF, "smooth_s": 0.5,
+                        "cut_hist": CUT_HIST, "cut_motion": CUT_MOTION, "peak_min": PEAK_MIN},
+            "duration": round(dur, 3), "fps": fps, "seconds": n_sec,
+            "motion": [round(v, 4) for v in bins(m)],
             "arousal": [round(v, 3) for v in arousal],
             "brightness": [round(v, 3) for v in bins(st["brightness"])],
             "saturation": [round(v, 3) for v in bins(st["saturation"])],
@@ -216,6 +243,23 @@ def low_level(path):
 # ------------------------------------------------------------------------------------------------------
 # Stage C: fusion and music spec
 # ------------------------------------------------------------------------------------------------------
+def measurement_block(low):
+    """Stage A's numbers as the VLM receives them: one fixed, versioned format for every clip, with the definitions,
+    so the model reads the same quantities the same way each time. Stored with the analysis as `vlm_input`."""
+    M = low.get("measure", {})
+    rows = [f"{s:>3} | {a:.2f} | {b:.2f} | {c:.2f}" for s, (a, b, c) in enumerate(zip(low["arousal"], low["brightness"], low["saturation"]))]
+    return "\n".join([
+        f"MEASUREMENTS (computed by code with the same settings for every clip; version {M.get('version', '?')})",
+        f"clip length: {low['duration']:.1f} s, analysed at {M.get('fps', FPS)} frames per second",
+        f"motion: how much the picture changes per second, 0 to 1 on a FIXED logarithmic scale shared by all clips "
+        f"(0 = a still shot, 0.5 = slow drift or gentle movement, 1 = fast action or a whip pan); a calm clip has small "
+        f"values, do not rescale them",
+        "brightness: mean grey level, 0 dark to 1 bright; colourfulness: mean saturation, 0 grey to 1 vivid",
+        "cuts (s): " + (", ".join(f"{t:.2f}" for t in low["cuts"]) or "none"),
+        "motion peaks (s): " + (", ".join(f"{p['t']:.2f}" for p in low["peaks"]) or "none"),
+        "second | motion | brightness | colourfulness", *rows])
+
+
 def _color_affect(low):
     """Per-second colour valence and arousal in -1..1 / 0..1 from brightness and saturation
     (Valdez & Mehrabian 1994: pleasure = .69 B + .22 S, arousal = -.31 B + .60 S, standardised predictors)."""
@@ -226,13 +270,23 @@ def _color_affect(low):
     return val, aro
 
 
+def clean_segments(segments, dur):
+    """The VLM's segments made usable: inside [0, dur], in time order, and not overlapping (a segment that starts
+    inside the previous one ends that one there). Deterministic, so the same VLM answer always gives the same spec."""
+    segs = sorted((dict(s, start=max(0.0, min(float(s["start"]), dur)), end=max(0.0, min(float(s["end"]), dur)))
+                   for s in segments if "start" in s and "end" in s), key=lambda s: s["start"])
+    for a, b in zip(segs, segs[1:]):
+        a["end"] = min(a["end"], b["start"])
+    return [s for s in segs if s["end"] - s["start"] > 1e-6]
+
+
 def _vlm_curves(vlm, n):
     """Per-second valence/arousal from the VLM segments (None if no VLM)."""
     if not vlm:
         return None, None
     g = vlm.get("global", {})
     val = np.full(n, float(g.get("valence", 0))); aro = np.full(n, float(g.get("arousal", 0.5)))
-    for seg in vlm.get("segments", []):
+    for seg in clean_segments(vlm.get("segments", []), float(n)):
         a, b = int(max(0, np.floor(seg["start"]))), int(min(n, np.ceil(seg["end"])))
         if b > a:
             val[a:b] = float(seg.get("valence", g.get("valence", 0)))
@@ -327,7 +381,7 @@ def music_spec(low, vlm=None):
     for h in hits:
         h["build_from"] = round(max(0.0, h["t"] - BUILD), 2)
     sections = [0.0] + [t for t in low["cuts"]]
-    for seg in (vlm or {}).get("segments", []):
+    for seg in clean_segments((vlm or {}).get("segments", []), dur):
         if seg["start"] > 0.5 and all(abs(seg["start"] - s) > 1.0 for s in sections):
             sections.append(round(float(seg["start"]), 2))
     sections = sorted(set(sections))
@@ -338,9 +392,12 @@ def music_spec(low, vlm=None):
     return {"bpm": bpm, "bpm_source": bpm_src, "mode": mode, "valence": v, "arousal": a,
             "brightness": "bright" if np.mean(low["brightness"]) > 0.5 else "dark",
             "warmth": "warm" if np.mean(low["warmth"]) > 0.52 else "cool" if np.mean(low["warmth"]) < 0.48 else "neutral",
-            "arc": arc, "hits": hits, "sections": bounds, "density": density,
+            "arc": arc, "hits": hits, "sections": bounds, "density": density, "cues": expressive_cues(v, a),
+            "scenes": [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "label": s.get("label", ""), "description": s.get("description", ""),
+                        "valence": float(s.get("valence", g.get("valence", 0))), "arousal": float(s.get("arousal", g.get("arousal", 0.5)))}
+                       for s in clean_segments((vlm or {}).get("segments", []), dur)],
             "cut_rate": round(len(low["cuts"]) / max(dur, 1e-6), 3),
-            "mood_tags": list(g.get("mood_tags", []))[:5], "setting": g.get("setting", ""), "activity": g.get("activity", ""),
+            "mood_tags": list(g.get("mood_tags", []))[:5], "setting": g.get("setting", ""), "activity": g.get("activity", ""), "subject": g.get("subject", ""),
             "people_count": int(g.get("people_count", 0) or 0), "facial_affect": g.get("facial_affect", "none"),
             "fused": fused}
 
@@ -359,37 +416,70 @@ def facts_for_range(spec, start, end):
     peak_lv = max([l for a, b, l in spec["arc"] if a < end and b > start] or [lv_in])
     hits = [h for h in spec["hits"] if start <= h["t"] <= end]
     cuts = [b[0] for b in spec["sections"][1:] if start < b[0] < end]
+    scenes = [{"at": round(max(0.0, s["start"] - start), 1), "until": round(min(end, s["end"]) - start, 1), "description": s["description"],
+               "valence": s["valence"], "arousal": s["arousal"]} for s in spec.get("scenes", []) if s["start"] < end and s["end"] > start]
+    fused = spec.get("fused") or {}
+    a, b = int(max(0, np.floor(start))), int(max(np.ceil(end), np.floor(start) + 1))
+    rv = float(np.mean(fused["valence"][a:b])) if fused.get("valence") and len(fused["valence"]) > a else spec["valence"]
+    ra = float(np.mean(fused["arousal"][a:b])) if fused.get("arousal") and len(fused["arousal"]) > a else spec["arousal"]
+    shift = []
+    if rv - spec["valence"] > MOOD_SHIFT: shift.append("brighter")
+    elif spec["valence"] - rv > MOOD_SHIFT: shift.append("darker")
+    if ra - spec["arousal"] > MOOD_SHIFT: shift.append("more agitated")
+    elif spec["arousal"] - ra > MOOD_SHIFT: shift.append("calmer")
     return {"start": start, "end": end, "level_in": lv_in, "level_out": lv_out, "level_peak": peak_lv,
             "hits": [{"t": h["t"], "at": round(h["t"] - start, 1), "event": h["event"], "build_from": h["build_from"]} for h in hits],
-            "cuts": [round(c, 1) for c in cuts], "bpm": spec["bpm"], "mode": spec["mode"]}
+            "cuts": [round(c, 1) for c in cuts], "bpm": spec["bpm"], "mode": spec["mode"], "scenes": scenes,
+            "range_valence": round(rv, 2), "range_arousal": round(ra, 2), "clip_valence": spec["valence"], "clip_arousal": spec["arousal"],
+            "cues": expressive_cues(rv, ra),
+            "mood_shift": " and ".join(shift)}
 
 
 def template_edit_suggestions(facts):
-    """Three rule-based edit instructions for a range: one per direction the facts support (the no-language-model path)."""
-    lo, hi = LEVEL_WORDS[max(1, min(facts["level_in"], facts["level_out"]) - 1)], LEVEL_WORDS[min(LEVELS, facts["level_peak"] + 1)]
-    out = []
+    """Three rule-based edit instructions for a range, one per role (the no-language-model path):
+    accent = sound a concrete on-screen moment; contrast = deliberately depart from the track's overall mood;
+    follow = the energy direction of the range."""
+    # accent: the key moment if there is one, else the scene description, else the scene change
     if facts["hits"]:
         h = facts["hits"][0]
-        out.append({"instruction": f"build to a peak on the {h['event']}", "why": f"key moment {h['at']:.1f} s into the range"})
+        accent = {"instruction": f"a soft cymbal swell into one warm piano chord on the {h['event']}, then a beat of silence",
+                  "why": f"key moment {h['at']:.1f} s into the range: {h['event']}"}
+    elif facts["scenes"] and facts["scenes"][0]["description"]:
+        d = facts["scenes"][0]["description"]
+        accent = {"instruction": f"add light hand percussion that follows this: {d[:60].rstrip('.')}",
+                  "why": f"on screen here: {d}"}
     elif facts["cuts"]:
-        out.append({"instruction": "mark the scene change with an accent", "why": f"scene change {facts['cuts'][0] - facts['start']:.1f} s into the range"})
-    if facts["level_out"] > facts["level_in"]:
-        out.append({"instruction": f"build up from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}", "why": "the video's energy rises across this range"})
-    elif facts["level_out"] < facts["level_in"]:
-        out.append({"instruction": f"settle from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}", "why": "the video's energy drops across this range"})
+        accent = {"instruction": "mark the scene change with a soft cymbal swell and a low cello note",
+                  "why": f"scene change {facts['cuts'][0] - facts['start']:.1f} s into the range"}
     else:
-        out.append({"instruction": f"more intense, {hi}", "why": f"the video stays {LEVEL_WORDS[facts['level_in']]} here; a lift is one option"})
-    out.append({"instruction": f"calmer, {lo}", "why": "the opposite direction, to compare"})
-    return out[:3]
+        accent = {"instruction": "add a gentle plucked guitar counter-melody on top", "why": "no distinct moment in this range; a new layer makes the change audible"}
+    # contrast: go against the clip's overall mood, with the range's own mood or a scene change as the reason
+    busy_track = facts["clip_arousal"] >= 0.5                 # go against the track's overall character, not the range's
+    contrast = {"instruction": ("strip everything back to solo felt piano, sparse and quiet, no drums" if busy_track
+                                else "open into a full and climactic string ensemble with warm low drums"),
+                "why": (f"this range reads {facts['mood_shift']} than the clip as a whole; a deliberate contrast with the track's overall mood" if facts["mood_shift"]
+                        else "a deliberate counterpoint to the track's overall mood, so the change is unmistakable")}
+    # follow: the energy direction inside the range
+    if facts["level_out"] > facts["level_in"]:
+        follow = {"instruction": f"build up from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}", "why": "the video's energy rises across this range"}
+    elif facts["level_out"] < facts["level_in"]:
+        follow = {"instruction": f"settle from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}", "why": "the video's energy drops across this range"}
+    else:
+        hi = LEVEL_WORDS[min(LEVELS, facts["level_peak"] + 1)]
+        follow = {"instruction": f"lift the whole range to {hi} with brushed drums and upright bass", "why": f"the video stays {LEVEL_WORDS[facts['level_in']]} here; one level up keeps the shape but is audible"}
+    return [dict(accent, role="accent"), dict(contrast, role="contrast"), dict(follow, role="follow")]
 
 
-def template_instruction(instruction, facts):
+def template_instruction(instruction, facts, role=None):
     """Rule-based grounding clause appended to the user's words (the no-language-model path)."""
     parts = []
-    if facts["hits"] and facts["hits"][0]["event"].lower() not in instruction.lower():
+    if role != "contrast" and facts["hits"] and facts["hits"][0]["event"].lower() not in instruction.lower():
         h = facts["hits"][0]
         parts.append(f"hit the accent on the {h['event']} {h['at']:.1f} s into the range, building for about {min(BUILD, h['at']):.0f} s before it")
-    if facts["level_out"] > facts["level_in"]:
+    names_level = role == "contrast" or any(w in instruction.lower() for w in LEVEL_WORDS.values())
+    if names_level:
+        pass                                                    # the creator (or a suggestion) already set the energy
+    elif facts["level_out"] > facts["level_in"]:
         parts.append(f"energy rises from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}")
     elif facts["level_out"] < facts["level_in"]:
         parts.append(f"energy settles from {LEVEL_WORDS[facts['level_in']]} to {LEVEL_WORDS[facts['level_out']]}")
@@ -399,6 +489,49 @@ def template_instruction(instruction, facts):
         parts.append("mark the scene change at " + ", ".join(f"{c - facts['start']:.1f} s" for c in facts["cuts"]) + " into the range")
     text = instruction.strip().rstrip(".")
     return (text + "; " if text else "") + "; ".join(parts)
+
+
+SHAPE_MIN = 0.2      # a dynamics run shorter than this share of the clip is merged away if its level is within 1 of a neighbour
+
+
+def arc_shape(arc, dur):
+    """The energy arc reduced to its main shape: short runs within one level of a neighbour are merged into it, so
+    small ups and downs disappear but a real peak or drop (two levels or more) stays. [[start, end, level]]."""
+    runs = [list(r) for r in arc]
+    while len(runs) > 1:
+        cand = [(r[1] - r[0], i) for i, r in enumerate(runs) if r[1] - r[0] < SHAPE_MIN * dur
+                and any(abs(runs[j][2] - r[2]) <= 1 for j in (i - 1, i + 1) if 0 <= j < len(runs))]
+        if not cand:
+            break
+        _, i = min(cand)
+        nbrs = [j for j in (i - 1, i + 1) if 0 <= j < len(runs) and abs(runs[j][2] - runs[i][2]) <= 1]
+        j = min(nbrs, key=lambda j: (abs(runs[j][2] - runs[i][2]), j))
+        runs[j][0], runs[j][1] = min(runs[j][0], runs[i][0]), max(runs[j][1], runs[i][1]); runs.pop(i)
+        merged = [runs[0]]
+        for r in runs[1:]:
+            if r[2] == merged[-1][2]: merged[-1][1] = r[1]
+            else: merged.append(r)
+        runs = merged
+    return runs
+
+
+def arc_phrase(arc, dur, seconds=False):
+    """The main shape as words, with positions relative to the clip ("from about the middle") or in seconds."""
+    runs = arc_shape(arc, dur)
+    def pos(t):
+        f = t / max(dur, 1e-6)
+        return "soon after the start" if f < .15 else "about a third in" if f < .42 else "about the middle" if f < .6 \
+            else "about two thirds in" if f < .8 else "near the end"
+    if seconds:
+        return ", ".join(f"{LEVEL_WORDS[l]} from {a:.0f} s" + (f" to {b:.0f} s" if i < len(runs) - 1 else " to the end")
+                         for i, (a, b, l) in enumerate(runs))
+    if len(runs) == 1:
+        return f"{LEVEL_WORDS[runs[0][2]]} throughout"
+    parts = [f"starts {LEVEL_WORDS[runs[0][2]]}"]
+    parts += [f"{LEVEL_WORDS[l]} from {pos(a)}" for a, b, l in runs[1:-1]]
+    a, b, l = runs[-1]
+    parts.append(f"ends {LEVEL_WORDS[l]}" if a / max(dur, 1e-6) >= .6 else f"then {LEVEL_WORDS[l]} for the rest")
+    return ", ".join(parts)
 
 
 def spec_summary(spec):

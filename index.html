@@ -69,6 +69,10 @@ section.on{display:flex}
 .sugg li:hover{border-color:var(--accent)}
 .sugg li.on{border-color:var(--accent);background:var(--accent-soft)}
 .sugg em{display:block;color:var(--muted);font-style:normal;font-size:12px;margin-top:2px}
+.sugg .role{font-size:11px;padding:0 7px;border-radius:9px;border:1px solid var(--line);color:var(--muted);margin-left:6px;font-weight:400}
+.sugg .inst{display:block;font-size:12.5px;margin-top:2px}
+.sugg details{margin-top:4px;font-size:12px;color:var(--muted)}
+.sugg summary{cursor:pointer;width:max-content}
 .note{font-size:12.5px;color:var(--muted);margin-top:8px}
 .note b{color:var(--ok);font-weight:600}
 .foot{display:flex;align-items:center;gap:10px}
@@ -143,13 +147,14 @@ section.on{display:flex}
         <div class="note" id="analysis"></div>
       </div>
       <div class="card">
-        <div class="lbl">Describe the music <span style="font-weight:400">(optional)</span></div>
-        <textarea id="prompt" rows="2" placeholder="e.g. bright, bouncy, like setting off on a trip"></textarea>
+        <div class="lbl" style="margin-top:0">How should the music feel?</div>
+        <textarea id="intent" rows="2" placeholder="e.g. playful and bouncy, then calm at the end"></textarea>
         <div class="chips" id="seedChips"></div>
-        <div class="row" style="margin-top:10px"><button id="suggestBtn" class="soft">✨ Ideas from my clip</button>
-          <input id="intent" style="flex:1;min-width:160px;width:auto;padding:7px 10px" placeholder="optional hint, e.g. calm"></div>
-        <div class="muted" id="suggestNote"></div>
+        <div class="row" style="margin-top:10px"><button id="suggestBtn" class="soft">✨ Turn into prompts for my clip</button>
+          <span class="muted" id="suggestNote"></span></div>
         <ul id="sugg" class="sugg"></ul>
+        <div class="lbl">Prompt for v1 <span style="font-weight:400">(pick one above, or write your own)</span></div>
+        <textarea id="prompt" rows="3" placeholder="empty: your feeling above is used as it is"></textarea>
 
         <div class="lbl">Hum a tune <span style="font-weight:400">(optional)</span></div>
         <div class="hum">
@@ -425,10 +430,12 @@ const serverBackend = {
     return {buffer: await toMono(await r.arrayBuffer(), Math.round(dur * SR)), score: null,
             desc: hum ? `${r.headers.get('X-Model')}: from the hum, follow ${Math.round(follow * 100)}%` : r.headers.get('X-Model')};
   },
-  async edit({base, range: [s, e], instruction, abrupt = 0, change = .5}) {
+  async edit({base, range: [s, e], instruction, abrupt = 0, change = .5, role = null}) {
     // the model only sees the prompt: the instruction leads (the seed's words used to win when they disagreed),
-    // the seed description follows for style
-    const prompt = `${instruction}. In the style of: ${S.versions[0].prompt}`;
+    // the seed description follows for style. A picked "contrast" idea keeps only the seed's tempo and key:
+    // its instruments and arc would undo the contrast
+    const seed = S.versions[0].prompt, keep = (seed.match(/\d{2,3}\s*bpm|\b[A-G]#? (?:major|minor)\b|\b(?:major|minor) key\b/gi) || []).join(', ');
+    const prompt = role === 'contrast' ? `${instruction}.${keep ? ` ${keep}.` : ''}` : `${instruction}. In the style of: ${seed}`;
     const r = await call('/edit?' + new URLSearchParams({prompt, start: s, end: e, abrupt, change}), {method: 'POST', body: wavBlob(base.buffer)});
     const gen = await toMono(await r.arrayBuffer(), base.buffer.length);
     // keep everything outside the range sample-identical, whatever the model did to it
@@ -709,13 +716,13 @@ function go(screen, view = S.view) {   // move between Seed, a version and Accep
 }
 // an empty description still needs words for the model: a neutral line, with the clip's tempo and key when measured
 function seedPrompt() {
-  const p = $('prompt').value.trim(), s = S.analysis && S.analysis.spec;
+  const p = $('prompt').value.trim() || $('intent').value.trim(), s = S.analysis && S.analysis.spec;
   return p || (s ? `instrumental background music, ${s.bpm} bpm, ${s.key || s.mode}` : 'instrumental background music for a short video');
 }
 
 $('gen').onclick = async () => {
   if (S.cond !== 'C2' && S.versions.length) return go('version', 0);
-  stop(); const prompt = seedPrompt(), promptAuto = !$('prompt').value.trim(), parent = S.versions.length ? S.view : null;
+  stop(); const prompt = seedPrompt(), promptAuto = !$('prompt').value.trim() && !$('intent').value.trim(), parent = S.versions.length ? S.view : null;
   const h = S.hum, follow = h ? +$('follow').value / 100 : null, hum = h && {source: h.source, name: h.name, dur: h.dur};
   try {
     const r = await run('generate', () => backend.generate({prompt, dur: S.dur, spec: S.analysis ? S.analysis.spec : null, follow, hum: h && loopTo(h.buffer, Math.round(S.dur * SR))}),
@@ -787,15 +794,16 @@ $('follow').oninput = () => ui();
 $('edit').onclick = async () => {
   stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100, change = +$('change').value / 100;
   const words = instruction || 'a fresh take on this part, same style';   // no words: a new variation of the range
+  const picked = S.editSuggestions[S.editChosen], role = picked && picked.instruction === instruction ? picked.role || null : null;  // null once reworded
   try {
     const r = await run('edit', async () => {
       // ground the creator's words in the facts of this range (docs/video_to_prompt.md, stage D); the words stay verbatim
-      const g = S.analysis ? await ground(range, words) : null;
-      return {...await backend.edit({base, range, instruction: g ? g.instruction : words, abrupt, change}), grounded: g};
+      const g = S.analysis ? await ground(range, words, role) : null;
+      return {...await backend.edit({base, range, instruction: g ? g.instruction : words, abrupt, change, role}), grounded: g};
     }, `Regenerating ${span(range)} → ${nextId()} (usually 10–40 s)`);
     addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, change, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`, grounded: r.grounded});
     S.screen = 'version';
-    log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, change, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source});
+    log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, change, role, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source});
   } catch (e) { fail(e); }
   ui();
 };
@@ -853,7 +861,8 @@ $('videoFile').onchange = e => {
 };
 // Video analysis: the clip goes to the local server once; stage A (numbers), B (vision model, if a key is
 // set) and C (rules) produce a music spec that /suggest and /augment then word. Runs in the background.
-async function analyzeClip(f) {
+function analyzeClip(f) { S.analysisPending = analyzeClipNow(f).finally(() => { S.analysisPending = null; }); }
+async function analyzeClipNow(f) {
   const t = Date.now(); S.analysisNote = 'Looking at your clip for key moments… (you can keep going)'; ui();
   try {
     const a = await (await call('/analyze?' + new URLSearchParams({name: f.name}), {method: 'POST', body: f})).json();
@@ -867,7 +876,7 @@ $('editSuggestBtn').onclick = async () => {
   const range = [...S.sel]; S.editSuggestErr = '';
   try {
     const r = await run('suggest_edit', async () =>
-      (await call('/suggest_edit', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, vlm: S.analysis.vlm && {segments: S.analysis.vlm.segments, key_moments: S.analysis.vlm.key_moments}}, range, seed_prompt: S.versions[0].prompt})})).json(),
+      (await call('/suggest_edit', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, seed_prompt: S.versions[0].prompt})})).json(),
       `Finding ideas for ${span(range)}`);
     S.editSuggestions = r.suggestions; S.editChosen = -1; S.editSuggestRange = range;
     log('suggest_edit', {range, suggestions: r.suggestions, source: r.source});
@@ -877,15 +886,17 @@ $('editSuggestBtn').onclick = async () => {
 function renderEditSugg() {
   const ul = $('editSugg'); ul.textContent = '';
   S.editSuggestions.forEach((s, i) => {
-    const li = document.createElement('li'); li.className = i === S.editChosen ? 'on' : ''; li.append(s.instruction);
+    const li = document.createElement('li'); li.className = i === S.editChosen ? 'on' : '';
+    if (s.role) li.append(el('b', '', {accent: 'Accent a moment', contrast: 'Contrast', follow: 'Follow the video'}[s.role] || s.role), el('br'));
+    li.append(s.instruction);
     const em = document.createElement('em'); em.textContent = s.why; li.append(em);
-    li.onclick = () => { S.editChosen = i; $('instr').value = s.instruction; log('use_edit_suggestion', {index: i, instruction: s.instruction, range: S.editSuggestRange}); ui(); };
+    li.onclick = () => { S.editChosen = i; $('instr').value = s.instruction; log('use_edit_suggestion', {index: i, role: s.role, instruction: s.instruction, range: S.editSuggestRange}); ui(); };
     ul.append(li);
   });
 }
-async function ground(range, instruction) {
+async function ground(range, instruction, role = null) {
   try {
-    return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, vlm: S.analysis.vlm && {segments: S.analysis.vlm.segments, key_moments: S.analysis.vlm.key_moments}}, range, instruction, seed_prompt: S.versions[0].prompt})})).json();
+    return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, instruction, role, seed_prompt: S.versions[0].prompt})})).json();
   } catch (e) { return null; }
 }
 async function makeThumbs(url) {
@@ -898,8 +909,9 @@ async function makeThumbs(url) {
   }
 }
 
-// Prompt assistant: frames sampled from the clip + the creator's rough intent go to a multimodal
-// model (via server.py /suggest), which proposes alternative starting prompts with a reason each.
+// Prompt assistant: the creator types how the music should feel first; the server refines that into three prompts
+// with the music spec (code rules, from the analysis) and the clip's contact sheets (kept on the server under
+// clip_id). Without an analysis it falls back to frames sampled here.
 async function sampleFrames(url, n = 8, w = 512) {
   const v = document.createElement('video'); v.muted = true; v.src = url;
   await new Promise(r => v.onloadeddata = r);
@@ -913,31 +925,36 @@ async function sampleFrames(url, n = 8, w = 512) {
 }
 $('suggestBtn').onclick = async () => {
   const intent = $('intent').value.trim(); S.suggestErr = '';
+  if (!intent) { S.suggestErr = 'Type how it should feel first.'; return ui(); }
   try {
     const r = await run('suggest', async () => {
-      // with an analysis the server words the music spec; without, it reads frames sampled here
+      if (S.analysisPending) await S.analysisPending;   // a click during the analysis waits for it instead of skipping it
       const frames = S.videoUrl && !S.analysis ? await sampleFrames(S.videoUrl) : [];
-      const analysis = S.analysis ? {spec: S.analysis.spec} : null;
+      const analysis = S.analysis ? {spec: S.analysis.spec, clip_id: S.analysis.clip_id} : null;
       return (await call('/suggest', {method: 'POST', body: JSON.stringify({intent, duration: S.dur, frames, analysis})})).json();
-    }, 'Writing three ideas from your clip');
-    S.suggestions = r.suggestions; S.chosen = -1; log('suggest', {intent, suggestions: r.suggestions, source: r.source || 'frames', withAnalysis: !!S.analysis});
+    }, 'Turning your words into prompts for this clip');
+    S.suggestions = r.suggestions; S.chosen = -1;
+    log('suggest', {intent, suggestions: r.suggestions, source: r.source || 'frames', withAnalysis: !!S.analysis, sheets: r.sheets ?? null});
   } catch (e) { S.suggestErr = e.message; }
   ui();
 };
+const ROLE_NAMES = {typical: 'closest', organic: 'intimate', contrast: 'bolder'};
 function renderSugg() {
   const ul = $('sugg'); ul.textContent = '';
   S.suggestions.forEach((s, i) => {
-    const li = document.createElement('li'); li.className = i === S.chosen ? 'on' : '';
-    if (s.style) { const b = document.createElement('b'); b.textContent = s.style; li.append(b, s.role ? ` · ${s.role}` : ''); }
-    const pr = document.createElement('span'); pr.className = s.style ? 'muted' : ''; pr.style.display = 'block'; pr.textContent = s.prompt; li.append(pr);
-    const em = document.createElement('em'); em.textContent = s.why; li.append(em);
+    const li = el('li', i === S.chosen ? 'on' : '');
+    const top = el('div'); top.append(el('b', '', s.style || `Option ${i + 1}`)); if (s.role) top.append(el('span', 'role', ROLE_NAMES[s.role] || s.role)); li.append(top);
+    const inst = (s.instruments || []).filter(Boolean);
+    li.append(el('span', 'inst', inst.length ? inst.join(' · ') : s.prompt));
+    if (s.why) li.append(el('em', '', s.why));
+    if (inst.length) { const d = el('details'), sm = el('summary', '', 'Full prompt'); sm.onclick = e => e.stopPropagation(); d.append(sm, s.prompt); li.append(d); }
     li.onclick = () => { if ($('prompt').disabled) return; S.chosen = i; $('prompt').value = s.prompt; log('use_suggestion', {index: i, prompt: s.prompt, role: s.role, style: s.style}); ui(); };
     ul.append(li);
   });
 }
 
 // Tap-to-add words: each chip toggles one comma-separated phrase in the text box it belongs to
-const SEED_CHIPS = ['bouncy', 'calm', 'no vocals', 'acoustic guitar', 'piano', 'hand claps', 'not too fast', 'cinematic'];
+const SEED_CHIPS = ['playful', 'calm', 'bouncy', 'warm', 'tense', 'dreamy', 'cinematic', 'not too fast'];
 const EDIT_CHIPS = ['lift it up', 'build up', 'calmer', 'brighter', 'fade out', 'less busy', 'add hand claps', 'drop the drums'];
 function renderChips(box, list, field, where) {
   const el = $(box), ta = $(field), parts = ta.value.split(',').map(s => s.trim()).filter(Boolean); el.textContent = '';
@@ -948,7 +965,7 @@ function renderChips(box, list, field, where) {
     el.append(b);
   }
 }
-$('prompt').oninput = $('instr').oninput = () => ui();
+$('prompt').oninput = $('instr').oninput = $('intent').oninput = () => ui();
 
 addEventListener('keydown', e => {
   if (e.code === 'Space' && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName) && cur() && S.screen !== 'seed') { e.preventDefault(); $('playBtn').click(); }
@@ -982,9 +999,9 @@ function ui() {
   if (a) { const b = el('b', '', '✓'); $('analysis').append(b, ` Clip analysed · ${a.spec.bpm} bpm · ${a.spec.hits.filter(x => x.event !== 'motion peak').length || a.spec.hits.length} key moments`); $('analysis').title = a.summary; }
   else $('analysis').textContent = S.analysisNote;
   $('prompt').disabled = $('intent').disabled = !canSeed;
-  renderChips('seedChips', SEED_CHIPS, 'prompt', 'seed');
-  $('suggestBtn').disabled = !canSuggest || !canSeed || !hasVideo;
-  $('suggestNote').textContent = S.suggestErr;
+  renderChips('seedChips', SEED_CHIPS, 'intent', 'seed');
+  $('suggestBtn').disabled = !canSuggest || !canSeed || !hasVideo || !$('intent').value.trim();
+  $('suggestNote').textContent = S.suggestErr || (hasVideo && canSuggest && !$('intent').value.trim() ? 'Type a feeling first' : '');
   renderSugg();
   $('recBtn').disabled = !canSeed && !rec; $('recBtn').textContent = rec ? '■ Stop' : h ? 'Re-record' : '● Record';
   $('humFile').disabled = !canSeed || !!rec; $('humFileBtn').hidden = !!rec || !!h;

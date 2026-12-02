@@ -129,7 +129,8 @@ STABILITY_API_KEY=sk-... python server.py --engine stability
 
 Each Generate or range edit is one API call at 8 credits (US$0.08, per the
 [pricing page](https://docs.stability.ai/pricing) in November 2026); failed calls are not charged. Your audio
-and prompts are sent to Stability AI.
+and prompts are sent to Stability AI. The model fades its piece out over the last part of whatever length it is
+asked for, so *Generate* asks for 1.5 times the clip (at least 10 s) and keeps the start.
 
 **4. Optional: prompt assistant and video analysis.** Set an Anthropic API key in the shell that runs the
 server, or just be logged in to Claude Code on that machine (see
@@ -148,11 +149,13 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
 Three screens, reached from the step bar at the top (Seed → v1 → v2 … → Done). The top right holds the
 study condition (C1/C2/C3; changing it starts a new project), the participant id, *Export WAV* and *Export log*.
 
-1. **Seed.** Choose a clip (required; the track length equals the clip length, max 90 s). Optionally describe
-   the music or tap suggested words, press *✨ Ideas from my clip* for three prompts written from the clip, and
+1. **Seed.** Choose a clip (required; the track length equals the clip length, max 90 s). Type **how the music
+   should feel** (or tap words), then press *✨ Turn into prompts for my clip*: three prompts that start from your
+   words and are refined with the clip's analysis and contact sheets. Pick one (it fills *Prompt for v1*, still
+   editable) or write your own; with no prompt, the feeling is used as it is. Optionally
    hum: **● Record** (the clip plays muted from the start so you can hum along) or *Upload*. The hum is
    normalized, looped to the track and turned into the track with the words (audio-to-audio); **Follow my hum**
-   (*Just a hint* to *Keep my melody*) sets how closely. With no words a neutral prompt is used (`promptAuto`).
+   (*Just a hint* to *Keep my melody*) sets how closely. With no words at all a neutral prompt is used (`promptAuto`).
 2. **A version.** The clip plays large; under it the timeline shows the ruler with key moments (orange), the clip
    strip, and the real waveform of the parent version above the current one, the changed part in blue. Click to
    jump. In C3, drag across the waveform to select a range, drag an edge to resize it, drag the middle to move
@@ -208,6 +211,8 @@ Type a participant id in the header, run a session, then press **Export log** to
 Event types: `session_start`, `condition`, `reset`, `video`, `analyze`, `suggest`, `use_suggestion`, `hum`,
 `hum_clear`, `generate`, `hum_analysis`, `spec`, `suggest_edit`, `use_edit_suggestion`, `select` (`range`, `how`: drag, resize, move, whole), `back` (`from`, `to`), `chip`, `screen`, `accept`, `error`, `export_wav`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
 the hum is played), `wait`. The hum's audio is never put in the log, only its source, file name and length.
+`video` records `source`: `"file"` (the creator's own) or `"demo"` (picked from the list). `analyze` records
+`saved` (a stored analysis was reused) and `fresh` (*Re-analyse*); `freeze` records that an analysis was saved.
 Active time can be derived as `sessionMs - waitingMs`;
 before/after ratings and interviews are collected outside the tool.
 
@@ -300,12 +305,17 @@ tempo, mode, a 5-level energy arc, hit points with a build-up, section boundarie
 card shows a one-line summary. The spec then drives two things:
 
 - **Suggest prompts from video** words the spec as three prompts that share tempo, mode and arc and differ
-  in style, in fixed roles: *typical* (the conventional choice for this kind of video), *organic* (acoustic,
-  warmer) and *contrast* (a deliberately different mood). Each card shows the style label, the prompt and
-  why that style fits this clip. Without a language model three rule-based prompts are returned.
-- **Suggest edits for this range** (C3) proposes three short instructions from the facts of the selected
-  range only (energy at entry/exit, key moments inside it with their offset, scene changes), differing in
-  direction; without a language model three rule-based ones are returned.
+  in style, in fixed roles: *typical* (the conventional choice for this kind of video), *organic* (smaller,
+  more intimate) and *contrast* (a deliberately different mood). All are soft and human-played by default
+  (`SOUND` in `server.py`); the creator's own words override that. Every prompt ends with a short
+  "for a scene of …" clause naming who is on screen and what they do. The analysis above the cards shows chips (tempo, key,
+  playing, look), then the scenes and key moments in time order and the energy over time; each card shows its
+  style, role, instruments and a short reason, with the full prompt folded underneath. Without a language model three rule-based prompts are returned.
+- **Suggest edits for this range** (C3) proposes three instructions from the facts of the selected range
+  (what is on screen there, key moments with their offset, scene changes, energy at entry/exit, the range's
+  mood against the clip), in three roles: *accent* a concrete on-screen moment with a sound that is not in the
+  seed, *contrast* the track's overall mood on purpose, or *follow* the energy direction. Each says why, from the
+  video. Without a language model three rule-based ones are returned.
 - **Apply to range** (C3) grounds the creator's words in the same range facts. The creator's words stay
   verbatim and at most one clause is appended; the Versions panel shows the grounded instruction and why.
 - **A hum** (mic or file) is measured locally too (`hum_features.py`: tempo and key, numbers only). Where the
@@ -358,6 +368,10 @@ scripts/setup_ace.sh    install ACE-Step 1.5 into .ace/ (pinned commit)
 scripts/setup_sa3.sh    install Stable Audio 3 into .sa3/ (pinned commit)
 samples/                tigers_dancing.mp4 test clip and the script that draws it
 tests/test_server.py    model-free tests for the server (fake engine)
+study/formative/             formative listening study: index.html (page), listen.html (labelled comparison), serve.py (run it), analyze.py (report), stimuli/
+docs/branch_guide.md          what the feat/video-features branch adds and how to try it
+docs/formative_study.md       why and how to run it, and what it decides for the C1-C3 study
+tests/test_formative.py       the study server and its statistics
 tests/test_video_features.py  feature extraction, mapping rules, hum analysis and the /analyze, /suggest, /augment, /suggest_edit, /analyze_hum, /spec routes (no network)
 docs/design.md          design goals, conditions and measures mapped to the code
 SKILL.md                guide for AI coding assistants and new contributors
@@ -402,7 +416,8 @@ generate, drag a range, apply an edit, and confirm the "Changed" line reports on
   may block it; the page then says "Microphone unavailable" and a file still works. Recording was tested with
   a synthetic stream in place of the microphone.
 - **One generation at a time** per server (a lock serializes requests).
-- **The video is never served by the server.** Choose it with the file chooser; it stays in the browser.
+- **The server serves only the demo clips it lists** (`samples/` and `--clips` folders). A clip chosen with the file
+  chooser stays in the browser; it reaches the server only for analysis.
 - **Range edges are not beat-aligned**, so an edit that starts mid-bar can sound abrupt even at 0%.
 - **Abruptness is lightly tested:** on one ACE-Step clip, 100% departed from the original faster and more
   strongly right after the start edge than 0%, but its effect on how it sounds has not been evaluated.

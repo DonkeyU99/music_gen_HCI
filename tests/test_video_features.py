@@ -12,6 +12,7 @@ import sys
 import threading
 import struct
 import unittest
+import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +26,7 @@ import server  # noqa: E402
 import video_features as vf  # noqa: E402
 
 SAMPLE = ROOT / "samples" / "tigers_dancing.mp4"
+DEMO = ROOT / "samples" / "demo" / "spring_forest_to_dawn.mp4"
 HAVE_FFMPEG = shutil.which("ffmpeg") and shutil.which("ffprobe")
 
 
@@ -97,6 +99,30 @@ class MusicSpecTest(unittest.TestCase):
         self.assertEqual([h["t"] for h in vf.music_spec(low, vlm)["hits"]], [low["peaks"][0]["t"]])          # only the confirmed one
         self.assertIn(8.0, [h["t"] for h in vf.music_spec(low)["hits"]])                                   # without a VLM: all peaks
 
+    def test_expressive_cues_by_quadrant(self):
+        self.assertEqual([vf.expressive_cues(v, a)["emotion"] for v, a in ((.8, .8), (.8, .2), (-.8, .2), (-.8, .8), (0, .8), (0, .2))],
+                         ["happy", "peaceful", "sad", "tense", "active", "calm"])
+        self.assertIn("staccato", vf.expressive_cues(.8, .8)["words"]); self.assertIn("legato", vf.expressive_cues(-.8, .2)["words"])
+        self.assertNotIn("register", vf.CUES["tense"] + vf.CUES["peaceful"])        # prediction and result disagree there
+        spec = vf.music_spec(synthetic_low())
+        self.assertEqual(spec["cues"], vf.expressive_cues(spec["valence"], spec["arousal"]))
+        self.assertIn("expressive cues", server.spec_text(spec)); self.assertIn(spec["cues"]["words"], server.template_prompt(spec)[0]["prompt"])
+        f = vf.facts_for_range(spec, 15.0, 22.0)
+        self.assertEqual(f["cues"], vf.expressive_cues(f["range_valence"], f["range_arousal"])); self.assertIn("expressive cues", server.fact_lines(f))
+
+    def test_arc_shape_keeps_peaks_and_drops_wiggles(self):
+        spring = [[0, 12, 2], [12, 16, 3], [16, 18, 2], [18, 20, 3], [20, 25, 4]]
+        self.assertEqual(vf.arc_shape(spring, 25), [[0, 12, 2], [12, 20, 3], [20, 25, 4]])
+        self.assertEqual(vf.arc_phrase(spring, 25), "starts soft and laid back, a steady groove from about the middle, ends driving and building")
+        self.assertEqual(vf.arc_phrase(spring, 25, seconds=True),
+                         "soft and laid back from 0 s to 12 s, a steady groove from 12 s to 20 s, driving and building from 20 s to the end")
+        bunny = [[0, 9, 2], [9, 12, 4], [12, 25, 2]]                       # a two-level peak survives
+        self.assertEqual(vf.arc_shape(bunny, 25), bunny)
+        self.assertEqual(vf.arc_phrase(bunny, 25), "starts soft and laid back, driving and building from about a third in, then soft and laid back for the rest")
+        sintel = [[0, 3, 4], [3, 6, 1], [6, 9, 2], [9, 11, 3], [11, 14, 2], [14, 17, 3], [17, 25, 2]]
+        self.assertEqual(vf.arc_shape(sintel, 25), [[0, 3, 4], [3, 25, 2]])
+        self.assertEqual(vf.arc_phrase([[0, 25, 3]], 25), "a steady groove throughout")
+
     def test_visual_tempo_overrides_and_picks_the_octave(self):
         low = synthetic_low(); low["visual_bpm"], low["visual_bpm_conf"] = 61.0, 0.8
         spec = vf.music_spec(low)
@@ -116,15 +142,27 @@ class MusicSpecTest(unittest.TestCase):
         # a suggestion that already names the key moment is not grounded with the same moment twice
         self.assertNotIn("hit the accent", vf.template_instruction("build to a peak on the motion peak", f))
 
-    def test_edit_suggestions_follow_the_range_facts(self):
+    def test_edit_suggestions_take_three_roles(self):
         spec = vf.music_spec(synthetic_low())
-        s = vf.template_edit_suggestions(vf.facts_for_range(spec, 15.0, 22.0))
-        self.assertEqual(len(s), 3); self.assertTrue(all(x["instruction"] and x["why"] for x in s))
-        self.assertEqual(s[0]["instruction"], "build to a peak on the motion peak")      # the hit inside the range comes first
-        self.assertTrue(s[-1]["instruction"].startswith("calmer"))                         # always one opposite direction
+        f = vf.facts_for_range(spec, 15.0, 22.0)
+        self.assertGreater(f["range_arousal"], f["clip_arousal"]); self.assertEqual(f["mood_shift"], "more agitated")   # the build + peak sit here
+        s = vf.template_edit_suggestions(f)
+        self.assertEqual([x["role"] for x in s], ["accent", "contrast", "follow"]); self.assertTrue(all(x["instruction"] and x["why"] for x in s))
+        self.assertIn("motion peak", s[0]["instruction"]); self.assertIn("cymbal", s[0]["instruction"])   # the moment, with a sonic gesture
+        self.assertIn("more agitated", s[1]["why"]); self.assertIn("full and climactic", s[1]["instruction"])  # the clip is calm overall, so contrast = a burst
+        busy = dict(f, clip_arousal=0.8); self.assertIn("sparse and quiet", vf.template_edit_suggestions(busy)[1]["instruction"])
         s2 = vf.template_edit_suggestions(vf.facts_for_range(spec, 10.0, 14.0))
-        self.assertIn("scene change", s2[0]["instruction"])
-        self.assertEqual(len({x["instruction"] for x in s2}), 3)
+        self.assertIn("scene change", s2[0]["instruction"]); self.assertEqual(len({x["instruction"] for x in s2}), 3)
+        # with a vision description the accent names what is on screen, and the facts carry the scene
+        vlm = {"global": {"valence": 0.2, "arousal": 0.5, "people_count": 1, "facial_affect": "none"},
+               "segments": [{"start": 0, "end": 12, "description": "a cyclist weaves through traffic", "valence": 0.1, "arousal": 0.7}], "key_moments": []}
+        f3 = vf.facts_for_range(vf.music_spec(synthetic_low(), vlm), 2.0, 8.0)
+        self.assertEqual(f3["scenes"][0]["description"], "a cyclist weaves through traffic"); self.assertEqual(f3["scenes"][0]["at"], 0.0)
+        self.assertIn("cyclist", vf.template_edit_suggestions(f3)[0]["instruction"])
+        # grounding leaves an instruction that already names an energy level alone
+        self.assertNotIn("keep the energy", vf.template_instruction("sparse and quiet, no drums", f3))
+        self.assertNotIn("energy", vf.template_instruction("solo piano only", f3, role="contrast"))   # nor a contrast
+        self.assertNotIn("building", vf.template_instruction("solo piano only", f, role="contrast"))
 
 
 def hummed_scale(notes, bpm, sr=22050):
@@ -162,6 +200,63 @@ class HumTest(unittest.TestCase):
         self.assertEqual((weak["bpm"], weak["mode"]), (134, spec["mode"])); self.assertEqual(weak["hum"]["applied"], {"bpm": False, "mode": False})
         self.assertIn("from the hum", vf.spec_summary(m)); self.assertIn("too unclear", vf.spec_summary(weak))
         self.assertNotIn("hum", spec)                                                           # input untouched
+
+
+class MeasureTest(unittest.TestCase):
+    def test_saved_analysis_of_an_older_measurement_is_not_reused(self):
+        import hashlib, tempfile
+        d = Path(tempfile.mkdtemp(dir=os.environ.get("RISELAB_SCRATCH"))); clip = d / "c.mp4"; clip.write_bytes(b"not really a video")
+        digest = hashlib.sha256(clip.read_bytes()).hexdigest()
+        try:
+            for version, reused in (("m1", False), (vf.MEASURE_VERSION, True)):
+                (d / "c.analysis.json").write_text(json.dumps({"clip": "c.mp4", "sha256": digest, "analysis": {"low": {"measure": {"version": version}}, "spec": {}}}))
+                self.assertEqual(server.saved_analysis([d], digest) is not None, reused)
+            (d / "c.analysis.json").write_text(json.dumps({"clip": "c.mp4", "sha256": digest, "analysis": {"low": {}, "spec": {}}}))   # no version
+            self.assertIsNone(server.saved_analysis([d], digest))
+        finally:
+            shutil.rmtree(d)
+
+    def test_measurement_block_is_one_fixed_format(self):
+        low = synthetic_low(); low["measure"] = {"version": vf.MEASURE_VERSION, "fps": 8}
+        b = vf.measurement_block(low).splitlines()
+        self.assertEqual(b[0], f"MEASUREMENTS (computed by code with the same settings for every clip; version {vf.MEASURE_VERSION})")
+        self.assertIn("FIXED logarithmic scale", b[2]); self.assertEqual(b[4], "cuts (s): 12.00"); self.assertEqual(b[5], "motion peaks (s): 19.30")
+        self.assertEqual(b[6], "second | motion | brightness | colourfulness"); self.assertEqual(len(b), 7 + 30)
+        self.assertEqual(b[7], "  0 | 0.20 | 0.60 | 0.50")
+
+    def test_segments_are_cleaned(self):
+        segs = [{"start": 8.5, "end": 11.75, "label": "b"}, {"start": 2.8, "end": 11.75, "label": "a"}, {"start": -1, "end": 2.8, "label": "z"},
+                {"start": 20, "end": 40, "label": "late"}, {"start": 5, "end": 5, "label": "empty"}]
+        self.assertEqual([(s["label"], s["start"], s["end"]) for s in vf.clean_segments(segs, 25.0)],
+                         [("z", 0.0, 2.8), ("a", 2.8, 5.0), ("b", 8.5, 11.75), ("late", 20.0, 25.0)])
+
+    def test_prompt_writer_gets_the_feeling_first_and_the_contact_sheets(self):
+        import unittest.mock as m
+        spec, seen = vf.music_spec(synthetic_low()), {}
+        def fake(system, tool, content, max_tokens=1024):
+            seen["system"], seen["content"] = system, content
+            return {"suggestions": [{"prompt": f"soft folk, {spec['bpm']} bpm", "why": "w"} for _ in range(3)]}
+        server.keep_sheets("abc", 0.5, [(0.0, 9.5, b"jpg1"), (10.0, 19.5, b"jpg2")])
+        with m.patch.object(server, "claude", fake), m.patch.object(server, "llm_mode", return_value="cli"):
+            out = server.write_prompts({"spec": spec, "clip_id": "abc"}, "sad but hopeful", 20.0)
+        self.assertTrue(seen["content"][0]["text"].startswith("THE CREATOR'S FEELING: sad but hopeful"))
+        self.assertEqual(sum(c["type"] == "image" for c in seen["content"]), 2); self.assertEqual(out["sheets"], 2)
+        self.assertIn("CONTACT SHEETS", seen["system"])
+        with m.patch.object(server, "claude", fake), m.patch.object(server, "llm_mode", return_value="cli"):
+            server.write_prompts({"spec": spec, "clip_id": "gone"}, "calm", 20.0)       # sheets dropped: still works
+        self.assertEqual(sum(c["type"] == "image" for c in seen["content"]), 0)
+        self.assertTrue(server.template_prompt(spec, "sad but hopeful")[0]["prompt"].startswith("sad but hopeful, "))
+
+    def test_sheet_cache_keeps_the_latest_clips(self):
+        for i in range(server.SHEETS_KEEP + 2):
+            server.keep_sheets(f"k{i}", 0.5, [])
+        self.assertNotIn("k0", server.SHEETS); self.assertIn(f"k{server.SHEETS_KEEP + 1}", server.SHEETS)
+        self.assertLessEqual(len(server.SHEETS), server.SHEETS_KEEP)
+
+    def test_motion_scale_is_fixed_not_relative(self):
+        lowp = vf.low_level(SAMPLE)
+        self.assertEqual(lowp["measure"]["motion_ref"], vf.MOTION_REF); self.assertEqual(lowp["measure"]["motion_floor"], vf.MOTION_FLOOR)
+        self.assertLess(max(lowp["arousal"]), 1.0)                          # a relative scale would put the busiest second at ~1
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
@@ -207,19 +302,21 @@ class RoutesTest(unittest.TestCase):
     def test_analyze_suggest_augment_without_a_language_model(self):
         info = json.load(urllib.request.urlopen(self.url + "/health"))
         self.assertTrue(info["analyze"]); self.assertIsNone(info["llm"]); self.assertFalse(info["suggest"])
-        a = self.post("/analyze?name=tigers_dancing.mp4", SAMPLE.read_bytes(), "video/mp4")
+        a = self.post("/analyze?name=tigers_dancing.mp4&fresh=1", SAMPLE.read_bytes(), "video/mp4")
         self.assertIsNone(a["vlm"]); self.assertEqual(a["spec"]["bpm"], 120); self.assertIn("120 bpm", a["summary"])
         s = self.post("/suggest", json.dumps({"intent": "", "duration": 5, "frames": [], "analysis": {"spec": a["spec"]}}).encode())
         self.assertEqual(s["source"], "template"); self.assertEqual(len(s["suggestions"]), 3)
         self.assertEqual([x["role"] for x in s["suggestions"]], ["typical", "organic", "contrast"])
         self.assertTrue(all("120 bpm" in x["prompt"] and x["style"] for x in s["suggestions"]))   # the shared part is in all three
         self.assertEqual(len({x["prompt"] for x in s["suggestions"]}), 3)
+        self.assertTrue(all(x["prompt"].startswith(x["style_text"]) for x in s["suggestions"]))   # the card shows this part
+        self.assertTrue(all(2 <= len(x["instruments"]) <= 6 for x in s["suggestions"]))
         g = self.post("/augment", json.dumps({"analysis": {"spec": a["spec"]}, "range": [2.5, 4.5], "instruction": "build to a peak", "seed_prompt": "x"}).encode())
         self.assertEqual(g["source"], "template"); self.assertTrue(g["instruction"].startswith("build to a peak; "))
         self.assertIn("into the range", g["instruction"])
         e = self.post("/suggest_edit", json.dumps({"analysis": {"spec": a["spec"]}, "range": [2.5, 4.5], "seed_prompt": "x"}).encode())
         self.assertEqual(e["source"], "template"); self.assertEqual(len(e["suggestions"]), 3)
-        self.assertIn("peak", e["suggestions"][0]["instruction"])
+        self.assertEqual([x["role"] for x in e["suggestions"]], ["accent", "contrast", "follow"]); self.assertIn("peak", e["suggestions"][0]["instruction"])
         # a hum: measured locally, then merged into the spec; the prompts then carry its tempo and key
         wav = server.write_wav(hummed_scale(HumTest.A_MINOR, 100)[None], 22050)
         h = self.post("/analyze_hum", wav, "audio/wav")
@@ -228,6 +325,69 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual((m["spec"]["bpm"], m["spec"]["bpm_source"], m["spec"]["key"]), (100, "hum", "A minor")); self.assertIn("follow the hum", m["summary"])
         s2 = self.post("/suggest", json.dumps({"intent": "", "duration": 5, "frames": [], "analysis": {"spec": m["spec"]}}).encode())
         self.assertTrue(all("100 bpm" in x["prompt"] and "A minor" in x["prompt"] for x in s2["suggestions"]))
+
+    def test_house_sound_is_soft_and_acoustic(self):
+        for sys_prompt in (server.SUGGEST_SYSTEM, server.WRITE_SYSTEM, server.EDIT_SUGGEST_SYSTEM):
+            self.assertTrue(sys_prompt.endswith(server.SOUND))
+        spec = vf.music_spec(synthetic_low())
+        texts = [x["prompt"] for x in server.template_prompt(spec)]
+        texts += [x["instruction"] for a, b in ((0, 5), (10, 14), (15, 22)) for x in vf.template_edit_suggestions(vf.facts_for_range(spec, a, b))]
+        for t in texts:
+            self.assertNotRegex(t.lower(), r"synth|electro|edm|drum machine|distort|riser|\bpads?\b")
+
+    def test_demo_clips_are_listed_and_served(self):
+        clips = json.load(urllib.request.urlopen(self.url + "/clips"))["clips"]
+        self.assertEqual(sorted(c["name"] for c in clips), ["bbb_glide_to_trap.mp4", "sintel_sunset_to_anger.mp4", "spring_forest_to_dawn.mp4"])
+        self.assertTrue(all(c["saved"] for c in clips))                     # each demo clip ships its reviewed analysis
+        r = urllib.request.urlopen(self.url + "/clips/" + DEMO.name)
+        self.assertEqual(r.headers["Content-Type"], "video/mp4"); self.assertEqual(r.read(), DEMO.read_bytes())
+        a = self.post("/analyze?name=x.mp4", DEMO.read_bytes(), "video/mp4")   # the saved analysis comes back, no model call
+        saved = json.loads(DEMO.with_name(DEMO.stem + ".analysis.json").read_text())["analysis"]
+        self.assertTrue(a["frozen"]); self.assertEqual(a["spec"], saved["spec"])
+        self.assertEqual(a["low"]["measure"]["version"], vf.MEASURE_VERSION)
+        for bad in ("../server.py", "%2e%2e%2fserver.py", "nope.mp4", "make_tigers.py"):   # only listed videos are served
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(self.url + "/clips/" + bad)
+            self.assertEqual(e.exception.code, 404)
+
+    def test_prompts_name_the_scene(self):
+        self.assertIn("for a scene of", server.WRITE_SYSTEM); self.assertNotIn("no mention of the video", server.WRITE_SYSTEM)
+        spec = dict(vf.music_spec(synthetic_low()), activity="Two tigers dance, then jump.", subject="two cartoon tigers")
+        self.assertTrue(all(p["prompt"].endswith(", for a scene of two tigers dance, then jump") for p in server.template_prompt(spec)))
+        self.assertIn("two cartoon tigers", server.spec_text(dict(spec, setting="a stage")))
+
+    def test_schemas_ask_for_short_labels(self):
+        seg = server.DESCRIBE_TOOL["input_schema"]["properties"]["segments"]["items"]
+        self.assertIn("label", seg["required"]); self.assertIn('"label" of 2 to 5 words', server.DESCRIBE_SYSTEM)
+        self.assertIn("instruments", server.SUGGEST_TOOL["input_schema"]["properties"]["suggestions"]["items"]["properties"])
+        vlm = {"global": {}, "segments": [{"start": 0, "end": 5, "label": "dark misty forest", "description": "x", "valence": 0, "arousal": .3}], "key_moments": []}
+        self.assertEqual(vf.music_spec(synthetic_low(), vlm)["scenes"][0]["label"], "dark misty forest")
+
+    def test_style_part_is_the_text_before_the_tempo(self):
+        p = "Upright piano, fingerpicked nylon guitar and brushed drums, warm room. 120 bpm, major, high register. A steady groove."
+        self.assertEqual(server.style_part(p), "Upright piano, fingerpicked nylon guitar and brushed drums, warm room")
+        self.assertEqual(server.style_part("Felt piano duo, warm room, 96 bpm, minor"), "Felt piano duo, warm room")
+        self.assertEqual(server.style_part("no tempo here"), ""); self.assertEqual(server.style_part("120 bpm, major"), "")
+
+    def test_a_saved_analysis_is_returned_for_the_same_clip(self):
+        import tempfile
+        d = Path(tempfile.mkdtemp(dir=os.environ.get("RISELAB_SCRATCH"))); clip = d / "demo.mp4"; shutil.copy(SAMPLE, clip)
+        server.Handler.clip_dirs = server.Handler.clip_dirs + [d]
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as e:     # nothing analysed yet
+                self.post("/freeze?name=demo.mp4", b"")
+            self.assertEqual(e.exception.code, 409)
+            a = self.post("/analyze?name=demo.mp4&fresh=1", clip.read_bytes(), "video/mp4"); self.assertFalse(a["frozen"])
+            self.assertEqual(self.post("/freeze?name=demo.mp4", b"")["saved"], "demo.analysis.json")
+            b = self.post("/analyze?name=renamed.mp4", clip.read_bytes(), "video/mp4")   # matched by content, not by name
+            self.assertTrue(b["frozen"]); self.assertEqual(b["spec"], a["spec"])
+            self.assertFalse(self.post("/analyze?name=x&fresh=1", clip.read_bytes(), "video/mp4")["frozen"])
+            self.assertTrue(next(c for c in json.load(urllib.request.urlopen(self.url + "/clips"))["clips"] if c["name"] == "demo.mp4")["saved"])
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.post("/freeze?name=../server.py", b"")
+            self.assertEqual(e.exception.code, 404)
+        finally:
+            server.Handler.clip_dirs = [p for p in server.Handler.clip_dirs if p != d]; shutil.rmtree(d)
 
     def test_llm_mode_resolution(self):
         env = dict(os.environ)

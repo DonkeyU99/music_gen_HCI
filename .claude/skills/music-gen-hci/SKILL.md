@@ -27,7 +27,7 @@ Read `README.md` for usage and `docs/design.md` for the research intent behind t
 2. **State and analysis**: the `S` state object, `peaks`, `diff`, `addVersion`, `wavBlob`.
 3. **Playback**: `play`, `stop`, `tick`, `seek` (music from an `AudioBuffer`, video kept in step).
 4. **Timeline**: `draw()` (canvas: video thumbs, ruler, waveforms, selection, playhead) and pointer handlers.
-5. **Actions**: `run()` (busy + waiting-time accounting), generate/edit/revert/reset handlers, the hum seed (`setHum`, mic via `MediaRecorder`, file input; `loopTo` fits it to the track), export, `makeThumbs`, `analyzeClip` (`/analyze` once per clip, result in `S.analysis`), `ground` (`/augment` before a range edit), the `editSuggestBtn` handler (`/suggest_edit` for the selected range; cleared when the selection changes), `sampleFrames`, the suggest handler.
+5. **Actions**: `run()` (busy + waiting-time accounting), generate/edit/revert/reset handlers, the hum seed (`setHum`, mic via `MediaRecorder`, file input; `loopTo` fits it to the track), export, `loadClip` (a file or a demo clip from `/clips`), `makeThumbs`, `analyzeClip` (`/analyze` once per clip, result in `S.analysis`), `ground` (`/augment` before a range edit), the `editSuggestBtn` handler (`/suggest_edit` for the selected range; cleared when the selection changes), `sampleFrames`, the suggest handler.
 6. **UI state**: `ui()` (the single place that enables/disables controls per condition) and `renderVersions()`.
 
 ## Invariants: do not break these
@@ -76,9 +76,11 @@ There is no front-end test runner. Do not claim a UI change works without drivin
 
 **Change the prompt assistant**: with a video analysis the prompts come from `WRITE_SYSTEM` (words the music spec in three fixed roles `ROLES`: typical/organic/contrast; `SUGGEST_TOOL` forces the shape, `style`/`role` optional so the frames path still works; template: `TEMPLATE_STYLES`) edit suggestions for a range from `EDIT_SUGGEST_SYSTEM`/`EDIT_SUGGEST_TOOL` (template: `template_edit_suggestions`) and grounded edits from `AUGMENT_SYSTEM`/`AUGMENT_TOOL`; the vision description uses `DESCRIBE_SYSTEM`/`DESCRIBE_TOOL`. Without an analysis the old path (`SUGGEST_SYSTEM`, frames from `sampleFrames`) runs. Keep suggestions in all conditions or none.
 
-**Change a video-to-music rule**: edit the constant or function in `video_features.py` (`music_spec`, `facts_for_range`, `template_instruction`) or `hum_features.py` (`hum_features`, `merge_hum`), update the matching row in `docs/video_to_prompt.md` (threshold + basis), and adjust `tests/test_video_features.py`. The language model must never be the source of a number the rules decide (tempo, levels, times). In range edits it may choose the energy wording (the creator's words set the direction; `AUGMENT_SYSTEM`).
+**Change a video-to-music rule**: edit the constant or function in `video_features.py` (`music_spec`, `expressive_cues`/`CUES`, `facts_for_range`, `template_instruction`) or `hum_features.py` (`hum_features`, `merge_hum`), update the matching row in `docs/video_to_prompt.md` (threshold + basis), and adjust `tests/test_video_features.py`. The language model must never be the source of a number the rules decide (tempo, levels, times).
 
 ## Known gotchas (learned the hard way)
+
+- **Stability API** (`StabilityAPI`): text-to-audio fades its piece out over the last part of the requested length (asked for 5 s it fades from about 3 s). `generate` therefore asks for `GEN_MARGIN` (1.5) times the clip, at least 10 s, and keeps the start with a 50 ms fade. Range edits (inpaint) are not affected in the same way: the rest of the track is given.
 
 - **ACE-Step** (`AceStep`): minimum duration 10 s (the server generates 10 s, the page trims). Repaint needs `task_type="repaint"`, a `src_audio` file path, `repainting_start/end`, and `chunk_mask_mode="explicit"`. `thinking=False` plus an uninitialised `LLMHandler` skips the language model. Output tensors are stereo 48 kHz. First run downloads ~10 GB into `.ace/checkpoints`. Use Python 3.11 or 3.12 (`uv sync --python 3.12`).
 - **Stable Audio 3** (`StableAudio3`): `inpaint_audio` is a `(sample_rate, tensor[channels, samples])` tuple. The README example of the upstream repo shows `torchaudio.load` order, which is wrong; follow the source. `generate()` returns `[batch, channels, samples]` at `model.model.sample_rate`.

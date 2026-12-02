@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energy Wording Test</title>
+<style>
+:root{--bg:#f6f6f4;--panel:#fff;--ink:#1b1b1a;--muted:#66665f;--line:#dcdcd6;--accent:#2f6fed;--accent-soft:rgba(47,111,237,.14);--target:#9a9a93;--hi:rgba(217,72,15,.13);--good:#1f7a43;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--panel:#212120;--ink:#ecece8;--muted:#a3a39c;--line:#3a3a37;--accent:#6c9bff;--accent-soft:rgba(108,155,255,.18);--target:#77776f;--hi:rgba(255,138,80,.16);--good:#5cc58a;--bad:#ff8a80}}
+:root[data-theme="dark"]{--bg:#161615;--panel:#212120;--ink:#ecece8;--muted:#a3a39c;--line:#3a3a37;--accent:#6c9bff;--accent-soft:rgba(108,155,255,.18);--target:#77776f;--hi:rgba(255,138,80,.16);--good:#5cc58a;--bad:#ff8a80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0}
+.muted{color:var(--muted)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0 6px}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:18px}
+.target{margin:8px 0 4px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px}
+.card video{width:100%;border-radius:6px;background:#000;display:block}
+.card .head{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:6px}
+.tag{font-size:12px;padding:0 7px;border-radius:9px;border:1px solid var(--line);color:var(--muted)}
+.rate{display:flex;gap:4px;align-items:center;margin-top:6px;flex-wrap:wrap;font-size:12px}
+.rate button{padding:1px 9px;font-size:12px}.rate button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.reveal{display:none;font-size:12px;margin-top:6px}
+body.open .reveal{display:block}
+.num{font-variant-numeric:tabular-nums}.pos{color:var(--good)}.neg{color:var(--bad)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.sw{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px}
+table{border-collapse:collapse;font-size:13px;margin-top:8px}td,th{padding:3px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--muted)}
+textarea{width:100%;min-height:90px;font:12px ui-monospace,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Energy wording test</h1>
+  <!-- Served by study/formative/serve.py at /listen. Data: listening_test.json; videos: stimuli/. Researchers only:
+       unlike the study page, this one can show which wording each track has. -->
+  <div class="muted">Same clip, same instruments. Only the words that describe how the energy moves over time differ. Two takes per wording.
+    Listen with the picture and rate how well the music's energy follows the video (1 = not at all, 5 = closely).</div>
+  <div class="bar">
+    <label for="rater">Your name or initials <input id="rater" size="10" maxlength="20" placeholder="JK"></label>
+    <button id="toggle" class="primary">Show labels and numbers</button>
+    <button id="save">Save my ratings</button>
+    <button id="copy">Copy my ratings</button>
+    <span id="status" class="muted"></span>
+  </div>
+  <div class="legend"><span><span class="sw" style="background:var(--target)"></span>video energy (analysis)</span>
+    <span><span class="sw" style="background:var(--accent)"></span>music loudness</span>
+    <span><span class="sw" style="background:var(--hi);height:10px"></span>the video's strongest part</span></div>
+  <div id="clips"></div>
+  <section id="summary" class="reveal"></section>
+  <section><h2>Ratings</h2><div class="muted">Copied ratings also appear here, so you can paste them into the chat.</div><textarea id="out" readonly></textarea></section>
+</main>
+<script>
+'use strict';
+const WORDING = {A: 'Every change in order, no times (current)', B: 'Main shape, relative position', C: 'Main shape, in seconds'};
+const TITLES = {spring_forest_to_dawn: 'Spring: dark forest to sunrise meadow', sintel_sunset_to_anger: 'Sintel: alarm, still sunset, then a hard stare',
+                bbb_glide_to_trap: 'Big Buck Bunny: playful glide, a fall, then a trap'};
+const store = {get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }};
+const ratings = store.get('arcRatings') || {};
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const NS = 'http://www.w3.org/2000/svg', svg = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+function seeded(s) { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) | 0; return () => ((h = (h * 1103515245 + 12345) | 0) >>> 0) / 4294967296; }
+function chart(dur, target, high, loud, h = 70) {   // target 0..1 per second; loud in dB per second (normalised here)
+  const W = 300, x = t => t / dur * W, s = svg('svg', {viewBox: `0 0 ${W} ${h}`, width: '100%', height: h, role: 'img'});
+  s.append(svg('rect', {x: x(high[0]), y: 0, width: x(high[1]) - x(high[0]), height: h, fill: 'var(--hi)'}));
+  const line = (vals, col, w) => s.append(svg('polyline', {points: vals.map((v, i) => `${x(i + .5)},${h - 4 - v * (h - 8)}`).join(' '), fill: 'none', stroke: col, 'stroke-width': w, 'stroke-linejoin': 'round'}));
+  line(target, 'var(--target)', 2);
+  if (loud) { const lo = Math.min(...loud), hi = Math.max(...loud); line(loud.map(v => (v - lo) / Math.max(1e-6, hi - lo)), 'var(--accent)', 2); }
+  for (let t = 0; t <= dur; t += 5) { const tx = svg('text', {x: Math.min(x(t) + 2, W - 18), y: h - 1, 'font-size': 9, fill: 'var(--muted)'}); tx.textContent = `${t}s`; s.append(tx); }
+  return s;
+}
+const fmt = (v, d = 2) => `${v > 0 ? '+' : ''}${v.toFixed(d)}`, cls = v => v > 0 ? 'num pos' : 'num neg';
+fetch('listening_test.json').then(r => r.json()).then(({meta, results: res}) => {
+  const root = document.getElementById('clips'), vids = [];
+  for (const [clip, m] of Object.entries(meta)) {
+    const r = res[clip], n = Math.round(m.dur), target = m.arousal.slice(0, n);
+    const sec = el('section', {}, el('h2', {textContent: TITLES[clip] || clip}),
+      el('div', {className: 'muted', textContent: `Video's strongest part: ${r.high[0]}–${r.high[1]} s. Main energy shape: ` + m.shape.map(([a, b, l]) => `${a}–${b} s level ${l}`).join(', ')}));
+    sec.append(el('div', {className: 'target'}, chart(m.dur, target, r.high, null, 50)));
+    const takes = Object.keys(r.takes), rnd = seeded(clip), order = takes.map(t => [rnd(), t]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    const grid = el('div', {className: 'grid'});
+    order.forEach((take, i) => {
+      const t = r.takes[take], v = el('video', {controls: true, preload: 'metadata', src: `stimuli/${clip}_${take}.mp4`, playsInline: true});
+      v.onplay = () => vids.forEach(o => o !== v && o.pause()); vids.push(v);
+      const key = `${clip}/${take}`, rate = el('div', {className: 'rate'}, el('span', {className: 'muted', textContent: 'Fits the video: '}));
+      for (let k = 1; k <= 5; k++) {
+        const b = el('button', {textContent: k, className: ratings[key] === k ? 'on' : ''});
+        b.onclick = () => { ratings[key] = k; store.set('arcRatings', ratings); [...rate.querySelectorAll('button')].forEach((x, j) => x.className = j + 1 === k ? 'on' : ''); };
+        rate.append(b);
+      }
+      const reveal = el('div', {className: 'reveal'},
+        el('div', {}, el('b', {textContent: `${take[0]}: `}), WORDING[take[0]]),
+        el('div', {className: 'muted', textContent: m.prompts[take[0]].split('. ').slice(2, -1).join('. ')}),
+        el('div', {}, 'loudness follows video: ', el('span', {className: cls(t.r_loud), textContent: fmt(t.r_loud)}),
+                   ' · strongest part louder by ', el('span', {className: cls(t.contrast_db), textContent: fmt(t.contrast_db, 1) + ' dB'})),
+        chart(m.dur, target, r.high, t.loud));
+      grid.append(el('div', {className: 'card'},
+        el('div', {className: 'head'}, el('b', {textContent: `Track ${i + 1}`}), el('span', {className: 'tag reveal', textContent: take})), v, rate, reveal));
+    });
+    sec.append(grid); root.append(sec);
+  }
+  // summary table, shown with the labels
+  const sum = document.getElementById('summary'), tb = el('table');
+  tb.append(el('tr', {}, ...['Wording', ...Object.keys(meta).map(c => (TITLES[c] || c).split(':')[0]), 'Mean'].map(h => el('th', {textContent: h}))));
+  for (const v of 'ABC') {
+    const vals = Object.keys(meta).map(c => (res[c].takes[`${v}1`].contrast_db + res[c].takes[`${v}2`].contrast_db) / 2);
+    tb.append(el('tr', {}, el('td', {textContent: `${v}: ${WORDING[v]}`}), ...[...vals, vals.reduce((a, b) => a + b) / vals.length].map(x => el('td', {className: cls(x), textContent: fmt(x, 1) + ' dB'}))));
+  }
+  sum.append(el('h2', {textContent: 'How much louder is the video\'s strongest part (mean of two takes)'}), tb,
+    el('div', {className: 'muted', textContent: 'Loudness is only a stand-in for energy. Two takes per cell is too few for a firm conclusion.'}));
+}).catch(e => document.getElementById('status').textContent = 'Could not load results: ' + e.message);
+document.getElementById('toggle').onclick = e => { const open = document.body.classList.toggle('open'); e.target.textContent = open ? 'Hide labels and numbers' : 'Show labels and numbers'; };
+const rater = document.getElementById('rater');
+try { rater.value = localStorage.getItem('arcRater') || ''; } catch {}
+rater.onchange = () => { try { localStorage.setItem('arcRater', rater.value.trim()); } catch {} };
+document.getElementById('save').onclick = async () => {   // to the folder serve.py writes answers to: <out>/listening/<name>.json
+  const name = rater.value.trim().replace(/[^A-Za-z0-9_-]/g, ''), st = document.getElementById('status');
+  if (!name) { st.textContent = 'Type your name or initials first (letters, digits, - or _).'; return; }
+  try {
+    const r = await fetch('api/listening/' + name, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rater: name, ratings, savedAt: new Date().toISOString()})});
+    st.textContent = r.ok ? `Saved ${Object.keys(ratings).length} ratings as ${name}.` : 'Could not save (' + r.status + '). Use Copy instead.';
+  } catch { st.textContent = 'Could not reach serve.py. Use Copy instead.'; }
+};
+document.getElementById('copy').onclick = async () => {
+  const text = JSON.stringify(ratings, null, 1); document.getElementById('out').value = text;
+  try { await navigator.clipboard.writeText(text); document.getElementById('status').textContent = `Copied ${Object.keys(ratings).length} ratings.`; }
+  catch { document.getElementById('status').textContent = 'Clipboard blocked: copy from the box at the bottom.'; }
+};
+</script>
+</body>
+</html>

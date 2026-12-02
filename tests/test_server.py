@@ -160,6 +160,7 @@ class StabilityAPITest(unittest.TestCase):
         self.assertEqual(auth, "Bearer test-key")
         self.assertEqual((fields[b"model"], fields[b"output_format"]), (b"stable-audio-3", b"wav"))
         self.assertEqual(StubStability.polls, 2)
+        self.assertEqual(fields[b"duration"], b"10.00")    # asks for more than the clip: the model fades out at its end
         self.assertEqual((audio.shape, sr), ((2, 2 * 44100), 44100))
 
     def test_edit_sends_the_range_with_context_and_maps_change_to_strength(self):
