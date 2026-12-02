@@ -2,7 +2,7 @@
 
 2026-12-02 · Temporal Music Editing for Short-form Video Creators
 
-실제 질문과 응답 선택지는 [질문지 템플릿](user_study_questionnaire.md)에 정리.
+실제 질문과 응답 선택지는 [질문지 템플릿](<user_study_questionnaire(KOR).md>)에 정리.
 
 ## 1. 무엇을 비교할 것인가
 
