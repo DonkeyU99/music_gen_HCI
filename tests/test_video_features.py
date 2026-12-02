@@ -90,6 +90,17 @@ class MusicSpecTest(unittest.TestCase):
         self.assertFalse(vf.music_spec(low, vlm)["fused"]["people"])
         self.assertEqual(spec["mood_tags"], ["joyful"]); self.assertTrue(spec["fused"]["people"])
 
+    def test_expressive_cues_by_quadrant(self):
+        self.assertEqual([vf.expressive_cues(v, a)["emotion"] for v, a in ((.8, .8), (.8, .2), (-.8, .2), (-.8, .8), (0, .8), (0, .2))],
+                         ["happy", "peaceful", "sad", "tense", "active", "calm"])
+        self.assertIn("staccato", vf.expressive_cues(.8, .8)["words"]); self.assertIn("legato", vf.expressive_cues(-.8, .2)["words"])
+        self.assertNotIn("register", vf.CUES["tense"] + vf.CUES["peaceful"])        # prediction and result disagree there
+        spec = vf.music_spec(synthetic_low())
+        self.assertEqual(spec["cues"], vf.expressive_cues(spec["valence"], spec["arousal"]))
+        self.assertIn("expressive cues", server.spec_text(spec)); self.assertIn(spec["cues"]["words"], server.template_prompt(spec)[0]["prompt"])
+        f = vf.facts_for_range(spec, 15.0, 22.0)
+        self.assertEqual(f["cues"], vf.expressive_cues(f["range_valence"], f["range_arousal"])); self.assertIn("expressive cues", server.fact_lines(f))
+
     def test_visual_tempo_overrides_and_picks_the_octave(self):
         low = synthetic_low(); low["visual_bpm"], low["visual_bpm_conf"] = 61.0, 0.8
         spec = vf.music_spec(low)

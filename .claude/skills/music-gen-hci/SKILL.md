@@ -76,7 +76,7 @@ There is no front-end test runner. Do not claim a UI change works without drivin
 
 **Change the prompt assistant**: with a video analysis the prompts come from `WRITE_SYSTEM` (words the music spec in three fixed roles `ROLES`: typical/organic/contrast; `SUGGEST_TOOL` forces the shape, `style`/`role` optional so the frames path still works; template: `TEMPLATE_STYLES`) edit suggestions for a range from `EDIT_SUGGEST_SYSTEM`/`EDIT_SUGGEST_TOOL` (template: `template_edit_suggestions`) and grounded edits from `AUGMENT_SYSTEM`/`AUGMENT_TOOL`; the vision description uses `DESCRIBE_SYSTEM`/`DESCRIBE_TOOL`. Without an analysis the old path (`SUGGEST_SYSTEM`, frames from `sampleFrames`) runs. Keep suggestions in all conditions or none.
 
-**Change a video-to-music rule**: edit the constant or function in `video_features.py` (`music_spec`, `facts_for_range`, `template_instruction`) or `hum_features.py` (`hum_features`, `merge_hum`), update the matching row in `docs/video_to_prompt.md` (threshold + basis), and adjust `tests/test_video_features.py`. The language model must never be the source of a number the rules decide (tempo, levels, times).
+**Change a video-to-music rule**: edit the constant or function in `video_features.py` (`music_spec`, `expressive_cues`/`CUES`, `facts_for_range`, `template_instruction`) or `hum_features.py` (`hum_features`, `merge_hum`), update the matching row in `docs/video_to_prompt.md` (threshold + basis), and adjust `tests/test_video_features.py`. The language model must never be the source of a number the rules decide (tempo, levels, times).
 
 ## Known gotchas (learned the hard way)
 

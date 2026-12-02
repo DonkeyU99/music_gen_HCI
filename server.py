@@ -227,7 +227,8 @@ SUGGEST_MODEL = "claude-sonnet-5-5"
 SOUND = """
 Sound: unless the creator's own words ask for something else, everything is soft and played by people on real
 instruments (felt or upright piano, nylon or fingerpicked guitar, upright bass, brushes, hand percussion, cello,
-strings, clarinet, flute, Rhodes), with gentle attacks, loose human timing and a warm natural room. Do not use
+strings, clarinet, flute, Rhodes), with gentle attacks unless the expressive cues ask for sharper ones, loose human
+timing and a warm natural room. Do not use
 synths, synth bass, pads, EDM, electro, synth pop, drum machines, programmed or four-on-the-floor beats, risers,
 whooshes, glitch, distortion or heavy compression, and do not name them even to exclude them. High energy comes
 from fuller playing and more players, not from electronic or aggressive sounds."""
@@ -362,8 +363,9 @@ The three take fixed roles, in this order: "typical" = the conventional genre fo
 different mood or genre that still follows the arc. Give each a 2-4 word "style" label and a one-sentence "why" that
 says what in the video (scene, activity, mood, people) this style fits and how it differs from the others;
 do not repeat the tempo or the key moments in "why", they are the same for all three. If the intent names a
-genre, all three follow it and differ in instrumentation and production. If the intent conflicts with the
-spec, follow the intent and say so in "why". If the tempo or key comes from the creator's own hum, every prompt
+genre, all three follow it and differ in instrumentation and production. All three also carry the spec's
+expressive cues (register, dynamics, articulation, timbre) in their own words; pick genres and instruments
+that can play those cues. If the intent conflicts with the spec, follow the intent and say so in "why". If the tempo or key comes from the creator's own hum, every prompt
 states both (e.g. "100 bpm, A minor"): the track will be generated from that hum and must not fight it.""" + SOUND
 
 AUGMENT_SYSTEM = """A creator selected a time range of a music track and typed what should change there. Rewrite it as ONE
@@ -383,7 +385,8 @@ Propose exactly 3 edit instructions (at most 16 words each, plain words a non-mu
 - "contrast": deliberately depart from the seed prompt's overall mood or instrumentation (different texture,
   density or character), justified by the range's own mood, a scene change or a moment in the facts. If nothing
   in the facts differs, say it is a deliberate counterpoint.
-- "follow": follow the range's energy direction using only the energy words given.
+- "follow": follow the range's energy direction using only the energy words given, played with the range's
+  expressive cues.
 No tempo, no key. Each gets a one-sentence "why" that quotes the fact it uses (the on-screen thing, the second,
 or the mood difference) and says how the result will differ from the seed. Make the difference through
 instrument, register, density, silence or playing style.""" + SOUND
@@ -434,6 +437,7 @@ def spec_text(spec):
              f"colour: {spec['brightness']}, {spec['warmth']}", f"density: {vf.DENSITY_WORDS[spec['density']]}",
              "energy arc: " + "; ".join(f"{a:.0f}-{b:.0f} s {vf.LEVEL_WORDS[l]}" for a, b, l in spec["arc"]),
              "key moments: " + ("; ".join(f"{h['t']:.1f} s {h['event']} (build from {h['build_from']:.1f} s)" for h in spec["hits"]) or "none")]
+    if spec.get("cues"): lines.append(f"expressive cues for a {spec['cues']['emotion']} mood (music emotion research): {spec['cues']['words']}")
     if spec.get("mood_tags"): lines.append("mood: " + ", ".join(spec["mood_tags"]))
     if spec.get("setting"): lines.append(f"scene: {spec['setting']}; {spec['activity']}; people: {spec['people_count']}, faces: {spec['facial_affect']}")
     return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
@@ -451,8 +455,9 @@ def template_prompt(spec):
     arc = ", then ".join(vf.LEVEL_WORDS[l] for _, _, l in spec["arc"])
     hit = f", accent at {spec['hits'][0]['t']:.0f} s" if spec["hits"] else ""
     mood = ", ".join(spec.get("mood_tags") or [spec["brightness"], spec["warmth"]])
+    cues = f", {spec['cues']['words']}" if spec.get("cues") else ""
     return [{"role": role, "style": style,
-             "prompt": f"{instr}, instrumental, {mood}, {spec['bpm']} bpm{mode}, {vf.DENSITY_WORDS[spec['density']]}, {arc}{hit}",
+             "prompt": f"{instr}, instrumental, {mood}{cues}, {spec['bpm']} bpm{mode}, {vf.DENSITY_WORDS[spec['density']]}, {arc}{hit}",
              "why": f"Rule-based: {ROLES[role]}; shared part from the video: {vf.spec_summary(spec)}"}
             for role, style, instr in TEMPLATE_STYLES]
 
@@ -502,6 +507,8 @@ def fact_lines(facts):
         lines.append(f"mood of this range vs the whole clip: valence {facts['range_valence']:+.2f} vs {facts['clip_valence']:+.2f}, "
                      f"arousal {facts['range_arousal']:.2f} vs {facts['clip_arousal']:.2f}"
                      + (f" -> this range is {facts['mood_shift']}" if facts.get("mood_shift") else " -> about the same"))
+    if facts.get("cues"):
+        lines.append(f"expressive cues for this range's own mood ({facts['cues']['emotion']}): {facts['cues']['words']}")
     return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
 
 

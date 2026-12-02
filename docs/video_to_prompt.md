@@ -49,9 +49,9 @@ No cuts. One motion peak at 4.19 s. The motion repeats at 119.2 bpm (confidence 
 
 **B. Describe.** Claude sees six frames and these numbers, and fills in a form:
 
-- Face: smiling. Valence 0.85. Arousal 0.7. Mood: playful, joyful, energetic, festive, cheerful.
-- 0 to 3.2 s: the tigers dance side by side (arousal 0.55).
-- 3.2 to 5 s: both jump, then land as confetti falls (arousal 0.85).
+- Face: smiling. Valence 0.8. Arousal 0.7. Mood: playful, energetic, festive, cheerful, showy.
+- 0 to 3 s: the tigers dance side by side (arousal 0.5).
+- 3 to 5 s: both jump high, then land as confetti falls (arousal 0.85).
 - Key moments: the jump at 3.7 s, the landing at 4.2 s.
 
 **C. Decide.** Each value in the spec can be traced back:
@@ -59,33 +59,35 @@ No cuts. One motion peak at 4.19 s. The motion repeats at 119.2 bpm (confidence 
 | Spec | Value | Why |
 |---|---|---|
 | Tempo | 120 bpm | the motion repeats at 119.2 bpm and the confidence passes 0.3 |
-| Mode | major | mean valence 0.63 is above 0.3 |
-| Energy arc | "a steady groove" 0 to 3 s, then "driving and building" 3 to 5 s | mixed arousal is 0.43 to 0.48 at first, then 0.68 to 0.74 |
+| Mode | major | mean valence 0.56 is above 0.3 |
+| Energy arc | "a steady groove" 0 to 3 s, then "driving and building" 3 to 5 s | mixed arousal is 0.42 to 0.47 at first, then 0.68 to 0.74 |
 | Density | medium | mean arousal 0.56 is between ⅓ and ⅔ |
+| Playing cues | high register, detached staccato playing | positive valence and arousal of at least 0.5 is the "happy" quadrant ([why](#emotion-to-how-the-music-is-played)) |
 | Key moments | jump at 4.19 s, landing at 4.2 s | the jump was joined to the motion peak ([a known weakness](#known-limitations)) |
 
-**D. Write, first track.** Three prompts. The tempo, mode and energy are the same; the style differs:
+**D. Write, first track.** Three prompts. The tempo, mode, energy and playing cues are the same; the style differs:
 
 | Role | Prompt |
 |---|---|
-| typical | Playful acoustic pop with upright bass, brushed drums, nylon guitar, felt piano and hand claps, warm room. **120 bpm, major key. A steady groove, then driving and building** with fuller playing. |
-| organic | Fingerpicked nylon guitar and upright bass with light hand percussion, intimate and warm room. **120 bpm, major key. A steady groove, then driving and building** with stronger strumming. |
-| contrast | Festive Latin-flavored ensemble with flute, clarinet, upright bass, hand percussion, brushed kit and Rhodes, loose human timing. **120 bpm, major key. A steady groove, then driving and building.** |
+| typical | Bright acoustic pop with felt piano, pizzicato strings, hand claps and light brushed drums, **high register, detached staccato playing. 120 bpm, major key, a steady groove, then driving and building.** |
+| organic | Intimate duo of ukulele and toy piano, **plucked high register, short detached staccato notes**, gentle attacks, warm room. **120 bpm, major key, a steady groove, then driving and building.** |
+| contrast | Cheerful small-band swing with muted trumpet, clarinet, upright bass and brushed snare, **high register, crisp detached staccato phrases**, loose human timing. **120 bpm, major key, a steady groove, then driving and building.** |
 
 **D. Write, range edit.** The creator selects 2.5 to 4.5 s and asks for ideas:
 
 | Role | Suggested instruction | Fact from the video |
 |---|---|---|
-| accent | At the tigers' jump, add a bright cello pizzicato leap, then a one-beat silence before landing. | jump, 1.7 s into the range |
-| contrast | Right at the scene change, thin to solo fingerpicked guitar and soft clarinet, dropping drums and bass briefly. | scene change, 0.7 s into the range |
-| follow | Driving and building: add more players, fuller brushes, louder claps, and upright bass pushing forward. | energy rises to "driving and building" |
+| accent | As the tigers leap, add a quick upward glissando on harp, then a short silent beat. | jump, 1.7 s into the range |
+| contrast | At the scene change, drop the claps and play warm, sustained cello and flute in a lower, smoother register. | scene change, 0.5 s into the range |
+| follow | Go from a steady groove to driving and building: faster detached high piano, more hand claps, more players. | energy rises to "driving and building"; "happy" cues |
 
 If the creator types "build to a peak" instead, the system keeps those words and adds only the timing:
 
-> **build to a peak**, reaching it at the leap about 1.7 seconds in, then letting it ring through the landing.
+> **build to a peak**, rising over the two seconds and hitting the top on the leap about 1.7 seconds in, then staying there as the confetti falls
 
-**What step B added here.** Without it, the same clip gives 120 bpm, mode "open", one flat energy level, and a key
-moment called only "motion peak".
+**What step B added here.** Without it, the same clip gives 120 bpm, mode "open", one flat energy level, a key
+moment called only "motion peak", and only the cue shared by happy and tense music (detached playing), because
+colour alone reads this dark stage as slightly negative.
 
 ## What actually reaches the music model
 
@@ -179,9 +181,11 @@ property of the video into one property of the music:
 | motion peaks and key moments | key moments, with a 3 s build-up |
 | cuts and new scenes | scene changes |
 | overall arousal | density: sparse, medium or full |
+| valence and arousal together | how it is played: register, loudness, articulation, timbre |
 | brightness and warmth | the words bright or dark, warm or cool |
 
-The exact numbers and the literature behind each rule are in the [rule reference](#rule-reference).
+The exact numbers are in the [rule reference](#rule-reference). Which paper backs each rule is in
+[the research behind each choice](#the-research-behind-each-choice).
 
 **What the rules leave open.** Genre, instruments and production. A travel vlog and a dance clip can share the same
 arousal but not the same genre, and these are choices the creator should own.
@@ -206,7 +210,8 @@ says which happened. This keeps the prompt from asking for a tempo that the hum 
 ### First track
 
 `write_prompts()` gives Claude the spec and the creator's intent and asks for three prompts. All three should carry
-the spec's tempo, mode and energy arc. They differ in style, by fixed roles:
+the spec's tempo, mode, energy arc and playing cues, and use genres and instruments that can play those cues.
+They differ in style, by fixed roles:
 
 | Role | Meaning |
 |---|---|
@@ -234,13 +239,123 @@ what the track already does, so each role must give an audible change and quote 
 |---|---|---|
 | **accent** | gives a sound to one thing on screen | sound that coincides with a visible event is heard as belonging to it (Lipscomb & Kendall, 1994; Cohen, 2001) |
 | **contrast** | departs from the track on purpose | music against the picture is a known expressive device (Chion, 1994; Cook, 1998) |
-| **follow** | follows the energy of the range | same idea as the energy arc |
+| **follow** | follows the energy of the range, played with the range's own cues | same idea as the energy arc and the playing cues |
 
 Accent and contrast may name instruments. None of the three should set tempo or key.
 
 **Apply to range** grounds the instruction. `augment()` keeps the creator's words first and unchanged, and adds at
 most one clause about timing. If the words already set the energy, or a contrast was chosen, no energy is added.
 The *Grounded* line in the Versions panel shows the result and the reason.
+
+## The research behind each choice
+
+Papers are cited in two ways. **Basis** means a rule or a number in this system follows the paper. **Related** means
+a similar system or idea, cited to show where this design sits; nothing was copied from it.
+
+| Choice in this system | Papers | Kind |
+|---|---|---|
+| Describe mood with valence and arousal | Russell (1980); Eerola & Vuoskoski (2011) | basis |
+| Motion, cuts and colour as mood signals | Hanjalic & Xu (2005); Valdez & Mehrabian (1994) | basis |
+| Tempo and mode from arousal and valence | Husain et al. (2002); Gabrielsson & Lindström (2010); Hevner (1936); Schubert (2004) | basis |
+| How the music is played (register, loudness, articulation, timbre) | Eerola, Friberg & Bresin (2013); Juslin & Laukka (2003) | basis |
+| Instruments as carriers of mood | Eerola, Ferrer & Alluri (2012) | basis |
+| No fixed emotion-to-genre table | Hu & Downie (2007); Rentfrow et al. (2011) | basis |
+| Visual beat, motion peaks and key moments | Davis & Agrawala (2018); Lipscomb & Kendall (1994); Cohen (2001); Di et al. (2021); Kang et al. (2024) | basis |
+| What a music prompt describes | Agostinelli et al. (2023) | related |
+| Prompts as keyword slots: a fixed part and a varied style part | Liu & Chilton (2022) | related |
+| A layer of musical attributes between words and music | Lu et al. (2023) | related |
+| Picture to caption to music prompt with language models | Li et al. (2024) | related |
+| Three different alternatives side by side | Marks et al. (1997); Dow et al. (2010) | basis |
+| Contrast as a deliberate choice | Chion (1994); Cook (1998) | basis |
+
+### Describing emotion: valence and arousal, not full VAD
+
+Russell (1980) places feelings on two axes, pleasant to unpleasant (valence) and calm to excited (arousal).
+Eerola & Vuoskoski (2011) compared emotion models on 110 film music excerpts. Ratings of discrete emotions such as
+happy or sad lined up with two dimensions, valence and arousal, and the discrete labels did worst on ambiguous
+excerpts. So the pipeline uses two dimensions, and it says "open" instead of guessing when valence is near zero.
+A third dimension, dominance (the D in VAD), is not used. Valdez & Mehrabian (1994) also give a dominance formula
+for colour, but nothing downstream would use it. In music research the third dimension that does appear is
+tension (Eerola, Ferrer & Alluri, 2012).
+
+### Emotion to how the music is played
+
+Eerola, Friberg & Bresin (2013) built 200 versions of short melodies in which six cues varied independently of
+each other: mode, tempo, register, dynamics, articulation and timbre. 46 listeners rated the versions as happy,
+sad, peaceful or scary. The cues worked mostly additively, and mode mattered most, then tempo, register, dynamics, articulation
+and timbre. Their Table 3 lists, for each emotion, the level that earlier literature predicts for each cue and
+the level their listeners preferred. Juslin & Laukka (2003) show in a review of 41 music studies that emotions are
+communicated through such cues in a consistent way.
+
+The pipeline puts each clip, and each selected range, in one of four quadrants and adds that quadrant's cue words.
+Tempo and mode are set by their own rules. **Only cues where the prediction and the result agree are used.**
+
+| Quadrant | Example in a video | Cue words used | What Eerola et al. (2013) report |
+|---|---|---|---|
+| happy: valence > 0.3, arousal ≥ 0.5 | a jump, a celebration | high register, detached staccato playing | happy music was major, fast, high and staccato, as predicted |
+| peaceful: valence > 0.3, arousal < 0.5 | a calm meadow | soft dynamics, legato, soft dull timbre (flute, felt piano) | soft, slow, legato as predicted; a duller timbre had its largest effect here; register went against the prediction, so it is left out |
+| sad: valence < −0.3, arousal < 0.5 | someone alone at dusk | low register, soft dynamics, legato, dark timbre | almost the reverse of happy, plus darker timbre and softer dynamics |
+| tense: valence < −0.3, arousal ≥ 0.5 | a chase, a threat | strong dynamics, brighter and sharper timbre (brass, bowed strings) | minor and loud as predicted; a brighter timbre raised "scary" ratings; register went against the prediction, so it is left out |
+| unclear valence | | active: detached playing; calm: soft dynamics, legato | only the cues the two neighbouring quadrants share |
+
+Eerola, Ferrer & Alluri (2012) had listeners rate single instrument notes matched in pitch, length and loudness.
+The ratings of valence and arousal still differed by instrument, so timbre alone carries mood. That is why the
+cue words name instrument families.
+
+**Limits of this evidence.** The listening studies used short Western melodies played by sampled instruments.
+Whether a text-to-music model turns these words into the matching playing has not been tested here.
+
+### Emotion and genre: why there is no genre table
+
+There is no rule like "sad means jazz". Hu & Downie (2007) studied mood labels and genre labels on AllMusic,
+epinions and Last.fm. Each genre was significantly linked to about 10 moods on average, and moods cut across
+genres, so the authors conclude that genre and mood are largely independent. Some links are typical, for
+example Soundtrack with "atmospheric", Easy Listening and New Age with "soothing", Folk with "earnest" and
+"wistful", and Latin with "spicy". Rentfrow et al. (2011) found that people's music preferences group into five
+factors that are not genres but mostly reflect emotional qualities.
+
+So the system fixes what the evidence supports: tempo, mode, energy and playing cues. Genre and instruments stay
+open. Claude chooses them within the three roles, and they must be able to play the cues. The creator's own
+words override everything. The soft acoustic house sound is a design choice, not a research finding.
+
+### Writing the prompt
+
+- **What a music prompt describes (related).** MusicCaps (Agostinelli et al., 2023) has 5.5k music clips with
+  written descriptions and aspect lists such as genre, mood, tempo and instrumentation. Each prompt here covers
+  the same aspects: style and instruments, mood and playing cues, tempo, energy over time.
+- **Keyword slots (related).** Liu & Chilton (2022) studied text-to-image prompts of the form "subject in the
+  style of style" over more than 5000 generations and derived design guidelines. Here, the spec part is fixed
+  across the three suggestions and only the style part changes.
+- **An attribute layer (related).** MuseCoco (Lu et al., 2023) turns text into musical attributes, then attributes
+  into music. The music spec is such an attribute layer, built in the other direction, from video to text.
+- **Closest prior pipeline (related).** Mozart's Touch (Li et al., 2024) captions images or video frames, has a
+  language model turn the captions into a music prompt, and generates with MusicGen, without training. This
+  pipeline adds measured timing, fixed rules for the numbers, and per-range editing.
+
+## Demo clips with mood changes
+
+Three 25-second excerpts from Blender open movies, chosen because the mood clearly changes within the clip. They
+are not in the repository because of their size. The frame scan that found them compared the two halves of every
+25-second window in motion, brightness and colour, then the candidates were checked by eye.
+
+| Clip | Source | What changes | What the analysis found |
+|---|---|---|---|
+| `spring_forest_to_dawn.mp4` | *Spring* (2019) 5:30–5:55, CC BY 4.0 | dark spirit forest, then a sunrise over a mountain meadow | scene valence −0.1 to +0.3, arousal 0.1 to 0.9; whole-clip mode "open" because the halves average out |
+| `sintel_sunset_to_anger.mp4` | *Sintel* (2010) 5:36–6:01, CC BY 3.0 | alarm, a still sunset, then a hard, determined stare and a dark landscape | scene valence −0.6, −0.1, −0.5, −0.6; minor; "sad" cues for the clip |
+| `bbb_glide_to_trap.mp4` | *Big Buck Bunny* (2008) 7:13–7:38, CC BY 3.0 | a playful glide, a fall, then a dark branch above a row of spikes | scene valence +0.3 down to −0.3; six energy changes; range 17–25 s gets its own accent and contrast ideas |
+
+Credit line for all three: © Blender Foundation, blender.org, under the licence above; excerpted, scaled,
+re-encoded, sound removed. To recreate them:
+
+```bash
+curl -L -o spring.webm "https://commons.wikimedia.org/wiki/Special:FilePath/Spring_-_Blender_Open_Movie.webm"
+curl -L -o sintel.ogv "https://commons.wikimedia.org/wiki/Special:FilePath/Sintel_movie_720x306.ogv"
+curl -L -o bbb.zip https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4.zip && unzip bbb.zip
+enc="-an -c:v libx264 -crf 22 -pix_fmt yuv420p -movflags +faststart"
+ffmpeg -ss 330 -t 25 -i spring.webm -vf scale=1280:-2 $enc spring_forest_to_dawn.mp4
+ffmpeg -ss 336 -t 25 -i sintel.ogv -vf scale=1280:-2 $enc sintel_sunset_to_anger.mp4
+ffmpeg -ss 433 -t 25 -i BigBuckBunny_320x180.mp4 -vf scale=640:-2 $enc bbb_glide_to_trap.mp4
+```
 
 ## What is guaranteed, and what is not
 
@@ -250,12 +365,12 @@ The *Grounded* line in the Versions panel shows the result and the reason.
 | The same clip always gives the same spec | **Not guaranteed.** Step B is a language model. It runs once per loaded clip and the result is kept. |
 | The creator's words stay in a grounded instruction | **Checked** by the server, ignoring case and closing punctuation. On failure a template is used. |
 | A first-track prompt has the right tempo | **Checked once.** A stated bpm more than 6 off causes one retry, and the second answer is used as is. Not enforced when the creator typed an intent. |
-| Prompts state the right mode, arc and energy words | **Asked for, not checked.** |
+| Prompts state the right mode, arc, energy words and playing cues | **Asked for, not checked.** |
 | Suggestions quote real facts and sound different | **Asked for, not checked.** |
 | The music model does what the text says | **Not guaranteed.** |
 
-How much does step B vary? Three analyses of the sample clip through the Claude Code CLI gave the same tempo, mode,
-energy arc and density each time. Mean valence moved between 0.60 and 0.63, the scene change between 3.0 and 3.2 s,
+How much does step B vary? Five analyses of the sample clip through the Claude Code CLI gave the same tempo, mode,
+energy arc and density each time. Mean valence moved between 0.56 and 0.63, the scene change between 3.0 and 3.2 s,
 and the event wording changed. This is one easy clip, so it is an illustration, not a reliability test.
 
 **Which Claude.** The Anthropic API at temperature 0 if a key is set, otherwise the logged-in Claude Code CLI, which
@@ -282,6 +397,8 @@ With `--engine stability`, prompts and the current track or hum also go to Stabi
   if there is room.
 - **Camera movement counts as motion.** A shaky clip looks more energetic. The `camera` field helps to spot this.
 - **One visual beat is assumed.** Without a clear repetition, tempo comes from arousal.
+- **A clip that changes mood averages out.** Whole-clip mode and cues come from the clip's mean, so a dark-to-bright
+  clip can come out "open" (the *Spring* demo). Range suggestions use the range's own mood and cues.
 - **Colour is a weak mood cue.** The formulas come from colour samples, not video, so colour has a small weight.
 - **The hum must be one voice.** Chords, noise or very short hums give low confidence. A hum cannot guide a range edit.
 
@@ -325,6 +442,7 @@ Hanjalic & Xu also use sound energy. It is left out because these clips usually 
 | mean arousal | density | < ⅓ sparse, < ⅔ medium, else full | motion speed and note density: Di et al. (2021) |
 | brightness, warmth | words | brightness 0.5; warmth above 0.52 warm, below 0.48 cool | brightness and pleasure: Valdez & Mehrabian (1994) |
 | range vs clip mean | "brighter", "darker", "calmer", "more agitated" | difference > 0.15 (`MOOD_SHIFT`) | design choice |
+| mean valence and arousal (clip or range) | playing cues (`CUES`) | quadrant by valence beyond ±0.3 and arousal ≥ 0.5 (`CUE_AROUSAL`) | Eerola, Friberg & Bresin (2013), Table 3; only cues where prediction and result agree. The 0.5 split is a design choice (0.5 = ordinary activity on the step B anchors) |
 
 ### Hum
 
@@ -337,7 +455,7 @@ Hanjalic & Xu also use sound energy. It is left out because these clips usually 
 
 | Part | File | Functions | Route |
 |---|---|---|---|
-| A, C | `video_features.py` | `low_level`, `fuse`, `music_spec`, `facts_for_range` | `POST /analyze` |
+| A, C | `video_features.py` | `low_level`, `fuse`, `music_spec`, `expressive_cues`, `facts_for_range` | `POST /analyze` |
 | B | `server.py` | `describe` | `POST /analyze` |
 | D, first track | `server.py` | `write_prompts`, `template_prompt` | `POST /suggest` |
 | D, range | `server.py`, `video_features.py` | `suggest_edit`, `augment`, `template_edit_suggestions`, `template_instruction` | `POST /suggest_edit`, `POST /augment` |
@@ -345,19 +463,30 @@ Hanjalic & Xu also use sound energy. It is left out because these clips usually 
 
 ## References
 
+- Agostinelli, A., Denk, T. I., Borsos, Z., Engel, J., Verzetti, M., Caillon, A., Huang, Q., Jansen, A., Roberts, A., Tagliasacchi, M., Sharifi, M., Zeghidour, N., & Frank, C. (2023). MusicLM: Generating music from text. arXiv:2301.11325.
 - Chion, M. (1994). *Audio-vision: Sound on screen* (C. Gorbman, Trans.). Columbia University Press.
 - Cohen, A. J. (2001). Music as a source of emotion in film. In P. N. Juslin & J. A. Sloboda (Eds.), *Music and emotion: Theory and research* (pp. 249–272). Oxford University Press.
 - Cook, N. (1998). *Analysing musical multimedia*. Oxford University Press.
 - Davis, A., & Agrawala, M. (2018). Visual rhythm and beat. *ACM Transactions on Graphics, 37*(4), 122. (SIGGRAPH 2018)
 - Di, S., Jiang, Z., Liu, S., Wang, Z., Zhu, L., He, Z., Liu, H., & Yan, S. (2021). Video background music generation with controllable music transformer. *ACM Multimedia 2021*. arXiv:2111.08380.
 - Dow, S. P., Glassco, A., Kass, J., Schwarz, M., Schwartz, D. L., & Klemmer, S. R. (2010). Parallel prototyping leads to better design results, more divergence, and increased self-efficacy. *ACM Transactions on Computer-Human Interaction, 17*(4), 18.
+- Eerola, T., & Vuoskoski, J. K. (2011). A comparison of the discrete and dimensional models of emotion in music. *Psychology of Music, 39*(1), 18–49.
+- Eerola, T., Ferrer, R., & Alluri, V. (2012). Timbre and affect dimensions: Evidence from affect and similarity ratings and acoustic correlates of isolated instrument sounds. *Music Perception, 30*(1), 49–70.
+- Eerola, T., Friberg, A., & Bresin, R. (2013). Emotional expression in music: Contribution, linearity, and additivity of primary musical cues. *Frontiers in Psychology, 4*, 487.
 - Gabrielsson, A., & Lindström, E. (2010). The role of structure in the musical expression of emotions. In P. N. Juslin & J. A. Sloboda (Eds.), *Handbook of music and emotion* (pp. 367–400). Oxford University Press.
 - Hanjalic, A., & Xu, L.-Q. (2005). Affective video content representation and modeling. *IEEE Transactions on Multimedia, 7*(1), 143–154.
 - Hevner, K. (1936). Experimental studies of the elements of expression in music. *American Journal of Psychology, 48*(2), 246–268.
+- Hu, X., & Downie, J. S. (2007). Exploring mood metadata: Relationships with genre, artist and usage metadata. *Proceedings of ISMIR 2007*, 67–72.
 - Husain, G., Thompson, W. F., & Schellenberg, E. G. (2002). Effects of musical tempo and mode on arousal, mood, and spatial abilities. *Music Perception, 20*(2), 151–171.
+- Juslin, P. N., & Laukka, P. (2003). Communication of emotions in vocal expression and music performance: Different channels, same code? *Psychological Bulletin, 129*(5), 770–814.
 - Kang, J., Poria, S., & Herremans, D. (2024). Video2Music: Suitable music generation from videos using an Affective Multimodal Transformer model. *Expert Systems with Applications, 249*, 123640.
 - Krumhansl, C. L., & Kessler, E. J. (1982). Tracing the dynamic changes in perceived tonal organization in a spatial representation of musical keys. *Psychological Review, 89*(4), 334–368.
+- Li, J., Xu, T., Chen, X., Yao, X., & Liu, S. (2024). Mozart's Touch: A lightweight multi-modal music generation framework based on pre-trained large models. arXiv:2405.02801.
 - Lipscomb, S. D., & Kendall, R. A. (1994). Perceptual judgment of the relationship between musical and visual components in film. *Psychomusicology, 13*, 60–98. (Some records date this 1996.)
+- Liu, V., & Chilton, L. B. (2022). Design guidelines for prompt engineering text-to-image generative models. *Proceedings of CHI 2022*. doi:10.1145/3491102.3501825.
+- Lu, P., Xu, X., Kang, C., Yu, B., Xing, C., Tan, X., & Bian, J. (2023). MuseCoco: Generating symbolic music from text. arXiv:2306.00110.
 - Marks, J., Andalman, B., Beardsley, P. A., Freeman, W., Gibson, S., Hodgins, J., Kang, T., Mirtich, B., Pfister, H., Ruml, W., Ryall, K., Seims, J., & Shieber, S. (1997). Design Galleries: A general approach to setting parameters for computer graphics and animation. *SIGGRAPH 1997*, 389–400.
+- Rentfrow, P. J., Goldberg, L. R., & Levitin, D. J. (2011). The structure of musical preferences: A five-factor model. *Journal of Personality and Social Psychology, 100*(6), 1139–1157.
+- Russell, J. A. (1980). A circumplex model of affect. *Journal of Personality and Social Psychology, 39*(6), 1161–1178.
 - Schubert, E. (2004). Modeling perceived emotion with continuous musical features. *Music Perception, 21*(4), 561–585.
 - Valdez, P., & Mehrabian, A. (1994). Effects of color on emotions. *Journal of Experimental Psychology: General, 123*(4), 394–409.

@@ -45,7 +45,7 @@
   <path d="M534 248H768" stroke="#d0d7de" stroke-width="1.5"/>
   <text x="534" y="274" class="s">Tempo</text><text x="768" y="274" class="b" text-anchor="end">120 bpm</text>
   <text x="534" y="300" class="s">Mode</text><text x="768" y="300" class="b" text-anchor="end">major</text>
-  <text x="534" y="326" class="s">Density</text><text x="768" y="326" class="b" text-anchor="end">medium</text>
+  <text x="534" y="326" class="s">Playing</text><text x="768" y="326" class="b" text-anchor="end">high, staccato</text>
   <text x="534" y="358" class="s">Energy</text>
   <path d="M606 388V360H703V344H768V388Z" fill="#cfe0fd" stroke="#2f6fed" stroke-width="2"/>
   <text x="654" y="380" class="s m">level 3</text><text x="736" y="380" class="s m">4</text>

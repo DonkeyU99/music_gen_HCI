@@ -47,6 +47,26 @@ LEVEL_WORDS = {1: "sparse and quiet", 2: "soft and laid back", 3: "a steady groo
 DENSITY_WORDS = {"sparse": "sparse arrangement, few instruments", "medium": "moderate arrangement",
                  "full": "full arrangement, layered instruments"}
 
+# Expressive cues per emotion quadrant (valence sign x arousal), from Eerola, Friberg & Bresin (2013), Table 3:
+# predictions after Juslin & Scherer (2005), checked against their listening results. Only cues where the
+# prediction and the result agree are kept (register is dropped for "tense" and "peaceful", where they disagree).
+# Tempo and mode are not here: the tempo and mode rules already set them.
+CUE_AROUSAL = 0.5                   # arousal at or above this is the "active" half (0.5 = ordinary activity on the stage B anchors)
+CUES = {"happy": "high register, detached staccato playing",
+        "tense": "strong dynamics, brighter and sharper timbre such as brass or bowed strings",
+        "sad": "low register, soft dynamics, legato playing, dark timbre",
+        "peaceful": "soft dynamics, legato playing, soft dull timbre such as flute or felt piano",
+        "active": "detached staccato playing",                # valence unclear: only the cues shared by happy and tense
+        "calm": "soft dynamics, legato playing"}              # valence unclear: only the cues shared by sad and peaceful
+
+
+def expressive_cues(valence, arousal):
+    """{"emotion", "words"} for a valence (-1..1) and arousal (0..1); valence within MODE_T of 0 counts as unclear."""
+    active = arousal >= CUE_AROUSAL
+    emotion = ("happy" if active else "peaceful") if valence > MODE_T else ("tense" if active else "sad") if valence < -MODE_T \
+        else ("active" if active else "calm")
+    return {"emotion": emotion, "words": CUES[emotion]}
+
 
 # ------------------------------------------------------------------------------------------------------
 # Stage A: low-level features
@@ -303,7 +323,7 @@ def music_spec(low, vlm=None):
     return {"bpm": bpm, "bpm_source": bpm_src, "mode": mode, "valence": v, "arousal": a,
             "brightness": "bright" if np.mean(low["brightness"]) > 0.5 else "dark",
             "warmth": "warm" if np.mean(low["warmth"]) > 0.52 else "cool" if np.mean(low["warmth"]) < 0.48 else "neutral",
-            "arc": arc, "hits": hits, "sections": bounds, "density": density,
+            "arc": arc, "hits": hits, "sections": bounds, "density": density, "cues": expressive_cues(v, a),
             "scenes": [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "description": s.get("description", ""),
                         "valence": float(s.get("valence", g.get("valence", 0))), "arousal": float(s.get("arousal", g.get("arousal", 0.5)))}
                        for s in (vlm or {}).get("segments", [])],
@@ -342,6 +362,7 @@ def facts_for_range(spec, start, end):
             "hits": [{"t": h["t"], "at": round(h["t"] - start, 1), "event": h["event"], "build_from": h["build_from"]} for h in hits],
             "cuts": [round(c, 1) for c in cuts], "bpm": spec["bpm"], "mode": spec["mode"], "scenes": scenes,
             "range_valence": round(rv, 2), "range_arousal": round(ra, 2), "clip_valence": spec["valence"], "clip_arousal": spec["arousal"],
+            "cues": expressive_cues(rv, ra),
             "mood_shift": " and ".join(shift)}
 
 
