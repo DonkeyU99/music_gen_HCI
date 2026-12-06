@@ -56,12 +56,12 @@ the criterion is read. Before the main study:
 
 | Proposal | What the results say | What this branch does |
 |---|---|---|
-| **RQ**: can a timeline-based iterative editing interface help non-musician creators make music that fits their video and its key moments, and feel more able to steer it, than naive prompting [S p5] | Supported in part. Non-musicians used range edits only and liked the editor (findings 2, 7). Steering was the weak point: 3.3 and 3.4 [R p1]. | Aims at steering. It says up front what the model cannot do, catches repeated requests, and points to *How much to change* when an edit did not do what was asked. |
+| **RQ**: can a timeline-based iterative editing interface help non-musician creators make music that fits their video and its key moments, and feel more able to steer it, than naive prompting [S p5] | Supported in part. Non-musicians used range edits only and liked the editor (findings 2, 7). Steering was the weak point: 3.3 and 3.4 [R p1]. | Aims at steering. It says up front what the model cannot do, and when a request is repeated on the same part it suggests raising *How much to change*. |
 | **G1** the creator supplies the seed (video plus words) [S p6] | Writing the feeling first helped non-musicians (6.3), but Korean input was lost: P26 skipped the suggestions because they were in English, and P14 typed in Korean. | Korean is translated to English before it reaches the music model. |
 | **G2** adjust, don't regenerate: select a range and only that part changes [S p6] | Most people preferred range edits (5 of 8). Tempo and key requests do not fit a range edit. | C3 stays range-only. Tempo and key requests get an explanation and an alternative within the range. |
 | **G3** make the choice visible: which range changed, what changed, why, revertible [S p6] | "Compare" helped non-musicians (6.0). People wanted to compare versions side by side and to see the slider before typing. | Compare switches at the same moment. *How much to change* comes first. Every turn can be rated ("Did it do what you asked?"). |
-| **Conditions**: main comparison C2 vs C3; same model, initial input and playback; C2 and C3 share the version review controls [S p17–p18] | Only C3 was used in this study, so it says nothing yet about C2 vs C3. | The warnings apply to the words of every condition. The rating and Compare apply to C2 and C3 alike. The pink hint belongs to the C3 slider. |
-| **Measures**: fit to video, music quality, satisfaction and control, revision process from the edit history [S p22]; trace each revision against the requested change [S p23] | The edits' compliance was the weak point. | The log now has a per-turn rating (`edit_rating`), the request check (`request_check`, `check`), repeated requests (`repeatOf`) and the hint (`change_hint`, `change_hint_apply`). |
+| **Conditions**: main comparison C2 vs C3; same model, initial input and playback; C2 and C3 share the version review controls [S p17–p18] | Only C3 was used in this study, so it says nothing yet about C2 vs C3. | The warnings apply to the words of every condition. The rating and Compare apply to C2 and C3 alike. |
+| **Measures**: fit to video, music quality, satisfaction and control, revision process from the edit history [S p22]; trace each revision against the requested change [S p23] | The edits' compliance was the weak point. | The log now has a per-turn rating (`edit_rating`), the request check (`request_check`, `check`), and repeated requests (`repeatOf`). |
 
 **Conclusion.** The results support the premise: people want to change a part, not everything. They also show
 that it fails when the edit does not do what was asked. This branch targets that without changing what each
@@ -72,15 +72,14 @@ condition can do.
 | Finding | Change | Where |
 |---|---|---|
 | 1: requests the model cannot do [R p1, p7] | While the creator types, rules (Korean and English, no model call) mark requests the model **cannot do**, each with something it can do instead: a voice or scream, sound effects, music on every step, silence, and mixing such as a 120 Hz boost or volume. They also mark requests that belong to the **whole track** (tempo, key) and explain that a range keeps them so its edges join. In C3 this happens under the range's words; in every condition, under the seed's words. | `edit_requests.py` (`classify`); `POST /classify_edit`; page: `checkText`, `renderReq`, `renderSeedReq` |
-| 1: edits that did not change enough, repeats (P23, P26) | Every C3 edit and C2 retake can be rated 1–5 ("Did it do what you asked?"). After a rating of 1–2, or when the same request comes again on the same part, **How much to change glows pink** while it is below 80%. A button raises it to 80%, and after a low rating it also fills in the same request and range again. The default stays 50%: the creator decides. There is no glow for requests the model cannot do at all. | page: `rateRow`, `repeats`, `changeHintReason`, `renderChangeHint` |
+| 1: edits that did not change enough, repeats (P23, P26) | When the same request comes again on the same part, a line under the words says so and, while *How much to change* is below 80%, suggests raising it. It counts as "the same request" when an earlier model edit on the way to this version covers more than half of the shorter range, and when at least half of the shorter request's own words appear in the other. Filler and generic words ("more", "fit", "잘", "어울리게", "하기") do not count. The default stays 50%: the creator decides. Every C3 edit and C2 retake can also be rated 1–5 ("Did it do what you asked?") for the analysis. | page: `repeats`, `similar`, `renderReq`, `rateRow` |
 | 1: contradictory edit prompts (found in the follow-up) | An edit prompt was `<instruction>. In the style of: <the whole v1 prompt>`, energy, times and scene included: "loud horns ... soft dynamics ... from 16 s". The grounding step (`/augment`) now also returns `style`: the seed's genre, instruments, tempo and key only, with nothing that contradicts the request. A rule-based version is used without a model. | `server.edit_style`, `augment`; page: `serverBackend.edit` |
 | 3, 5: Korean (P14, P26) | Korean reaches the music model in English: translated by the language model (cached), or by a small glossary without one. This covers scripts, range words and every prompt sent to `/generate`, `/edit` and `/hum`. | `server.to_english`, `ENGLISH`; `edit_requests.gloss` |
 | 8: slider order and name (P24) | *How much to change* comes before the words. "How it comes in" (4.9, the least clear slider) is now "Edges: how the new part joins the music around it" (Smooth join ↔ Sharp switch). | `index.html` edit card |
 | 8: compare (P23) | While one version plays, *Compare* switches to the other at the same moment. | page: `listen` |
 | 8: silent playback (P21) | If the audio clock stops for 1.5 s while playing, the page starts a new AudioContext at the same position. After three failures it stops and says so. | page: `watchdog` |
 
-New log events: `request_check`, `use_instead`, `edit_rating`, `change_hint`, `change_hint_apply`,
-`compare_switch`, `audio_stall`, `audio_state`. On `edit`: `style`, `check`, `repeatOf`. Exported versions carry
+New log events: `request_check`, `use_instead`, `edit_rating`, `compare_switch`, `audio_stall`, `audio_state`. On `edit`: `style`, `check`, `repeatOf`. Exported versions carry
 `rating`. Nothing was renamed or removed. Tests: `tests/test_formative_1.py`.
 
 ## 5. Follow-up checks, and what was left out
@@ -107,7 +106,7 @@ whole-track method scored 1–2: one generation, parts cut at the scene changes,
 ensemble. Starting from a first take whose beginning fit, two C3 range edits after the fall scored **5 and 4**.
 These used the current edit method (audio-to-audio from the original) at the strongest setting. Making the range
 fresh and splicing it in scored 2 and 2. This supports the premise on the hardest clip, and it is why this branch
-keeps the edit method and points to a stronger setting.
+keeps the edit method and suggests a stronger setting when a request is repeated.
 
 **Left out of this branch** (on `feat/formative-1-fixes` if wanted later):
 

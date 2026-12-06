@@ -146,8 +146,8 @@ class PageLogicTest(unittest.TestCase):
     def setUp(self):
         self.js = quickjs.Context()
         self.js.eval("\n".join(["const S = {versions: []}; const DOM = {change: {value: '50'}, instr: {value: ''}}; const $ = id => DOM[id];",
-                                *[cut(n, "const") for n in ("KO", "CHECKS", "FILLER", "wordSet", "overlaps", "repeats", "chainOf", "CHANGE_HINT")],
-                                cut("similar"), cut("changeHintReason")]))
+                                *[cut(n, "const") for n in ("KO", "CHECKS", "FILLER", "wordSet", "overlaps", "repeats", "chainOf")],
+                                cut("similar")]))
         self.js.eval("""S.versions = [{id: 'v1', kind: 'generate'}, {id: 'v2', kind: 'edit', parent: 0, range: [10, 15], prompt: 'add a scream here'},
                                       {id: 'v3', kind: 'edit', parent: 1, range: [11, 16], prompt: 'add a scream'}]; S.sel = [10, 15];""")
 
@@ -163,21 +163,10 @@ class PageLogicTest(unittest.TestCase):
         self.assertEqual(ids("지팡이 내려칠때, 잘 어울리게 하기.", 10, 15), "v2")      # the same words again
         self.assertEqual(ids("토끼 나올때 잘 어울리게 하기", 10, 15), "")             # only generic words shared
 
-    def test_when_how_much_to_change_glows(self):
-        reason = lambda: self.js.eval("String(changeHintReason(S.versions[1]))")
-        self.js.eval("S.versions[1].prompt = 'creepy tiptoe'")
-        self.assertEqual(reason(), "null")                                               # not rated yet
-        self.js.eval("S.versions[1].rating = 2"); self.assertEqual(reason(), "rating")
-        self.js.eval("DOM.change.value = '80'"); self.assertEqual(reason(), "null")      # already high
-        self.js.eval("DOM.change.value = '50'; S.versions[1].rating = 4"); self.assertEqual(reason(), "null")
-        self.js.eval("DOM.instr.value = 'more creepy tiptoe please'"); self.assertEqual(reason(), "repeat")
-        self.js.eval("DOM.instr.value = ''; S.versions[1].rating = 1; CHECKS['creepy tiptoe'] = {cannot: [{kind: 'voice'}]}")
-        self.assertEqual(reason(), "null")                                               # more change cannot help
-
 
 class PageTest(unittest.TestCase):
     def test_page_uses_the_route_and_logs(self):
-        for s in ("/classify_edit", "edit_rating", "change_hint", "audio_stall", "compare_switch", 'id="changeBox"', "style: g && g.style"):
+        for s in ("/classify_edit", "edit_rating", "audio_stall", "compare_switch", "style: g && g.style"):
             self.assertIn(s, PAGE)
 
     def test_how_much_to_change_comes_before_the_instruction(self):           # P24 saw the slider too late

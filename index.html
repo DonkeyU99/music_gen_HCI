@@ -63,12 +63,6 @@ section.on{display:flex}
 .req .w{color:var(--warn)}
 .req .i{color:var(--muted)}
 .req button{padding:4px 10px;font-size:12.5px}
-@keyframes glowPink{0%,100%{box-shadow:0 0 0 0 rgba(236,72,153,0)}50%{box-shadow:0 0 0 6px rgba(236,72,153,.35)}}
-.slider.hint{border-radius:10px;padding:6px 8px;margin-left:-8px;margin-right:-8px;background:#fdf2f8;animation:glowPink 1.4s ease-in-out infinite}
-.slider.hint .hd{color:#db2777}
-.slider.hint input[type=range]{accent-color:#db2777}
-.hintNote{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:12.5px;color:#db2777}
-.hintNote button.link{color:#db2777;font-weight:600}
 .rate{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}
 .rate button{padding:2px 9px;font-size:12.5px;min-width:30px}
 .slider .hd{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600}
@@ -202,11 +196,10 @@ section.on{display:flex}
         <h3 id="editTitle">Change a part</h3>
         <div class="range"><button class="pill" id="rangePill"></button><button class="pill" id="wholeBtn">Whole clip</button>
           <button class="link" id="clearSel">Clear</button></div>
-        <div class="slider" id="changeBox">
+        <div class="slider">
           <div class="hd">How much to change <span id="changeVal"></span></div>
           <input type="range" id="change" min="0" max="100" value="50">
           <div class="ends"><span>A little</span><span>A lot</span></div>
-          <div class="hintNote" id="changeHint" hidden></div>
         </div>
         <textarea id="instr" rows="2" style="margin-top:10px" placeholder="What should change here?"></textarea>
         <div class="req" id="reqNote"></div>
@@ -949,35 +942,9 @@ function renderReq(canEdit) {
     box.append(line);
   }
 }
-// How much to change glows pink when an edit did not do what was asked (rated 1-2) or the same request comes again,
-// while it is below CHANGE_HINT. Formative study 1: "the range changed the way I wanted" 3.3/7 and requests repeated
-// 2-5 times; the slider itself was understood (5.9/7) but seen late (P24). It only points; the creator moves it. Not
-// for requests the model cannot do at all (a voice, a sound effect): more change does not help there.
+// The repeat line suggests raising How much to change while it is below this (formative study 1: "the range changed
+// the way I wanted" 3.3/7, requests repeated 2-5 times; the slider was understood, 5.9/7, but seen late by P24)
 const CHANGE_HINT = 80;
-function changeHintReason(v) {
-  if (!v || +$('change').value >= CHANGE_HINT) return null;
-  const text = $('instr').value.trim();
-  if (S.sel && text && repeats(v, S.sel, text).length) return 'repeat';
-  const cannot = CHECKS[v.prompt] && CHECKS[v.prompt].cannot.length;
-  return v.kind === 'edit' && v.rating && v.rating <= 2 && !cannot ? 'rating' : null;
-}
-function renderChangeHint(v, canEdit) {
-  const why = canEdit ? changeHintReason(v) : null, box = $('changeHint'), ko = KO($('instr').value || v.prompt);
-  $('changeBox').classList.toggle('hint', !!why); box.hidden = !why; box.textContent = '';
-  if (!why) return;
-  if (S.hintShown !== `${v.id}:${why}`) { S.hintShown = `${v.id}:${why}`; log('change_hint', {version: v.id, reason: why, change: +$('change').value}); }
-  const again = why === 'rating' && !$('instr').value.trim();   // nothing typed yet: offer the same request once more
-  box.append(why === 'rating' ? (ko ? `${v.id}이 원한 대로 안 바뀌었다면 더 크게 바꿔 보세요.` : `If ${v.id} did not change the way you asked, let it change more.`)
-                              : (ko ? '같은 요청을 다시 하고 있어요. 더 크게 바꿔 보세요.' : 'The same request again: let it change more.'));
-  const b = el('button', 'link', ko ? `${CHANGE_HINT}%로 올리기${again ? ' · 같은 요청 다시' : ''}` : `Raise to ${CHANGE_HINT}%${again ? ' · same request again' : ''}`);
-  b.onclick = () => {
-    log('change_hint_apply', {version: v.id, reason: why, from: +$('change').value, to: CHANGE_HINT, refilled: again});
-    $('change').value = CHANGE_HINT;
-    if (again) { $('instr').value = v.prompt; S.sel = [...v.range]; checkRequest(); }
-    ui();
-  };
-  box.append(b);
-}
 function rateRow(v) {   // per turn: did the change do what was asked (1 not at all .. 5 exactly); C2 and C3 alike
   const row = el('div', 'rate'); row.append(el('span', '', 'Did it do what you asked?'));
   for (let k = 1; k <= 5; k++) {
@@ -1167,7 +1134,6 @@ function renderVersion(v, canEdit) {
   renderEditSugg();
   if (canEdit) checkRequest();
   renderReq(canEdit);
-  renderChangeHint(v, canEdit);
   $('abruptVal').textContent = joinWord($('abrupt').value / 100); $('changeVal').textContent = changeWord($('change').value / 100);
   $('edit').disabled = !canEdit || !selOk;
   $('edit').textContent = selOk ? `Regenerate ${whole ? 'whole clip' : span(sel)} → ${nextId()}` : 'Pick a part first';
