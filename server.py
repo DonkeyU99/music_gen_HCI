@@ -25,12 +25,15 @@
     POST /suggest_edit {analysis, range:[s, e], seed_prompt, words?} -> {suggestions:[{instruction, why}], source}
         Three edit instructions for the selected range: they start from the creator's typed `words`, and the facts of
         the range fit them (from the facts alone without words).
+    POST /classify_edit {instruction} -> {cannot, whole, korean}   rule-based, no model (edit_requests.py): requests
+        the model cannot do (voice, sound effects, beat sync, silence, mixing) and requests about the whole track
     POST /analyze_hum (body: WAV of the hum) -> {bpm, bpm_conf, key, mode, mode_conf, ...}   numbers only, local
     POST /spec {spec, hum} -> {spec, summary}   the video spec with the hum's tempo and key applied where confident
 
     Language model for the Claude stages, in order: the Anthropic API when ANTHROPIC_API_KEY is set
     (ANTHROPIC_BASE_URL is honoured), else the locally logged-in Claude Code CLI (`claude -p`), else rule-based
-    templates. MUSIC_GEN_LLM=api|cli|none forces one of them (default: auto).
+    templates. MUSIC_GEN_LLM=api|cli|none forces one of them (default: auto). The music models read English only:
+    Korean prompts are translated (language model, cached; a small glossary without one) before they reach them.
 
 Engines (each runs in its own virtual environment, see scripts/):
     .ace/.venv/bin/python server.py                 ACE-Step 1.5, MIT, no login (default)
@@ -46,6 +49,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import numpy as np
 
+import edit_requests as er
 import hum_features as hf
 import video_features as vf
 
@@ -266,6 +270,11 @@ timing and a warm natural room. Do not use
 synths, synth bass, pads, EDM, electro, synth pop, drum machines, programmed or four-on-the-floor beats, risers,
 whooshes, glitch, distortion or heavy compression, and do not name them even to exclude them. High energy comes
 from fuller playing and more players, not from electronic or aggressive sounds."""
+# The music models read English only; in formative study 1 people wrote in Korean (P14) or skipped the suggestions
+# because they were in English (P26).
+ENGLISH = """
+Write everything that goes to the music model in English, even when the creator writes in Korean or another
+language: translate their words faithfully and keep every request in them."""
 SUGGEST_SYSTEM = """You help non-musician short-form video creators write the first text prompt for a text-to-music model.
 You get the creator's rough intent (it may be empty) and frames sampled evenly from their clip, each with a timestamp.
 Propose 3 alternative prompts that differ in a meaningful way (for example mood, energy arc or instrumentation), so the creator can choose.
@@ -273,7 +282,7 @@ Each prompt: instrumental, at most 40 words, with its 2 to 6 main instruments al
 No artist names, no lyrics. End each prompt with one short clause of at most 12 words, "for a scene of ...", saying who is on screen and
 what they do; it tells the music model the context. Name no sound effects (no roars, footsteps or crowd noise).
 For each, give a "why" of at most 20 words that points at what you saw (cite timestamps) and at the creator's intent.
-If the intent conflicts with the visuals, follow the intent and say so. If there are no frames, rely on the intent alone and say so.""" + SOUND
+If the intent conflicts with the visuals, follow the intent and say so. If there are no frames, rely on the intent alone and say so.""" + ENGLISH + SOUND
 SUGGEST_TOOL = {
     "name": "propose_prompts", "description": "Return the alternative music prompts.",
     "input_schema": {"type": "object", "required": ["suggestions"], "properties": {"suggestions": {
@@ -345,6 +354,33 @@ def claude_cli(system, tool, content):
     if res.get("is_error") or "structured_output" not in res:
         raise RuntimeError(f"claude CLI: {str(res.get('result'))[:300]}")
     return res["structured_output"]
+
+
+TRANSLATE_SYSTEM = """Translate a short-form video creator's words about music into natural English for an instrumental
+text-to-music model. Keep every request and its meaning (moods, instruments, genres, more or less, times such as
+"0-5 s"); keep parts already in English as they are; add nothing and drop nothing. Comedy terms become their usual
+English equivalents (e.g. 슬랩스틱 -> slapstick, 예능 -> variety-show comedy)."""
+TRANSLATE_TOOL = {"name": "english", "description": "The English translation.",
+                  "input_schema": {"type": "object", "required": ["english"], "properties": {"english": {"type": "string"}}}}
+ENGLISH_CACHE = {}
+
+
+def to_english(text):
+    """The creator's text in English for the music model, which reads English only. Text without Hangul comes back as
+    it is. With a language model: a faithful translation (cached per text); without one, or if it fails: the
+    English words of a small glossary (edit_requests.gloss)."""
+    t = (text or "").strip()
+    if not er.has_korean(t):
+        return t
+    if t not in ENGLISH_CACHE:
+        out = None
+        if has_llm():
+            try:
+                out = claude(TRANSLATE_SYSTEM, TRANSLATE_TOOL, [{"type": "text", "text": t}], max_tokens=300)["english"].strip()
+            except Exception:
+                out = None
+        ENGLISH_CACHE[t] = out if out and not er.has_korean(out) else er.gloss(t)
+    return ENGLISH_CACHE[t]
 
 
 def suggest(req):
@@ -442,7 +478,7 @@ repeat the tempo or the key moments in "why", they are the same for all three. I
 three follow it and differ in instrumentation and production. All three also carry the spec's expressive cues
 (register, dynamics, articulation, timbre) in their own words, after the rule above. If the
 tempo or key comes from the creator's own hum, every prompt states both (e.g. "100 bpm, A minor"): the track will
-be generated from that hum and must not fight it.""" + SOUND
+be generated from that hum and must not fight it.""" + ENGLISH + SOUND
 
 COMPOSE_SYSTEM = """You write the final script that an instrumental text-to-music model receives for a short-form video, for
 a non-musician creator. It is made at every Generate (the first take and every later whole-track take). You get, in
@@ -469,7 +505,7 @@ happens on screen at that time ("soft as she walks in, building as the crowd tur
 the energy words given; end with one clause of at most 12 words, "for a scene of ...", saying who is on screen and
 what they do. No artist names, no lyrics, no sound effects. If the tempo or key comes from the creator's own hum,
 state both. In "why" (at most 25 words) say what you kept from the creator and what you took from the video (cite a
-time).""" + SOUND
+time).""" + ENGLISH + SOUND
 COMPOSE_TOOL = {
     "name": "write_script", "description": "Return the one final script for the music model.",
     "input_schema": {"type": "object", "required": ["script", "why"], "properties": {
@@ -489,7 +525,12 @@ Rewrite it as ONE instruction for the music model:
   down their words (if they ask for busier, do not say settle or calm down). Use the on-screen events only to time
   accents, builds and drops that serve what the creator asked for.
 - Add no genre, tempo or instruments unless the creator asked.
-- If nothing on screen helps, return the creator's words alone.""" + VERIFY
+- If nothing on screen helps, return the creator's words alone.
+Also return "style": what the range must keep from the seed prompt so it still joins the track: its genre, its
+instruments and its tempo and key (e.g. "cinematic chamber orchestra with strings, French horn, harp and timpani,
+98 bpm"), at most 18 words. Leave out every energy, dynamics, timing and scene word of the seed (no "soft dynamics",
+no "from 12 s", no "for a scene of"): they describe the whole track, and the music model only hears this range. Never
+keep a word that contradicts the creator's words, and add the instrument they ask for if the seed lacks it.""" + VERIFY + ENGLISH
 EDIT_SUGGEST_SYSTEM = """A creator selected a time range of a generated music track for a short video and wants that range to sound
 clearly different from the rest of the track, for a reason that comes from the video. You get the seed prompt
 the whole track was made from and the RANGE FACTS: what is on screen in the range, key moments with their seconds
@@ -504,7 +545,7 @@ Propose exactly 3 edit instructions (at most 16 words each, plain words a non-mu
   expressive cues.
 No tempo, no key. Each gets a one-sentence "why" that quotes the fact it uses (the on-screen thing, the second,
 or the mood difference) and says how the result will differ from the seed. Make the difference through
-instrument, register, density, silence or playing style.""" + VERIFY + SOUND
+instrument, register, density, silence or playing style.""" + VERIFY + ENGLISH + SOUND
 EDIT_WORDS_FIRST = """
 THE CREATOR'S WORDS for this range come first: they typed what should change here before asking for ideas. All
 three ideas start from those words and keep every concrete request in them (an instrument, a mood, more or less, a
@@ -525,7 +566,8 @@ EDIT_SUGGEST_TOOL = {
 AUGMENT_TOOL = {
     "name": "ground_instruction", "description": "The grounded instruction.",
     "input_schema": {"type": "object", "required": ["instruction", "used_facts", "why"], "properties": {
-        "instruction": {"type": "string"}, "used_facts": {"type": "array", "items": {"type": "string"}}, "why": {"type": "string"}}}}
+        "instruction": {"type": "string"}, "used_facts": {"type": "array", "items": {"type": "string"}}, "why": {"type": "string"},
+        "style": {"type": "string", "description": "genre, instruments, tempo and key to keep from the seed; no energy, dynamics, timing or scene words"}}}}
 
 
 SHEETS = {}        # sha256 of a clip -> (step, sheets): its contact sheets, kept so the prompt writer can look at them too
@@ -718,7 +760,7 @@ def write_prompts(analysis, intent, duration):
     clip's contact sheets (if the server still has them for analysis["clip_id"]); validated for tempo."""
     spec = analysis["spec"]
     if not has_llm():
-        return {"suggestions": template_prompt(spec, intent), "source": "template"}
+        return {"suggestions": template_prompt(spec, to_english(intent)), "source": "template"}
     sheets = SHEETS.get(analysis.get("clip_id") or "")
     content = [{"type": "text", "text": f"THE CREATOR'S FEELING: {intent or '(none given: choose from the video)'}\n"
                                         f"Clip length: {duration:.0f} s.\nMUSIC SPEC:\n{spec_text(spec)}"}]
@@ -735,7 +777,7 @@ def write_prompts(analysis, intent, duration):
             s["style_text"] = style_part(s["prompt"])
         out.update(source="llm:" + llm_mode(), sheets=len(sheets[1]) if sheets else 0); return out
     except Exception as e:  # the model failed (not logged in, network): the rule-based prompts still work
-        t = template_prompt(spec, intent); t[0]["why"] += f" (language model unavailable: {str(e)[:120]})"
+        t = template_prompt(spec, er.gloss(intent) if er.has_korean(intent) else intent); t[0]["why"] += f" (language model unavailable: {str(e)[:120]})"
         return {"suggestions": t, "source": "template", "error": str(e)[:300]}
 
 
@@ -763,6 +805,8 @@ def compose(req):
     creator to read or edit before the music is made. Rule-based fallback without a model."""
     spec, words, feeling = req["analysis"]["spec"], (req.get("words") or "").strip(), (req.get("feeling") or "").strip()
     previous = (req.get("previous") or "").strip()
+    if not has_llm():   # the rule-based path reads English only
+        words, feeling = to_english(words), to_english(feeling)
     applied = vf.apply_preference(spec, vf.read_preference(f"{words} {feeling}"))["applied"]
     fallback = {"script": template_script(spec, words, feeling, previous), "source": "template",
                 "why": ("Rule-based: your new words, applied to the previous script" if previous else
@@ -819,7 +863,7 @@ def suggest_edit(req):
     and the range facts only fit them; without, they come from the range facts alone. Template fallback."""
     spec, (a, b), words = req["analysis"]["spec"], req["range"], (req.get("words") or "").strip()
     facts = vf.facts_for_range(spec, float(a), float(b))
-    fallback = {"suggestions": vf.template_edit_suggestions(facts, words), "source": "template", "facts": facts}
+    fallback = {"suggestions": vf.template_edit_suggestions(facts, words if has_llm() else to_english(words)), "source": "template", "facts": facts}
     if not has_llm():
         return fallback
     content = [{"type": "text", "text": (f"THE CREATOR'S WORDS for this range: {words}\n" if words else "")
@@ -831,11 +875,28 @@ def suggest_edit(req):
         fallback["error"] = str(e)[:300]; return fallback
 
 
+WHOLE_TRACK_WORDS = re.compile(r"\b(from|until|at)\s+\d+(\.\d+)?\s*s\b|for a scene of|\bdynamics\b|" + "|".join(map(re.escape, vf.LEVEL_WORDS.values())), re.I)
+
+
+def edit_style(seed):
+    """Rule-based "style" for a range edit: the seed's opening style part (genre, instruments) plus its tempo and key,
+    without the clauses that describe the whole track (energy words, times, the scene). The edit prompt used to carry
+    the whole seed: "loud horns ... In the style of: ... soft dynamics ... from 16 s ..." asked for both at once
+    (docs/formative_results_1.md)."""
+    head = style_part(seed) or seed.split(".")[0]
+    keep = [c.strip() for c in re.split(r",|;", head) if c.strip() and not WHOLE_TRACK_WORDS.search(c)]
+    tempo_key = re.findall(r"\d{2,3}\s*bpm|\b[A-G][#b]? (?:major|minor)\b|\b(?:major|minor) key\b", seed, re.I)
+    return ", ".join(dict.fromkeys(keep + tempo_key))
+
+
 def augment(req):
-    """Stage D for a range edit: the creator's words plus one grounded clause; template fallback."""
-    spec, (a, b), instr = req["analysis"]["spec"], req["range"], (req.get("instruction") or "").strip()
+    """Stage D for a range edit: the creator's words (in English) plus one grounded clause, and the style the range
+    keeps from the seed (`style`, used by the page instead of the whole seed prompt); template fallback."""
+    spec, (a, b), instr = req["analysis"]["spec"], req["range"], to_english(req.get("instruction") or "")
     facts = vf.facts_for_range(spec, float(a), float(b))
-    fallback = {"instruction": vf.template_instruction(instr, facts, req.get("role")), "used_facts": [json.dumps(facts)], "why": "rule-based wording of the range facts", "source": "template", "facts": facts}
+    style = edit_style(req.get("seed_prompt") or "")
+    fallback = {"instruction": vf.template_instruction(instr, facts, req.get("role")), "used_facts": [json.dumps(facts)], "why": "rule-based wording of the range facts",
+                "style": style, "source": "template", "facts": facts}
     if not has_llm():
         return fallback
     content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nCreator's words: {instr}\nRANGE FACTS:\n{fact_lines(facts)}"}] + range_frames(req, a, b)
@@ -845,6 +906,9 @@ def augment(req):
         out = claude(AUGMENT_SYSTEM, AUGMENT_TOOL, content, max_tokens=400)
         if instr and instr.lower().rstrip(" .!") not in out["instruction"].lower():  # closing punctuation may change
             return fallback
+        s = (out.get("style") or "").strip()
+        if not s or len(s.split()) > 25 or WHOLE_TRACK_WORDS.search(s):   # missing, too long or still describing the whole track
+            out["style"] = style
         out.update(source="llm:" + llm_mode(), facts=facts); return out
     except Exception as e:
         fallback["error"] = str(e)[:300]; return fallback
@@ -946,19 +1010,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(analyze_hum(body)).encode(), "application/json")
             if url.path == "/spec":
                 return self.send(200, json.dumps(merged_spec(json.loads(body))).encode(), "application/json")
+            if url.path == "/classify_edit":   # requests the model cannot do, requests about the whole track
+                return self.send(200, json.dumps(er.classify(json.loads(body).get("instruction", ""))).encode(), "application/json")
             if self.model is None:
                 return self.send(404, b"no music model loaded (started with --no-music)", "text/plain")
             with LOCK:
+                # every prompt reaches the model in English (a Korean script or instruction typed by hand, too)
                 if url.path == "/generate":
                     req = json.loads(body)
-                    audio, sr = self.model.generate(req["prompt"], float(req["duration"]))
+                    audio, sr = self.model.generate(to_english(req["prompt"]), float(req["duration"]))
                 elif url.path == "/edit":
                     audio, sr = read_wav(body)
-                    audio, sr = self.model.edit(audio, sr, q["prompt"], float(q["start"]), float(q["end"]),
+                    audio, sr = self.model.edit(audio, sr, to_english(q["prompt"]), float(q["start"]), float(q["end"]),
                                                 float(q.get("abrupt", 0)), float(q.get("change", 0.5)))
                 elif url.path == "/hum":
                     audio, sr = read_wav(body)
-                    audio, sr = self.model.from_audio(audio, sr, q["prompt"], float(q.get("follow", 0.5)))
+                    audio, sr = self.model.from_audio(audio, sr, to_english(q["prompt"]), float(q.get("follow", 0.5)))
                 else:
                     return self.send(404, b"not found", "text/plain")
             self.send(200, write_wav(audio, sr), "audio/wav", **{"X-Model": self.model.name})

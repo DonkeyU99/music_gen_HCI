@@ -65,9 +65,11 @@ Claude Code CLI(`claude`)를, 둘 다 없으면 규칙 기반 템플릿을 씁�
 1. **Seed:** 클립을 고르고(필수), **원하는 느낌**을 먼저 쓴 뒤 *✨ Turn into prompts for my clip*을 누르면
    그 느낌을 영상 분석과 콘택트 시트로 다듬은 프롬프트 3개가 나옵니다. 하나를 고르거나 직접 쓰고 **Generate v1 →**.
 2. **구간 바꾸기 (C3):** 영상 아래 파형 위를 드래그해 구간을 고릅니다. 양 끝을 잡아 늘리거나 가운데를 잡아
-   옮길 수 있고, *Loop selection*으로 그 순간을 반복해 들을 수 있습니다. 바꿀 내용을 쓰고 *How much to change*
-   (A little ↔ A lot), *How it comes in*(Blend in ↔ Cut in)을 정한 뒤 **Regenerate … → v2**를 누르면 그 구간만
-   다시 만들어집니다. 주황 삼각형은 영상에서 찾은 주요 순간입니다.
+   옮길 수 있고, *Loop selection*으로 그 순간을 반복해 들을 수 있습니다. *How much to change*(A little ↔ A lot)를
+   정하고 바꿀 내용을 쓴 뒤 *Edges*(Smooth join ↔ Sharp switch)를 정하고 **Regenerate … → v2**를 누르면 그 구간만
+   다시 만들어집니다. 주황 삼각형은 영상에서 찾은 주요 순간입니다. 쓰는 동안 모델이 못 하는 요청(목소리, 효과음,
+   무음, 믹싱 등)과 곡 전체에 속하는 요청(템포, 조성)을 알려 주고, 편집이 원한 대로 안 됐다고 평가하거나 같은
+   요청을 반복하면 *How much to change*가 분홍색으로 반짝입니다([formative_results_1.md](docs/formative_results_1.md)).
 3. **비교:** 윗줄이 이전 버전, 아랫줄이 새 버전이고 바뀐 부분은 파란색입니다. *Compare ▶ v1 / ▶ v2*로 들어보고,
    **← Back to v1**은 새 버전을 만들지 않고 v1으로 이동만 합니다(거기서 다시 편집 가능).
 4. **Done:** **Done with vN →** → **Use this track ✓**을 누르면 로그(JSON)가 저장되고 *Next clip*으로 다음 영상을 시작합니다.
@@ -159,10 +161,13 @@ study condition (C1/C2/C3; changing it starts a new project), the participant id
    strip, and the real waveform of the parent version above the current one, the changed part in blue. Click to
    jump. In C3, drag across the waveform to select a range, drag an edge to resize it, drag the middle to move
    it; *Loop selection* repeats it. On the right: what this version changed, then **Change a part**: the words,
-   quick words, *✨ Ideas for this part*, **How much to change** (*A little* to *A lot*) and **How it comes in**
-   (*Blend in* to *Cut in*), then **Regenerate a–b → vN**. Only the range is regenerated; the page splices the
-   model output back so the rest is sample-identical. *Compare ▶ v1 / ▶ v2* plays the changed region with a
-   second around it. **← Back to v1** moves to the parent version without making a new one; the next edit
+   **How much to change** (*A little* to *A lot*), the words (checked while typing for requests the model cannot do
+   and whole-track requests; see [formative_results_1.md](docs/formative_results_1.md)), quick words,
+   *✨ Ideas for this part* and **Edges** (*Smooth join* to *Sharp switch*), then **Regenerate a–b → vN**. Only the
+   range is regenerated; the page splices the model output back so the rest is sample-identical. Each edit (and
+   each C2 retake) can be rated "Did it do what you asked?" 1–5; after a 1–2 or a repeated request, *How much to
+   change* glows pink until it is at 80% or more. *Compare ▶ v1 / ▶ v2* plays the changed region with a second
+   around it; while one plays, the other button switches at the same moment. **← Back to v1** moves to the parent version without making a new one; the next edit
    branches from there. In C2 the right panel sends you back to the Seed to regenerate the whole track.
 3. **Done.** The final track with every changed part labelled and a short summary. **Use this track ✓** logs
    `accept` and downloads the log; *Next clip* starts the next video.
@@ -210,6 +215,11 @@ Type a participant id in the header, run a session, then press **Export log** to
 Event types: `session_start`, `condition`, `reset`, `video`, `analyze`, `suggest`, `use_suggestion`, `hum`,
 `hum_clear`, `compose` (`words`, `feeling`, `previous`, `script`, `why`, `source`, `error`: the script written at Generate), `generate`, `hum_analysis`, `spec`, `suggest_edit` (with the creator's `words` the ideas started from), `use_edit_suggestion`, `select` (`range`, `how`: drag, resize, move, whole), `back` (`from`, `to`), `chip`, `screen`, `clip_play` (`from`: the clip played on its own, without music, on the Seed screen), `accept`, `error`, `export_wav`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
 the hum is played), `wait`. The hum's audio is never put in the log, only its source, file name and length.
+Added after formative study 1 ([formative_results_1.md](docs/formative_results_1.md)): `request_check` (`where`:
+seed or edit, `text`, `cannot`, `whole`), `use_instead`, `edit_rating` (`version`, `rating` 1–5, `kind`),
+`change_hint` (`version`, `reason`: rating or repeat, `change`), `change_hint_apply`, `compare_switch` (`to`, `at`),
+`audio_stall`, `audio_state`; on `edit`: `style` (what the range keeps from the seed), `check` and `repeatOf`
+(earlier versions with the same request on the same part). Exported versions carry `rating`.
 `video` records `source`: `"file"` (the creator's own) or `"demo"` (picked from the list). `analyze` records
 `saved` (a stored analysis was reused) and `fresh` (*Re-analyse*); `freeze` records that an analysis was saved.
 Active time can be derived as `sessionMs - waitingMs`;
@@ -247,7 +257,7 @@ Server engines:
 How the edit sliders are applied. The page builds the edit prompt as `<instruction>. In the style of: <seed prompt>`
 (instruction first: with the seed first, its words won when they disagreed).
 
-- **How should it come in?** (`abrupt`, 0 to 1; 0 = *Blend in gently*): in the page it shortens the splice
+- **Edges** (`abrupt`, 0 to 1; 0 = *Smooth join*; called "How it comes in" before formative study 1): in the page it shortens the splice
   crossfade from 300 ms to 5 ms (inside the range, capped at half its length); in the mock synth it also pushes
   the energy cues further; ACE-Step maps it to its repaint settings (blend at the edges shrinks from about 0.4 s
   to none, and the repaint turns from balanced to aggressive from 75%).
