@@ -1,7 +1,7 @@
 # Formative study 1: what we found and what changed
 
 This page reads the results of the first formative study against the project's goals. It lists the small set of
-changes on the branch `feat/formative-1`, the follow-up listening checks, and three points to discuss.
+changes on the branch `formative-adaptation`, the follow-up listening checks, and four points to discuss.
 
 **Sources.** All numbers are cited from two PDFs that the team shares outside the repo:
 
@@ -134,7 +134,16 @@ keeps the edit method and suggests a stronger setting when a request is repeated
    exactly on the selected range, with no model and no credits. The proposal lists "local audio edits" as one of
    our capabilities [S p7], but it makes C3 stronger in a way that is not the model. Example: P24 said just adding
    a "ching" can make an impact [R p6–p7]. If we add exact edits, log them apart from model edits.
-3. **Who counts as a non-musician (P24)?** The proposal recruits people with "limited composing, arranging, or
+3. **Keyword chips chosen per clip.** The quick-word chips are the same for every clip: "playful, calm, bouncy, warm,
+   tense, dreamy, cinematic" for the feeling, and "lift it up, build up, calmer, brighter…" for a range. "The
+   suggested prompt fit the video" scored only 4.4 [R p3], and P26 skipped the suggestions because of the English
+   [R p5]. The best track in the follow-up came from a short prompt with concrete instruments ("cinematic chamber
+   ensemble with felt piano, cello, strings, flute"). Chips could come from the clip's analysis (mood tags, scenes,
+   key moments), shown in Korean and sent in English. Examples:
+   - forest clip: "신비로운", "웅장한 오케스트라", "새벽처럼 밝아지게", "호른", "팀파니"
+   - squirrel clip: "슬랩스틱", "피치카토", "튜바"
+   - a range around a key moment: "지팡이 순간에 호른", "구름이 덮칠 때 고조"
+4. **Who counts as a non-musician (P24)?** The proposal recruits people with "limited composing, arranging, or
    music production experience" [S p19]. The study grouped P24, who has 4+ years of instrument training, as
    having no music knowledge. Moving P24 changes the SUS gap from 81.3 vs 75.6 to 78.5 vs 78.3 (section 2). Before
    recruiting, write the criterion as a screening question (years of composing, arranging or production; record
