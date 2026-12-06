@@ -920,8 +920,11 @@ function renderSeedReq() {
   for (const n of c ? c.cannot : []) box.append(el('div', 'w', `⚠ ${ko ? n.ko : n.en} ${ko ? '대신' : 'Instead, try'}: ${n.instead}`));
 }
 // Earlier model edits of (mostly) the same part with (mostly) the same words, on the way to version v
+// Words every request may have (fit, well, make, 잘, 어울리게, 하기): they say nothing about what to change, so they do not count
 const FILLER = new Set(('a an the it its this that here there part bit please more less make add put some just again now with and to of in on at for me ' +
-  '좀 더 조금 많이 여기 여기서 이 부분 구간 해줘 해주세요 넣어줘 넣어 추가 추가해줘 소리 느낌').split(' '));
+  'fit fits well better nicely good sound music way like ' +
+  '좀 더 조금 많이 여기 여기서 이 부분 구간 해줘 해주세요 넣어줘 넣어 추가 추가해줘 소리 느낌 ' +
+  '잘 하기 하게 해 해서 어울리게 어울리도록 어울리는 맞게 맞도록 좋게 같이 음악 느낌으로').split(' '));
 const wordSet = t => new Set(t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => (w.length > 1 || KO(w)) && !FILLER.has(w)));
 function similar(a, b) {   // half or more of the shorter request's content words appear in the other
   const A = wordSet(a), B = wordSet(b); if (!A.size || !B.size) return a.trim() === b.trim();

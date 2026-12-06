@@ -159,6 +159,9 @@ class PageLogicTest(unittest.TestCase):
         self.assertEqual(ids("add drums here", 10, 15), "")                              # only filler words shared
         self.js.eval("S.versions[1].prompt = '챙 소리 추가'")
         self.assertEqual(ids("챙 소리 넣어줘", 10, 15), "v2")
+        self.js.eval("S.versions[1].prompt = '지팡이 내려칠때, 잘 어울리게 하기.'")
+        self.assertEqual(ids("지팡이 내려칠때, 잘 어울리게 하기.", 10, 15), "v2")      # the same words again
+        self.assertEqual(ids("토끼 나올때 잘 어울리게 하기", 10, 15), "")             # only generic words shared
 
     def test_when_how_much_to_change_glows(self):
         reason = lambda: self.js.eval("String(changeHintReason(S.versions[1]))")
