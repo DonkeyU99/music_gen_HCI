@@ -1,9 +1,15 @@
 """Local server for the timeline music editor: serves index.html and wraps a music model.
 
     GET  /health                       -> {"model": name or null, "suggest": bool}
+    GET  /clips                        -> {clips: [{name, size, saved}]}  demo videos in samples/demo/ and --clips folders
+    GET  /clips/<name>                 -> that video file (only files in the list are served)
+    POST /freeze?name=<clip>           -> save that clip's latest analysis as <clip>.analysis.json next to it; from then
+        on /analyze returns it for the same file (matched by sha256), so every session sees the same analysis
     POST /generate  {prompt, duration} -> WAV (text-to-music)
-    POST /edit?prompt=&start=&end=&abrupt=   (body: WAV) -> WAV, the model regenerates [start, end] (inpainting);
-        abrupt in [0, 1] (default 0): 0 blends smoothly into the surroundings, 1 cuts in sharply and changes more
+    POST /edit?prompt=&start=&end=&abrupt=&change=   (body: WAV) -> WAV, the model regenerates [start, end]
+        (inpainting; audio-to-audio on the range for the Stability API); abrupt in [0, 1] (default 0): 0 blends
+        smoothly into the surroundings, 1 cuts in sharply; change in [0, 1] (default 0.5): how far the range may
+        move from the original (Stability API: strength 0.6..0.9; the mock and Fake also use it)
     POST /hum?prompt=&follow=   (body: WAV of a hum or recording, already looped to the track length) -> WAV of
         the same length (audio-to-audio); follow in [0, 1] (default 0.5): 0 uses it as a loose hint, 1 stays close
     POST /analyze   (body: the video file)  -> {low, vlm, spec, summary}   see docs/video_to_prompt.md
@@ -11,10 +17,14 @@
     POST /suggest {intent, duration, analysis?, frames?:[{t, jpeg}]} -> {suggestions:[{prompt, why, style, role}]}
         With `analysis`, Claude words the music spec (stage D); without, the older frames-only path.
         Without a language model it returns three template prompts built from the spec.
+    POST /compose {analysis, words, feeling, previous?, duration} -> {script, why, source}
+        At every Generate: the creator's words and feeling (and, for another whole-track take, the previous script)
+        fused with the music spec and contact sheets into the one script the music model gets; rule-based fallback.
     POST /augment {analysis, range:[s, e], instruction, seed_prompt} -> {instruction, used_facts, why, source}
         Grounds a range edit in the facts of that range. Falls back to a rule-based sentence without a model.
-    POST /suggest_edit {analysis, range:[s, e], seed_prompt} -> {suggestions:[{instruction, why}], source}
-        Three edit instructions derived from the facts of the selected range.
+    POST /suggest_edit {analysis, range:[s, e], seed_prompt, words?} -> {suggestions:[{instruction, why}], source}
+        Three edit instructions for the selected range: they start from the creator's typed `words`, and the facts of
+        the range fit them (from the facts alone without words).
     POST /analyze_hum (body: WAV of the hum) -> {bpm, bpm_conf, key, mode, mode_conf, ...}   numbers only, local
     POST /spec {spec, hum} -> {spec, summary}   the video spec with the hum's tempo and key applied where confident
 
@@ -29,10 +39,10 @@ Engines (each runs in its own virtual environment, see scripts/):
     python server.py --no-music                     no music model: the page keeps its mock synth, /suggest still works
     python server.py --fake                         stand-in model for wiring tests (used by tests/)
 """
-import argparse, base64, io, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid, wave
+import argparse, base64, hashlib, io, json, mimetypes, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, uuid, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import numpy as np
 
@@ -81,9 +91,9 @@ class Fake:
         sr = 44100; t = np.arange(int(duration * sr)) / sr
         return 0.2 * np.sin(2 * np.pi * 220 * t)[None], sr
 
-    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0, change=1.0):
         out = audio.copy(); a, b = int(start * sr), int(end * sr)
-        out[:, a:b] = 0.2 * np.random.default_rng(0).standard_normal((out.shape[0], b - a))
+        out[:, a:b] = (1 - change) * out[:, a:b] + change * 0.2 * np.random.default_rng(0).standard_normal((out.shape[0], b - a))
         return out, sr
 
     def from_audio(self, audio, sr, prompt, follow=0.5):
@@ -105,7 +115,7 @@ class StableAudio3:
     def generate(self, prompt, duration):
         return self.m.generate(prompt=prompt, duration=duration)[0].cpu().numpy(), self.sr
 
-    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):  # abrupt: no matching control in this engine
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0, change=0.5):  # abrupt, change: no matching control in this engine
         out = self.m.generate(prompt=prompt, duration=audio.shape[1] / sr,
                               inpaint_audio=(sr, self.torch.from_numpy(audio)),
                               inpaint_mask_start_seconds=start, inpaint_mask_end_seconds=end)
@@ -147,7 +157,7 @@ class AceStep:
     def generate(self, prompt, duration):  # the model's minimum length is 10 s; the page trims to the clip
         return self._generate(task_type="text2music", caption=prompt, duration=max(10.0, duration))
 
-    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0, change=0.5):  # change: not mapped for ACE-Step yet
         # abrupt 0 = ACE-Step's defaults (balanced, strength 0.5, ~0.4 s latent blend at the edges);
         # towards 1 the blend shrinks to nothing and the repaint gets less conservative, fully "aggressive" from 0.75
         src = Path(self.tmp.name) / "src.wav"; src.write_bytes(write_wav(audio, sr))
@@ -200,16 +210,31 @@ class StabilityAPI:
         raise RuntimeError("Stability API: job still running after 10 minutes")
 
     def generate(self, prompt, duration):
-        return self._call("text-to-audio", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
-                                            "duration": f"{max(1.0, duration):.2f}"})
+        # The model ends its piece by fading out over the last part of whatever length it is asked for (measured:
+        # asked for 5 s it fades from about 3 s, asked for 10 s from about 5.5 s). So ask for more than the clip
+        # and keep the start, which is still full, ending in a 50 ms fade against a click.
+        ask = min(GEN_MAX, max(GEN_MIN, GEN_MARGIN * duration))
+        out, sr = self._call("text-to-audio", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
+                                               "duration": f"{ask:.2f}"})
+        return fade_out(out[:, :round(duration * sr)], sr), sr
 
-    def edit(self, audio, sr, prompt, start, end, abrupt=0.0):  # abrupt: no matching control in this API
-        n = audio.shape[1]; src = np.pad(audio, ((0, 0), (0, max(0, int(6 * sr) - n))))  # pad short clips to 6 s
-        out, osr = self._call("inpaint", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
-                                          "duration": f"{src.shape[1] / sr:.2f}",
-                                          "mask_start": f"{start:.2f}", "mask_end": f"{end:.2f}"},
+    def edit(self, audio, sr, prompt, start, end, abrupt=0.0, change=0.5):
+        # audio-to-audio on the range plus up to 1 s of context each side (at least the API's 6 s): its strength sets how
+        # much the range changes, which inpaint has no control for. change 0..1 -> strength 0.6..0.9 (0.6 kept the
+        # original's waveform, correlation 0.68; 0.9 followed the words, 0.03; README Limitations). The page keeps only
+        # [start, end] of what comes back, so the context only gives the model the surrounding music.
+        n = audio.shape[1]; w = max(int(6 * sr), int((end - start + 2) * sr))
+        a = max(0, min(int((start - 1) * sr), n - w)); b = min(n, a + w)
+        src = np.pad(audio[:, a:b], ((0, 0), (0, max(0, w - (b - a)))))  # clips under 6 s: pad with silence
+        out, osr = self._call("audio-to-audio", {"model": "stable-audio-3", "prompt": prompt, "output_format": "wav",
+                                                 "duration": f"{w / sr:.2f}", "strength": f"{0.6 + 0.3 * change:.2f}"},
                               write_wav(src, sr))
-        return out[:, :round(n * osr / sr)], osr  # drop the padding again
+        if osr != sr:  # back to the input's rate (linear), so the piece fits the track
+            t = np.arange(round(out.shape[1] * sr / osr)) * osr / sr
+            out = np.stack([np.interp(t, np.arange(out.shape[1]), ch) for ch in out])
+        if out.shape[0] != audio.shape[0]: out = np.repeat(out.mean(0, keepdims=True), audio.shape[0], 0)
+        res = audio.copy(); k = min(b - a, out.shape[1]); res[:, a:a + k] = out[:, :k]
+        return res, sr
 
     def from_audio(self, audio, sr, prompt, follow=0.5):
         # strength: 0 returns the input, 1 ignores it; Stability suggests 0.6 to 0.9, so follow maps to 0.9..0.6
@@ -221,24 +246,45 @@ class StabilityAPI:
 
 
 LOCK = threading.Lock()  # one generation at a time
+GEN_MARGIN, GEN_MIN, GEN_MAX = 1.5, 10.0, 180.0   # StabilityAPI.generate asks for 1.5x the clip, 10 to 180 s
+
+
+def fade_out(x, sr, seconds=0.05):
+    """(channels, samples) with a short linear fade at the end, so a cut-off track does not click."""
+    n = min(x.shape[1], int(seconds * sr))
+    if n:
+        x = x.copy(); x[:, -n:] *= np.linspace(1, 0, n, dtype=x.dtype)
+    return x
 
 SUGGEST_MODEL = "claude-sonnet-5-5"
+# House sound: soft, human-played. Appended to every instruction that writes music text; the creator's words override it.
+SOUND = """
+Sound: unless the creator's own words ask for something else, everything is soft and played by people on real
+instruments (felt or upright piano, nylon or fingerpicked guitar, upright bass, brushes, hand percussion, cello,
+strings, clarinet, flute, Rhodes), with gentle attacks unless the expressive cues ask for sharper ones, loose human
+timing and a warm natural room. Do not use
+synths, synth bass, pads, EDM, electro, synth pop, drum machines, programmed or four-on-the-floor beats, risers,
+whooshes, glitch, distortion or heavy compression, and do not name them even to exclude them. High energy comes
+from fuller playing and more players, not from electronic or aggressive sounds."""
 SUGGEST_SYSTEM = """You help non-musician short-form video creators write the first text prompt for a text-to-music model.
 You get the creator's rough intent (it may be empty) and frames sampled evenly from their clip, each with a timestamp.
 Propose 3 alternative prompts that differ in a meaningful way (for example mood, energy arc or instrumentation), so the creator can choose.
-Each prompt: instrumental, at most 40 words, naming genre, mood, tempo in bpm, key instruments and how the energy moves over time, matched to what the frames show.
-No artist names, no lyrics, no mention of the video itself.
-For each, give a one-sentence "why" that points at what you saw (cite timestamps) and at the creator's intent.
-If the intent conflicts with the visuals, follow the intent and say so. If there are no frames, rely on the intent alone and say so."""
+Each prompt: instrumental, at most 40 words, with its 2 to 6 main instruments also listed in "instruments", naming genre, mood, tempo in bpm, key instruments and how the energy moves over time, matched to what the frames show.
+No artist names, no lyrics. End each prompt with one short clause of at most 12 words, "for a scene of ...", saying who is on screen and
+what they do; it tells the music model the context. Name no sound effects (no roars, footsteps or crowd noise).
+For each, give a "why" of at most 20 words that points at what you saw (cite timestamps) and at the creator's intent.
+If the intent conflicts with the visuals, follow the intent and say so. If there are no frames, rely on the intent alone and say so.""" + SOUND
 SUGGEST_TOOL = {
     "name": "propose_prompts", "description": "Return the alternative music prompts.",
     "input_schema": {"type": "object", "required": ["suggestions"], "properties": {"suggestions": {
         "type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "object", "required": ["prompt", "why"],
         "properties": {"prompt": {"type": "string"}, "why": {"type": "string"},
                        "style": {"type": "string", "description": "2-4 word label of the style, e.g. 'Playful funk'"},
+                       "instruments": {"type": "array", "maxItems": 6, "items": {"type": "string"},
+                                       "description": "the 2 to 6 main instruments of this prompt, short names"},
                        "role": {"type": "string", "enum": ["typical", "organic", "contrast"]}}}}}}}
-ROLES = {"typical": "the conventional choice for this kind of video", "organic": "an acoustic or warmer, more hand-played alternative",
-         "contrast": "a deliberately different mood or production that still follows the arc"}
+ROLES = {"typical": "the most natural way to play the creator's feeling for this video, softly played", "organic": "a smaller, more intimate arrangement",
+         "contrast": "a bolder, less obvious genre that keeps the creator's feeling and follows the arc"}
 
 
 def llm_mode():
@@ -318,15 +364,24 @@ def suggest(req):
 # ---- video -> prompt pipeline (docs/video_to_prompt.md). Stage A and C live in video_features.py. ----
 DESCRIBE_SYSTEM = """You describe a short video for a downstream system that will later choose music. You do NOT talk about
 music, genre, tempo or instruments. Describe only what is visible.
-You receive frames with timestamps, sampled densely around detected motion peaks and cuts, and a numeric
-summary per second (motion 0-1, cuts, brightness) computed by code. Use the numbers to anchor timing; use
-the frames for meaning: setting, people, actions, facial expression, camera work.
+You receive contact sheets: small frames taken at a fixed interval across the whole clip, each labelled with its
+time, and a MEASUREMENTS block computed by code with the same settings for every clip (per second motion on a fixed
+scale, brightness, colourfulness; cuts; motion peaks). Use the frames for meaning and timing: setting, people,
+actions, facial expression, camera work.
+The numbers are a useful reference, not the truth: they come from simple pixel arithmetic and can be wrong. Camera
+movement (a moving car, a shaky or panning shot), lighting changes, fades or compression raise motion or fake a cut;
+a fast action in a small part of the picture can read as calm. Start from the numbers, then double-check them
+against the frames at the same times. Where the frames clearly show something different, go by the frames (rate
+arousal from what happens, report a key moment only where the frames show an event, at the labelled time where it
+happens). Where the frames do not clearly say otherwise, keep the numbers: they are measured the same way for
+every clip.
 Rate affect on fixed anchors so ratings are comparable across videos:
   valence: -1 clearly negative (sad, tense, grim), 0 neutral or ambiguous, +1 clearly positive (joy, warmth, triumph)
   arousal: 0 still or calm (static shot, resting), 0.5 ordinary activity (walking, talking), 1 maximal (jumping, sprinting, fast cuts)
 Split the clip into segments: runs of seconds with one scene and one affect; split at cuts or clear changes.
+Give each segment a "label" of 2 to 5 words (e.g. "dark misty forest") besides its description.
 Report a key moment only when one visible event would be a natural place for music to react (a jump, a
-reveal, a landing, something dropped), with the exact second and what happens. If no people are visible,
+reveal, a landing, something dropped), with the exact second and what happens in at most 8 words. If no people are visible,
 say so and rate affect from the setting and the motion. Do not guess identities."""
 DESCRIBE_TOOL = {
     "name": "describe_video", "description": "Structured description of the clip.",
@@ -337,43 +392,135 @@ DESCRIBE_TOOL = {
                                   "facial_affect": {"type": "string", "enum": ["none", "neutral", "smiling", "laughing", "focused", "tense", "sad"]},
                                   "valence": {"type": "number", "minimum": -1, "maximum": 1}, "arousal": {"type": "number", "minimum": 0, "maximum": 1},
                                   "mood_tags": {"type": "array", "maxItems": 5, "items": {"type": "string"}}}},
-        "segments": {"type": "array", "items": {"type": "object", "required": ["start", "end", "description", "valence", "arousal"],
-                     "properties": {"start": {"type": "number"}, "end": {"type": "number"}, "description": {"type": "string"},
+        "segments": {"type": "array", "items": {"type": "object", "required": ["start", "end", "label", "description", "valence", "arousal"],
+                     "properties": {"start": {"type": "number"}, "end": {"type": "number"}, "label": {"type": "string"}, "description": {"type": "string"},
                                     "valence": {"type": "number", "minimum": -1, "maximum": 1}, "arousal": {"type": "number", "minimum": 0, "maximum": 1}}}},
         "key_moments": {"type": "array", "items": {"type": "object", "required": ["t", "event", "confidence"],
                         "properties": {"t": {"type": "number"}, "event": {"type": "string"}, "confidence": {"type": "number", "minimum": 0, "maximum": 1}}}}}}}
 
 WRITE_SYSTEM = """You write the first text prompt for an instrumental text-to-music model, for a non-musician short-form
-video creator. You get the creator's rough intent (may be empty) and a MUSIC SPEC computed from the video.
-Propose 3 prompts, each at most 40 words, that ALL state the spec's tempo in bpm, its mode (unless "open")
-and its energy arc using only the energy words given, and that differ ONLY in genre, instrumentation or
-production style. Start each prompt with the style (genre, instruments, production), then the tempo, mode
-and arc. No artist names, no lyrics, no mention of the video itself.
-The three take fixed roles, in this order: "typical" = the conventional choice for this kind of video;
-"organic" = an acoustic or warmer, more hand-played alternative; "contrast" = a deliberately different mood
-or production that still follows the arc. Give each a 2-4 word "style" label and a one-sentence "why" that
-says what in the video (scene, activity, mood, people) this style fits and how it differs from the others;
-do not repeat the tempo or the key moments in "why", they are the same for all three. If the intent names a
-genre, all three follow it and differ in instrumentation and production. If the intent conflicts with the
-spec, follow the intent and say so in "why". If the tempo or key comes from the creator's own hum, every prompt
-states both (e.g. "100 bpm, A minor"): the track will be generated from that hum and must not fight it."""
+video creator. You get, in this order of authority:
+1. THE CREATOR'S FEELING: what they typed about how the music should feel. It decides the mood, character and any
+   genre or instrument they name. Every prompt must keep it; never replace it with a mood you prefer.
+2. A MUSIC SPEC computed by code from the video: tempo, mode, energy arc over time, key moments, expressive cues.
+3. CONTACT SHEETS of the clip: small frames at a fixed interval, each labelled with its time.
+Your job is to refine the creator's feeling into prompts that fit this particular video. Use the spec for tempo,
+mode, arc and cues, and look at the contact sheets to check the spec against what is really on screen and to time
+the arc ("builds as they start running, eases off when they reach the door").
+The spec is computed by code from simple pixel measurements and a first look at the clip, so use it as a
+reference, not as the truth. Double-check it against the contact sheets before you write: is something really
+happening at each key moment's time, do the energy changes fall where the picture changes, does the scene clause
+match who is on screen? Where the frames clearly show something different (a key moment with nothing visible at
+that time, a "driving" stretch where nothing moves, an event the spec missed), go by the frames and use their time
+labels. Where the frames do not clearly say otherwise, keep the spec.
+The spec also describes the video, not what the creator wants. Before writing, apply the feeling to it:
+- Overall energy: if the feeling asks for more energy (busy, dynamic, intense, driving, exciting), raise every
+  level of the arc: no level below "a steady groove", and the spec's peaks become "full and climactic". If it asks
+  for less (calm, soft, gentle, relaxed), lower every level: none above "a steady groove". Keep WHERE the arc rises
+  and falls (that comes from the video); change only how high it sits. Never write an energy word that goes
+  against the feeling (no "soft and laid back" for a busy request, no "driving" for a calm one).
+- Tempo: if the feeling asks for faster or slower, move the spec's tempo by 15 to 25 percent in that direction
+  (stay within 60 to 180 bpm); otherwise keep the spec's tempo.
+- Mood, character, genre or instruments the feeling names replace the spec's.
+- Playing cues: keep the spec's cues only if they fit the feeling; otherwise use cues that do (calm or sleepy:
+  legato, soft dynamics; busy or excited: detached, accented, fuller playing).
+In "why", say in a few words what you changed from the video because of the feeling.
+Propose 3 prompts, each at most 45 words, that ALL state the tempo in bpm (after the rule above), the mode if it is major or minor (when the spec's mode is "open", write no mode at
+all), and the energy arc using only the energy words given, and that differ ONLY in genre, instrumentation or
+production style. Start each prompt with the style (genre, instruments, production), then the tempo, mode and arc.
+Write the arc as its main changes tied to what happens on screen at that time, as seen in the contact sheets (e.g.
+"soft and laid back as he lets go of the bike, driving and building through the chase, settling at the mailbox"),
+not as a bare list of energy words; merge small ups and downs. No artist names, no lyrics. End each prompt with one short clause of at
+most 12 words, "for a scene of ...", saying who is on screen and what they do, as seen in the contact sheets; it
+tells the music model the context. Name no sound effects (no roars, footsteps or crowd noise).
+The three take fixed roles, in this order: "typical" = the most natural way to play the creator's feeling for
+this kind of video; "organic" = a smaller, more intimate arrangement (one to three instruments) with the same
+feeling; "contrast" = a bolder, less obvious genre or production that still keeps the creator's feeling and follows
+the arc. Give each a 2-4 word "style" label, its 2 to 6 main instruments in "instruments", and a "why" of at most 20
+words that says which part of the creator's words it keeps and what in the video (cite a time) it fits; do not
+repeat the tempo or the key moments in "why", they are the same for all three. If the feeling names a genre, all
+three follow it and differ in instrumentation and production. All three also carry the spec's expressive cues
+(register, dynamics, articulation, timbre) in their own words, after the rule above. If the
+tempo or key comes from the creator's own hum, every prompt states both (e.g. "100 bpm, A minor"): the track will
+be generated from that hum and must not fight it.""" + SOUND
 
-AUGMENT_SYSTEM = """A creator selected a time range of a music track and typed what should change there. Rewrite it as ONE
-instruction for the music model: the creator's words FIRST and UNCHANGED, then at most one clause that places
-the change in time using only the RANGE FACTS given, in relative terms ("rise over the first four seconds,
-hit on the jump, then hold"). Use only the energy words given. Add no genre, tempo or instruments unless the
-creator asked. If the facts add nothing useful, return the creator's words alone."""
-EDIT_SUGGEST_SYSTEM = """A creator selected a time range of a generated music track for a short video and has not decided yet what
-to change there. Propose 3 short edit instructions (at most 12 words each) that a non-musician could type, each
-tied to the RANGE FACTS given: the energy at entry and exit, key moments with their seconds into the range,
-scene changes. Use only the energy words given; no tempo, no genre, no instruments unless the facts name an
-action that suggests one. Make the three differ in direction (e.g. build, settle, accent a moment). Each gets
-a one-sentence "why" citing the fact it uses."""
+COMPOSE_SYSTEM = """You write the final script that an instrumental text-to-music model receives for a short-form video, for
+a non-musician creator. It is made at every Generate (the first take and every later whole-track take). You get, in
+this order of authority:
+1. THE CREATOR'S WORDS (what is in their prompt box: their own text, a suggestion they picked, or both) and THE
+   CREATOR'S FEELING (a few words on how the music should feel). Every concrete request in them must survive in the
+   script: mood, character, genre, instruments, faster or slower, more or less energy, a moment they name. Never drop
+   one, never contradict one, never replace their mood with one you prefer.
+2. PREVIOUS SCRIPT, only when they are making another take of the whole track: their words may be a change to it
+   ("more drums", "calmer at the end", "faster"). Apply that change to the previous script and keep everything they
+   did not ask to change. If their words read as a fresh description, follow them instead.
+3. A MUSIC SPEC computed by code from the video: tempo, mode, energy arc over time, key moments, expressive cues.
+4. CONTACT SHEETS of the clip: small frames at a fixed interval, each labelled with its time.
+Fuse them into ONE script. Take tempo, mode, energy arc and key moments from the spec, except where the creator's
+words or feeling say otherwise: more energy raises every level of the arc, less energy lowers it, keeping where it
+rises and falls; "faster"/"slower" moves the tempo by 15 to 25 percent (60 to 180 bpm); named moods, genres and
+instruments replace the spec's. The spec is a reference, not the truth: check it against the contact sheets, and
+where the frames clearly show something different, go by the frames and their time labels.
+If the creator's words are already a full prompt (for example a suggestion they picked), keep its wording and only
+correct or add what the video or their feeling requires.
+The script: at most 60 words; start with the style (genre, instruments, production), then the tempo in bpm, the mode
+if it is major or minor (none when the spec's mode is "open"), then the energy arc as its main changes tied to what
+happens on screen at that time ("soft as she walks in, building as the crowd turns, settling at the end"), using only
+the energy words given; end with one clause of at most 12 words, "for a scene of ...", saying who is on screen and
+what they do. No artist names, no lyrics, no sound effects. If the tempo or key comes from the creator's own hum,
+state both. In "why" (at most 25 words) say what you kept from the creator and what you took from the video (cite a
+time).""" + SOUND
+COMPOSE_TOOL = {
+    "name": "write_script", "description": "Return the one final script for the music model.",
+    "input_schema": {"type": "object", "required": ["script", "why"], "properties": {
+        "script": {"type": "string"}, "why": {"type": "string"}}}}
+
+VERIFY = """
+The RANGE FACTS come from code and a first look at the clip: use them as a reference, not as the truth. You also
+get the frames of the range. Double-check the facts against them (is the key moment really at that time, is the
+scene what the facts say, did the facts miss an event?). Where the frames clearly show something different, go by
+the frames and their time labels; where they do not clearly say otherwise, keep the facts."""
+AUGMENT_SYSTEM = """A creator selected a time range of a music track for a short video and typed what should change there.
+Rewrite it as ONE instruction for the music model:
+- The creator's words come FIRST and UNCHANGED.
+- Then add at most one short clause that says WHEN things should happen inside the range, using what happens on
+  screen (given below), in seconds into the range or in relative terms ("land a hit on the splash about 8 seconds in").
+- The creator decides the direction and the mood. Never add an energy or mood direction that contradicts or waters
+  down their words (if they ask for busier, do not say settle or calm down). Use the on-screen events only to time
+  accents, builds and drops that serve what the creator asked for.
+- Add no genre, tempo or instruments unless the creator asked.
+- If nothing on screen helps, return the creator's words alone.""" + VERIFY
+EDIT_SUGGEST_SYSTEM = """A creator selected a time range of a generated music track for a short video and wants that range to sound
+clearly different from the rest of the track, for a reason that comes from the video. You get the seed prompt
+the whole track was made from and the RANGE FACTS: what is on screen in the range, key moments with their seconds
+into the range, scene changes, the energy at entry and exit, and how the range's mood compares with the clip.
+Propose exactly 3 edit instructions (at most 16 words each, plain words a non-musician could type), in these roles:
+- "accent": sound a concrete thing or action that is on screen in this range. Name it (the object, the move, the
+  moment) and give it a sonic gesture: an instrument, a texture, a hit, a silence. It must be absent from the seed prompt.
+- "contrast": deliberately depart from the seed prompt's overall mood or instrumentation (different texture,
+  density or character), justified by the range's own mood, a scene change or a moment in the facts. If nothing
+  in the facts differs, say it is a deliberate counterpoint.
+- "follow": follow the range's energy direction using only the energy words given, played with the range's
+  expressive cues.
+No tempo, no key. Each gets a one-sentence "why" that quotes the fact it uses (the on-screen thing, the second,
+or the mood difference) and says how the result will differ from the seed. Make the difference through
+instrument, register, density, silence or playing style.""" + VERIFY + SOUND
+EDIT_WORDS_FIRST = """
+THE CREATOR'S WORDS for this range come first: they typed what should change here before asking for ideas. All
+three ideas start from those words and keep every concrete request in them (an instrument, a mood, more or less, a
+sound they name); never replace their idea with one you prefer, and an instrument they name may appear even if the
+seed has it. The three roles become three ways of fitting their words to this range: "accent" ties their words to
+the concrete on-screen thing or moment in this range (name it and give the second); "contrast" takes their words
+further away from the seed prompt's mood or instrumentation; "follow" shapes their words along the range's energy
+direction, using only the energy words given (their own energy words move the level). Each idea may use up to 24
+words, which overrides the limit above. In "why", say which part of their words it keeps and which fact of the range
+it fits."""
 EDIT_SUGGEST_TOOL = {
     "name": "suggest_edits", "description": "Edit instructions for the selected range.",
     "input_schema": {"type": "object", "required": ["suggestions"], "properties": {
-        "suggestions": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "object", "required": ["instruction", "why"],
-                        "properties": {"instruction": {"type": "string"}, "why": {"type": "string"}}}}}}}
+        "suggestions": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "object", "required": ["role", "instruction", "why"],
+                        "properties": {"role": {"type": "string", "enum": ["accent", "contrast", "follow"]},
+                                       "instruction": {"type": "string"}, "why": {"type": "string"}}}}}}}
 
 AUGMENT_TOOL = {
     "name": "ground_instruction", "description": "The grounded instruction.",
@@ -381,31 +528,92 @@ AUGMENT_TOOL = {
         "instruction": {"type": "string"}, "used_facts": {"type": "array", "items": {"type": "string"}}, "why": {"type": "string"}}}}
 
 
+SHEETS = {}        # sha256 of a clip -> (step, sheets): its contact sheets, kept so the prompt writer can look at them too
+VIDEOS = {}        # sha256 of a clip -> (bytes, file name): kept so range edits can look at the frames of their range
+SHEETS_KEEP = 8    # clips kept; the oldest is dropped
+RANGE_PAD = 1.0    # seconds of context shown before and after a selected range
+
+
+def keep_sheets(digest, step, sheets, video=None, name="clip"):
+    SHEETS[digest] = (step, sheets)
+    if video is not None:
+        VIDEOS[digest] = (video, name)
+    for d in (SHEETS, VIDEOS):
+        while len(d) > SHEETS_KEEP:
+            d.pop(next(iter(d)))
+
+
+def range_sheets(clip_id, start, end):
+    """(step, sheets) for [start - RANGE_PAD, end + RANGE_PAD] of a clip the server still has, labelled in clip
+    time; None if the clip is gone (e.g. after a server restart)."""
+    if not clip_id or clip_id not in VIDEOS:
+        return None
+    video, name = VIDEOS[clip_id]
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / ("clip" + (Path(name).suffix or ".mp4")); p.write_bytes(video)
+        return vf.contact_sheets(p, None, start - RANGE_PAD, end + RANGE_PAD)
+
+
+def range_frames(req, a, b):
+    """Message blocks with the frames of the selected range (or a note that there are none)."""
+    sheets = range_sheets(req["analysis"].get("clip_id"), float(a), float(b))
+    if not sheets:
+        return [{"type": "text", "text": "(no frames of this range available: rely on the RANGE FACTS)"}]
+    return [{"type": "text", "text": f"FRAMES of the range with {RANGE_PAD:.0f} s of context on each side. Their labels are seconds of the "
+                                     f"whole clip; the range starts at {float(a):.1f} s, so subtract {float(a):.1f} for seconds into the range."}] \
+        + sheet_content(*sheets)
+
+
+def clip_sheets(video, name="clip"):
+    """(step, sheets) for a clip given as bytes, from the cache or made now (ffmpeg only, no model call)."""
+    digest = hashlib.sha256(video).hexdigest()
+    VIDEOS.setdefault(digest, (video, name))
+    if digest not in SHEETS:
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / ("clip" + (Path(name).suffix or ".mp4")); p.write_bytes(video)
+            keep_sheets(digest, *vf.contact_sheets(p, vf.probe(p)[2]), video=video, name=name)
+    return SHEETS[digest]
+
+
 def analyze(video, name="clip"):
-    """Stage A + B + C for an uploaded clip (bytes). Returns a JSON-serialisable analysis."""
+    """Stage A + B + C for an uploaded clip (bytes). Returns a JSON-serialisable analysis. `clip_id` (the sha256)
+    names the clip's contact sheets, which stay on the server for the prompt writer (write_prompts)."""
+    digest = hashlib.sha256(video).hexdigest()
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / ("clip" + (Path(name).suffix or ".mp4"))
         p.write_bytes(video)
         low = vf.low_level(p)
-        vlm, vlm_error = None, None
+        step, sheets = vf.contact_sheets(p, low["duration"]); keep_sheets(digest, step, sheets, video, name)
+        vlm, vlm_error, sent = None, None, vlm_input(low, step, sheets)
         if has_llm():
             try:
-                vlm = describe(p, low)
+                vlm = describe(low, sent, step, sheets)
             except Exception as e:  # the pipeline still works on stage A alone
                 vlm_error = str(e)[:300]
     spec = vf.music_spec(low, vlm)
-    return {"low": low, "vlm": vlm, "vlm_error": vlm_error, "spec": spec, "summary": vf.spec_summary(spec)}
+    return {"low": low, "vlm": vlm, "vlm_error": vlm_error, "vlm_input": sent, "spec": spec, "summary": vf.spec_summary(spec), "clip_id": digest}
 
 
-def describe(path, low):
-    """Stage B: the VLM describes frames sampled at the stage A event times."""
-    frames = vf.jpeg_frames(path, vf.vlm_sample_times(low))
-    nums = "\n".join(f"{s:3d}s motion {a:.2f} brightness {b:.2f}" for s, (a, b) in enumerate(zip(low["arousal"], low["brightness"])))
-    content = [{"type": "text", "text": f"Clip length {low['duration']:.1f} s. Cuts at: {low['cuts'] or 'none'}. "
-                f"Motion peaks at: {[p['t'] for p in low['peaks']] or 'none'}.\nPer second:\n{nums}\n{len(frames)} frames follow."}]
-    for t, jpg in frames:
-        content += [{"type": "text", "text": f"Frame at {t:.1f} s"},
+def vlm_input(low, step, sheets):
+    """What stage B sends besides the images: the contact sheet layout and the measurement block (also stored with
+    the analysis, so it is always clear what the model saw)."""
+    return {"measure": low.get("measure"), "contact_sheets": {"step": round(step, 3), "spans": [[round(x, 2), round(y, 2)] for x, y, _ in sheets]},
+            "numbers": vf.measurement_block(low)}
+
+
+def sheet_content(step, sheets):
+    """The contact sheets as message blocks: a line saying how to read them, then each sheet with its time span."""
+    content = [{"type": "text", "text": f"{len(sheets)} contact sheet image(s) follow: one frame every {step:.2f} s, left to right "
+                                        f"and top to bottom, each labelled with its time in seconds."}]
+    for a, b, jpg in sheets:
+        content += [{"type": "text", "text": f"Contact sheet, {a:.1f} s to {b:.1f} s"},
                     {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}}]
+    return content
+
+
+def describe(low, sent, step, sheets):
+    """Stage B: the VLM describes the whole clip from contact sheets of small frames, with the measurement block."""
+    content = [{"type": "text", "text": sent["numbers"]}] + sheet_content(step, sheets)
     return claude(DESCRIBE_SYSTEM, DESCRIBE_TOOL, content, max_tokens=2048)
 
 
@@ -415,48 +623,165 @@ def spec_text(spec):
              f"colour: {spec['brightness']}, {spec['warmth']}", f"density: {vf.DENSITY_WORDS[spec['density']]}",
              "energy arc: " + "; ".join(f"{a:.0f}-{b:.0f} s {vf.LEVEL_WORDS[l]}" for a, b, l in spec["arc"]),
              "key moments: " + ("; ".join(f"{h['t']:.1f} s {h['event']} (build from {h['build_from']:.1f} s)" for h in spec["hits"]) or "none")]
+    if spec.get("cues"): lines.append(f"expressive cues for a {spec['cues']['emotion']} mood (music emotion research): {spec['cues']['words']}")
     if spec.get("mood_tags"): lines.append("mood: " + ", ".join(spec["mood_tags"]))
-    if spec.get("setting"): lines.append(f"scene: {spec['setting']}; {spec['activity']}; people: {spec['people_count']}, faces: {spec['facial_affect']}")
+    if spec.get("setting"): lines.append(f"scene: {spec.get('subject', '')}; {spec['setting']}; {spec['activity']}; people: {spec['people_count']}, faces: {spec['facial_affect']}")
     return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
 
 
+TEMPLATE_INSTRUMENTS = {"typical": ["fingerpicked guitar", "upright bass", "brushed drums"], "organic": ["felt piano", "cello"],
+                        "contrast": ["Rhodes", "clarinet", "upright bass", "brushes"]}
 TEMPLATE_STYLES = [  # (role, style label, instrumentation) for the no-language-model path; mood and pace pick the row
-    ("typical", "Electronic pop", "clean synth pop with punchy drums, bright synth leads and a tight bass"),
-    ("organic", "Acoustic warmth", "acoustic guitar, upright bass, light percussion and warm piano, hand-played feel"),
-    ("contrast", "Cinematic strings", "cinematic string ensemble with soft piano and distant percussion, wide reverb")]
+    ("typical", "Soft acoustic folk", "soft acoustic folk with fingerpicked guitar, upright bass and brushed drums, loose human timing, warm room"),
+    ("organic", "Intimate felt piano", "intimate felt piano with a quiet cello, close and gentle, warm room"),
+    ("contrast", "Mellow jazz trio", "mellow jazz trio with Rhodes, clarinet and upright bass, light brushes, warm room")]
 
 
-def template_prompt(spec):
-    """Three rule-based prompts (typical, organic, contrast) that share the spec and differ in instrumentation."""
+def style_part(prompt):
+    """The style part a prompt opens with (genre, instruments, production): the text before the sentence, or else
+    the clause, that states the tempo. Only for display on the card; the full prompt still goes to the model."""
+    m = re.search(r"\d{2,3}\s*bpm", prompt, re.I)
+    head = prompt[:m.start()] if m else ""
+    cut = head.rfind(". ") if ". " in head else head.rfind(", ")
+    return head[:cut].strip(" ,.") if cut > 0 else ""
+
+
+FAMILY_STYLES = {   # (style label, arrangement, instruments) for typical / organic / contrast, chosen by the text's mood
+    "playful": [("Bouncy pizzicato", "bouncy pizzicato strings with clarinet, bassoon and glockenspiel, light hand percussion", ["pizzicato strings", "clarinet", "bassoon", "glockenspiel"]),
+                ("Ukulele and whistle", "ukulele and whistling with hand claps, close and dry", ["ukulele", "whistling", "hand claps"]),
+                ("Oompah brass", "tuba, trombone and muted trumpet with snare, a cartoon brass band", ["tuba", "trombone", "muted trumpet", "snare"])],
+    "energetic": [("Live funk band", "upbeat live funk band with slap bass, horns, guitar and drums", ["slap bass", "horns", "guitar", "drums"]),
+                  ("Hand percussion groove", "hand percussion groove with congas, shaker and acoustic guitar", ["congas", "shaker", "acoustic guitar"]),
+                  ("Street brass band", "street brass band with snare, tuba and trumpets", ["snare", "tuba", "trumpets"])],
+    "tense": [("Low string ostinato", "low string ostinato with cellos and basses, taiko hits", ["cellos", "basses", "taiko"]),
+              ("Solo cello", "solo cello with sparse low piano", ["cello", "piano"]),
+              ("Dark brass", "dark brass and timpani with muted horns", ["brass", "timpani", "muted horns"])],
+    "dreamy": [("Harp and strings", "harp with soft strings and celesta", ["harp", "strings", "celesta"]),
+               ("Music box piano", "music box and felt piano, close and gentle", ["music box", "felt piano"]),
+               ("Ambient guitar", "slow ambient guitar with swelling bowed strings", ["guitar", "bowed strings"])],
+    "cinematic": [("Orchestral", "orchestral strings, horns and timpani", ["strings", "horns", "timpani"]),
+                  ("Piano and quartet", "solo piano with a string quartet", ["piano", "string quartet"]),
+                  ("Epic percussion", "ensemble percussion with choir and low brass", ["percussion", "choir", "low brass"])]}
+
+
+def template_styles(pref, words=""):
+    """The three arrangements, decided by the creator's text. If it names instruments or a genre, the text itself is
+    the arrangement and the three only vary it; else its mood family picks them; else the house rows."""
+    named = pref["genres"] + pref["instruments"]
+    if named:
+        inst = pref["instruments"] or [pref["genres"][0] + " band"]
+        head, drums = named[0].capitalize(), "drums" not in pref["avoid"]   # no drums added if the words drop them
+        return [("typical", f"{head}, full", f"{words}, full lively arrangement", inst),
+                ("organic", f"{head}, stripped back", f"{words}, stripped back to {' and '.join(inst[:2])} alone, close", inst[:2]),
+                ("contrast", f"{head}, bolder", f"{words}, bolder production with {'bigger drums and ' if drums else ''}sharper accents",
+                 inst + (["drums"] if drums and "drums" not in inst else []))]
+    rows = FAMILY_STYLES.get(pref["family"])
+    if rows:
+        return [(role, label, text, inst) for role, (label, text, inst) in zip(ROLES, rows)]
+    return [(role, style, instr, TEMPLATE_INSTRUMENTS[role]) for role, style, instr in TEMPLATE_STYLES]
+
+
+def spec_tail(spec):
+    """The video's part of a rule-based prompt: tempo, mode, density, energy arc, first key moment, scene."""
     mode = f", {spec['key']}" if spec.get("key") else "" if spec["mode"] == "open" else f", {spec['mode']} key"
     arc = ", then ".join(vf.LEVEL_WORDS[l] for _, _, l in spec["arc"])
     hit = f", accent at {spec['hits'][0]['t']:.0f} s" if spec["hits"] else ""
-    mood = ", ".join(spec.get("mood_tags") or [spec["brightness"], spec["warmth"]])
-    return [{"role": role, "style": style,
-             "prompt": f"{instr}, instrumental, {mood}, {spec['bpm']} bpm{mode}, {vf.DENSITY_WORDS[spec['density']]}, {arc}{hit}",
-             "why": f"Rule-based: {ROLES[role]}; shared part from the video: {vf.spec_summary(spec)}"}
-            for role, style, instr in TEMPLATE_STYLES]
+    scene = f", for a scene of {spec['activity'][0].lower()}{spec['activity'][1:].rstrip('.')}" if spec.get("activity") else ""
+    return f"{spec['bpm']} bpm{mode}, {vf.DENSITY_WORDS[spec['density']]}, {arc}{hit}{scene}"
+
+
+TEMPLATE_ROLE_WHY = {"typical": "the closest arrangement", "organic": "a smaller, more intimate arrangement",
+                     "contrast": "a bolder take on the same words"}   # neutral: ROLES' "softly played" can contradict the text
+
+
+def template_prompt(spec, intent=""):
+    """Three rule-based prompts (typical, organic, contrast). The creator's text comes first and decides them: its
+    instruments, genre or mood pick the arrangements, its energy and tempo words adjust the spec; the video then only
+    fits them (tempo base, arc timing, key moment, scene). When the text names instruments or a genre it opens each
+    prompt as the arrangement; otherwise it follows the chosen arrangement as the mood. It is never dropped."""
+    pref = vf.read_preference(intent)
+    s = vf.apply_preference(spec, pref)
+    words = intent.strip().rstrip(".") if intent else ""
+    named = bool(pref["genres"] + pref["instruments"])
+    mood = words or ", ".join(spec.get("mood_tags") or [spec["brightness"], spec["warmth"]])
+    cues = f", {s['cues']['words']}" if s.get("cues") else ""
+    took = (pref["genres"] + pref["instruments"] or ([f"{pref['family']} mood"] if pref["family"] else [])) + s["applied"]
+    return [{"role": role, "style": style, "style_text": instr, "instruments": inst,
+             "prompt": f"{instr}{'' if named else ', ' + mood}, instrumental{cues}, {spec_tail(s)}",
+             "why": (f"Rule-based: from your words: {', '.join(took)}; " if took else "Rule-based: ")
+                    + f"{TEMPLATE_ROLE_WHY[role]}; from the video: tempo base, energy over time, key moments, scene."}
+            for role, style, instr, inst in template_styles(pref, words)]
 
 
 def write_prompts(analysis, intent, duration):
-    """Stage D for v1: three prompts that all carry the spec, validated for tempo."""
+    """Stage D for v1: the creator's feeling first, refined into three prompts with the music spec (rules) and the
+    clip's contact sheets (if the server still has them for analysis["clip_id"]); validated for tempo."""
     spec = analysis["spec"]
     if not has_llm():
-        return {"suggestions": template_prompt(spec), "source": "template"}
-    content = [{"type": "text", "text": f"Creator's rough intent: {intent or '(none given)'}\nClip length: {duration:.0f} s.\nMUSIC SPEC:\n{spec_text(spec)}"}]
+        return {"suggestions": template_prompt(spec, intent), "source": "template"}
+    sheets = SHEETS.get(analysis.get("clip_id") or "")
+    content = [{"type": "text", "text": f"THE CREATOR'S FEELING: {intent or '(none given: choose from the video)'}\n"
+                                        f"Clip length: {duration:.0f} s.\nMUSIC SPEC:\n{spec_text(spec)}"}]
+    content += sheet_content(*sheets) if sheets else [{"type": "text", "text": "(no contact sheets for this clip: rely on the spec)"}]
     try:
         for attempt in range(2):
             out = claude(WRITE_SYSTEM, SUGGEST_TOOL, content)
             bad = [s for s in out["suggestions"] if any(abs(int(m) - spec["bpm"]) > 6 for m in re.findall(r"(\d{2,3})\s*bpm", s["prompt"], re.I))]
-            if not bad or intent:   # an explicit intent may legitimately override the tempo
+            if not bad or intent:   # the creator's feeling may legitimately move the tempo
                 break
             content.append({"type": "text", "text": f"Rejected: the tempo must be {spec['bpm']} bpm. Try again."})
         for s, role in zip(out["suggestions"], ROLES):   # labels the page shows; filled in if the model left them out
             s.setdefault("role", role); s.setdefault("style", " ".join(s["prompt"].split(",")[0].split()[:4]).capitalize())
-        out["source"] = "llm:" + llm_mode(); return out
+            s["style_text"] = style_part(s["prompt"])
+        out.update(source="llm:" + llm_mode(), sheets=len(sheets[1]) if sheets else 0); return out
     except Exception as e:  # the model failed (not logged in, network): the rule-based prompts still work
-        t = template_prompt(spec); t[0]["why"] += f" (language model unavailable: {str(e)[:120]})"
+        t = template_prompt(spec, intent); t[0]["why"] += f" (language model unavailable: {str(e)[:120]})"
         return {"suggestions": t, "source": "template", "error": str(e)[:300]}
+
+
+def template_script(spec, words, feeling="", previous=""):
+    """The no-language-model script, with the creator's text first: their words, then the video's part after the
+    text's energy and tempo words are applied to it. A picked suggestion (it states a tempo) is already fitted to the
+    video and is kept. For another whole-track take, the new words lead and change the previous script ("faster"
+    moves its tempo)."""
+    words, pref = words.strip().rstrip("."), vf.read_preference(f"{words} {feeling}")
+    if previous:
+        base = previous.strip().rstrip(".")
+        m = re.search(r"(\d{2,3})\s*bpm", base, re.I)
+        if m and pref["tempo"]:
+            base = base[:m.start(1)] + str(vf.move_tempo(int(m.group(1)), pref["tempo"])) + base[m.end(1):]
+        return f"{words}; {base}" if words else base
+    if re.search(r"\d{2,3}\s*bpm", words, re.I):
+        return words
+    lead = words or feeling.strip().rstrip(".") or "instrumental"
+    return f"{lead}, {spec_tail(vf.apply_preference(spec, pref))}"
+
+
+def compose(req):
+    """Stage D at Generate: the creator's words and feeling, the previous script (another whole-track take), the
+    music spec and the contact sheets fused into the one script the music model gets; the page shows it to the
+    creator to read or edit before the music is made. Rule-based fallback without a model."""
+    spec, words, feeling = req["analysis"]["spec"], (req.get("words") or "").strip(), (req.get("feeling") or "").strip()
+    previous = (req.get("previous") or "").strip()
+    applied = vf.apply_preference(spec, vf.read_preference(f"{words} {feeling}"))["applied"]
+    fallback = {"script": template_script(spec, words, feeling, previous), "source": "template",
+                "why": ("Rule-based: your new words, applied to the previous script" if previous else
+                        "Rule-based: your picked prompt, already fitted to the video" if re.search(r"\d{2,3}\s*bpm", words, re.I) else
+                        "Rule-based: your words first, then the video's tempo, energy arc and scene")
+                       + (f" ({', '.join(applied)} from your words)." if applied else ".")}
+    if not has_llm():
+        return fallback
+    sheets = SHEETS.get(req["analysis"].get("clip_id") or "")
+    text = (f"THE CREATOR'S WORDS: {words or '(none)'}\nTHE CREATOR'S FEELING: {feeling or '(none)'}\n"
+            + (f"PREVIOUS SCRIPT: {previous}\n" if previous else "")
+            + f"Clip length: {float(req['duration']):.0f} s.\nMUSIC SPEC:\n{spec_text(spec)}")
+    content = [{"type": "text", "text": text}]
+    content += sheet_content(*sheets) if sheets else [{"type": "text", "text": "(no contact sheets for this clip: rely on the spec)"}]
+    try:
+        out = claude(COMPOSE_SYSTEM, COMPOSE_TOOL, content, max_tokens=600)
+        out.update(source="llm:" + llm_mode(), sheets=len(sheets[1]) if sheets else 0); return out
+    except Exception as e:  # the model failed (no credit, not logged in, network): the rule-based script still works
+        fallback["error"] = str(e)[:300]; return fallback
 
 
 def analyze_hum(wav):
@@ -472,24 +797,35 @@ def merged_spec(req):
 
 
 def fact_lines(facts):
-    """The range facts as plain lines for the language model (stage D)."""
+    """The range facts as plain lines for the language model (stage D): what is on screen (from the VLM's scenes),
+    key moments and scene changes in seconds into the range, the energy and the mood compared with the clip."""
     a, b = facts["start"], facts["end"]
     lines = [f"range {a:.1f}-{b:.1f} s ({b - a:.1f} s long)", f"energy at entry: {vf.LEVEL_WORDS[facts['level_in']]}; at exit: {vf.LEVEL_WORDS[facts['level_out']]}"]
     lines += [f"key moment {h['at']:.1f} s into the range: {h['event']}" for h in facts["hits"]]
     lines += [f"scene change {c - a:.1f} s into the range" for c in facts["cuts"]]
+    lines += [f"on screen {s['at']:.1f}-{s['until']:.1f} s into the range: {s['description']} (valence {s['valence']:+.1f}, arousal {s['arousal']:.1f})"
+              for s in facts.get("scenes", []) if s.get("description")]
+    if "range_valence" in facts:
+        lines.append(f"mood of this range vs the whole clip: valence {facts['range_valence']:+.2f} vs {facts['clip_valence']:+.2f}, "
+                     f"arousal {facts['range_arousal']:.2f} vs {facts['clip_arousal']:.2f}"
+                     + (f" -> this range is {facts['mood_shift']}" if facts.get("mood_shift") else " -> about the same"))
+    if facts.get("cues"):
+        lines.append(f"expressive cues for this range's own mood ({facts['cues']['emotion']}): {facts['cues']['words']}")
     return "\n".join(lines) + "\nallowed energy words: " + "; ".join(vf.LEVEL_WORDS.values())
 
 
 def suggest_edit(req):
-    """Edit instructions for a selected range, derived from the range facts; template fallback."""
-    spec, (a, b) = req["analysis"]["spec"], req["range"]
+    """Edit instructions for a selected range. With the creator's typed words (`words`) the ideas start from them
+    and the range facts only fit them; without, they come from the range facts alone. Template fallback."""
+    spec, (a, b), words = req["analysis"]["spec"], req["range"], (req.get("words") or "").strip()
     facts = vf.facts_for_range(spec, float(a), float(b))
-    fallback = {"suggestions": vf.template_edit_suggestions(facts), "source": "template", "facts": facts}
+    fallback = {"suggestions": vf.template_edit_suggestions(facts, words), "source": "template", "facts": facts}
     if not has_llm():
         return fallback
-    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nRANGE FACTS:\n{fact_lines(facts)}"}]
+    content = [{"type": "text", "text": (f"THE CREATOR'S WORDS for this range: {words}\n" if words else "")
+                + f"Seed prompt of the track: {req.get('seed_prompt', '')}\nRANGE FACTS:\n{fact_lines(facts)}"}] + range_frames(req, a, b)
     try:
-        out = claude(EDIT_SUGGEST_SYSTEM, EDIT_SUGGEST_TOOL, content, max_tokens=500)
+        out = claude(EDIT_SUGGEST_SYSTEM + (EDIT_WORDS_FIRST if words else ""), EDIT_SUGGEST_TOOL, content, max_tokens=600)
         out.update(source="llm:" + llm_mode(), facts=facts); return out
     except Exception as e:
         fallback["error"] = str(e)[:300]; return fallback
@@ -499,21 +835,56 @@ def augment(req):
     """Stage D for a range edit: the creator's words plus one grounded clause; template fallback."""
     spec, (a, b), instr = req["analysis"]["spec"], req["range"], (req.get("instruction") or "").strip()
     facts = vf.facts_for_range(spec, float(a), float(b))
-    fallback = {"instruction": vf.template_instruction(instr, facts), "used_facts": [json.dumps(facts)], "why": "rule-based wording of the range facts", "source": "template", "facts": facts}
+    fallback = {"instruction": vf.template_instruction(instr, facts, req.get("role")), "used_facts": [json.dumps(facts)], "why": "rule-based wording of the range facts", "source": "template", "facts": facts}
     if not has_llm():
         return fallback
-    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nCreator's words: {instr}\nRANGE FACTS:\n{fact_lines(facts)}"}]
+    content = [{"type": "text", "text": f"Seed prompt of the track: {req.get('seed_prompt', '')}\nCreator's words: {instr}\nRANGE FACTS:\n{fact_lines(facts)}"}] + range_frames(req, a, b)
+    if req.get("role") == "contrast":   # the point is to leave the video's energy curve, so keep timing facts only
+        content[0]["text"] += "\nThis is a deliberate contrast: add timing only, no energy words and no other moments than the one named."
     try:
         out = claude(AUGMENT_SYSTEM, AUGMENT_TOOL, content, max_tokens=400)
-        if instr and instr.lower() not in out["instruction"].lower():
+        if instr and instr.lower().rstrip(" .!") not in out["instruction"].lower():  # closing punctuation may change
             return fallback
         out.update(source="llm:" + llm_mode(), facts=facts); return out
     except Exception as e:
         fallback["error"] = str(e)[:300]; return fallback
 
 
+VIDEO_EXT = {".mp4", ".webm", ".mov", ".m4v", ".ogv", ".mkv"}
+
+
+def clip_index(dirs):
+    """{file name: path} of the video files directly inside the given folders; the first folder wins a name clash.
+    Only these files can be served by /clips/<name>, so a request cannot reach anything else on disk."""
+    out = {}
+    for d in dirs:
+        d = Path(d)
+        if d.is_dir():
+            for p in sorted(d.iterdir()):
+                if p.is_file() and p.suffix.lower() in VIDEO_EXT:
+                    out.setdefault(p.name, p)
+    return out
+
+
+SAVED_SUFFIX = ".analysis.json"   # a saved analysis sits next to its clip: clip.mp4 -> clip.analysis.json
+RECENT = {}                        # sha256 of a clip -> its latest analysis, so /freeze can save exactly what was shown
+
+
+def saved_analysis(dirs, digest):
+    """The saved analysis of the clip with this sha256, if one of the listed clips has one; else None."""
+    for p in clip_index(dirs).values():
+        f = p.with_name(p.stem + SAVED_SUFFIX)
+        if f.is_file():
+            j = json.loads(f.read_text())
+            measured = (j.get("analysis", {}).get("low", {}).get("measure") or {}).get("version")
+            if j.get("sha256") == digest and measured == vf.MEASURE_VERSION:   # an older measurement is analysed again
+                return dict(j["analysis"], frozen=True, saved_at=j.get("saved_at"))
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     model = None
+    clip_dirs = [ROOT / "samples" / "demo"]   # demo clips offered in the page; --clips and MUSIC_GEN_CLIPS add folders
 
     def send(self, code, body, ctype, **headers):
         self.send_response(code); self.send_header("Content-Type", ctype)
@@ -528,6 +899,15 @@ class Handler(BaseHTTPRequestHandler):
                                        "llm": llm_mode()}).encode(), "application/json")
         elif path in ("/", "/index.html"):
             self.send(200, (ROOT / "index.html").read_bytes(), "text/html; charset=utf-8")
+        elif path == "/clips":
+            clips = [{"name": n, "size": p.stat().st_size, "saved": p.with_name(p.stem + SAVED_SUFFIX).is_file()}
+                     for n, p in clip_index(self.clip_dirs).items()]
+            self.send(200, json.dumps({"clips": clips}).encode(), "application/json")
+        elif path.startswith("/clips/"):
+            p = clip_index(self.clip_dirs).get(unquote(path[len("/clips/"):]))
+            if p is None:
+                return self.send(404, b"no such clip", "text/plain")
+            self.send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
         else:
             self.send(404, b"not found", "text/plain")
 
@@ -537,10 +917,29 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/suggest":
                 return self.send(200, json.dumps(suggest(json.loads(body))).encode(), "application/json")
-            if url.path == "/analyze":
-                return self.send(200, json.dumps(analyze(body, q.get("name", "clip"))).encode(), "application/json")
+            if url.path == "/analyze":   # a clip with a saved analysis gets it back unchanged, unless ?fresh=1
+                digest = hashlib.sha256(body).hexdigest()
+                out = None if q.get("fresh") else saved_analysis(self.clip_dirs, digest)
+                if out is None:
+                    out = RECENT[digest] = dict(analyze(body, q.get("name", "clip")), frozen=False)
+                else:                    # a saved analysis: its contact sheets are still needed by the prompt writer
+                    clip_sheets(body, q.get("name", "clip")); out = dict(out, clip_id=digest)
+                return self.send(200, json.dumps(out).encode(), "application/json")
+            if url.path == "/freeze":    # save the latest analysis of a listed clip next to it, for every later session
+                p = clip_index(self.clip_dirs).get(q.get("name", ""))
+                if p is None:
+                    return self.send(404, b"only listed demo clips can keep a saved analysis", "text/plain")
+                digest = hashlib.sha256(p.read_bytes()).hexdigest()
+                if digest not in RECENT:
+                    return self.send(409, b"analyse this clip first", "text/plain")
+                a = {k: v for k, v in RECENT[digest].items() if k != "frozen"}
+                p.with_name(p.stem + SAVED_SUFFIX).write_text(json.dumps(
+                    {"clip": p.name, "sha256": digest, "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"), "analysis": a}))
+                return self.send(200, json.dumps({"saved": p.stem + SAVED_SUFFIX}).encode(), "application/json")
             if url.path == "/augment":
                 return self.send(200, json.dumps(augment(json.loads(body))).encode(), "application/json")
+            if url.path == "/compose":
+                return self.send(200, json.dumps(compose(json.loads(body))).encode(), "application/json")
             if url.path == "/suggest_edit":
                 return self.send(200, json.dumps(suggest_edit(json.loads(body))).encode(), "application/json")
             if url.path == "/analyze_hum":
@@ -556,7 +955,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif url.path == "/edit":
                     audio, sr = read_wav(body)
                     audio, sr = self.model.edit(audio, sr, q["prompt"], float(q["start"]), float(q["end"]),
-                                                float(q.get("abrupt", 0)))
+                                                float(q.get("abrupt", 0)), float(q.get("change", 0.5)))
                 elif url.path == "/hum":
                     audio, sr = read_wav(body)
                     audio, sr = self.model.from_audio(audio, sr, q["prompt"], float(q.get("follow", 0.5)))
@@ -579,7 +978,11 @@ if __name__ == "__main__":
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--no-music", action="store_true", help="skip the music model; page keeps its mock synth")
     ap.add_argument("--device", default=None, help="cuda | mps | cpu (default: auto)")
+    ap.add_argument("--clips", action="append", default=[], metavar="DIR",
+                    help="folder of demo videos to offer in the page (repeatable; MUSIC_GEN_CLIPS also works, "
+                         "folders separated by ':'); samples/demo/ is always offered")
     a = ap.parse_args()
+    Handler.clip_dirs += [Path(d) for d in a.clips + os.environ.get("MUSIC_GEN_CLIPS", "").split(os.pathsep) if d]
     try:
         Handler.model = (None if a.no_music else Fake() if a.fake
                          else AceStep() if a.engine == "ace"
@@ -592,5 +995,5 @@ if __name__ == "__main__":
         raise SystemExit("Hugging Face access missing: accept the license on the model page and run "
                          ".sa3/.venv/bin/hf auth login, or use the default engine (ACE-Step, no login).")
     print(f"{Handler.model.name if Handler.model else 'no music model'} ready at http://localhost:{a.port}; "
-          f"language model: {llm_mode() or 'none (rule-based templates)'}", flush=True)
+          f"language model: {llm_mode() or 'none (rule-based templates)'}; demo clips: {len(clip_index(Handler.clip_dirs))}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()

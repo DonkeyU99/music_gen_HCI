@@ -1,0 +1,358 @@
+<title>Music Fit Study</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a listening-test score sheet for a moderated formative study
+   IDEA the paper rating sheet of a listening booth: numbered tracks, a row of boxes per question, a tick when heard
+   PICTURE the grid of track cards, each a film still with its two rating rows
+   COLOUR white ground, ink, one blue for choices, one orange for "heard" and the progress mark
+   TYPE IBM Plex Sans KR for everything, weights for hierarchy
+   LAYOUT title and progress across the top; one step per screen; tracks in 3 columns on a laptop, 2 at 720px, 1 on a phone */
+/* This one file runs in two places: served by study/formative/serve.py (answers saved as JSON files) or published as
+   a claude.ai artifact (answers in the artifact's database). It detects which at start-up. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121316);--panel:light-dark(#f5f6f8,#1b1d22);--ink:light-dark(#16181d,#eceef2);--muted:light-dark(#5b606b,#a2a7b2);--line:light-dark(#dfe2e8,#30333b);--blue:light-dark(#2457d6,#7ea2ff);--blue-soft:light-dark(#e7eefc,#1f2a48);--orange:light-dark(#d9541e,#ff8c5a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans KR",system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.inner{max-width:1180px;margin:0 auto}
+header.band{padding-block:20px 14px;border-bottom:1px solid var(--line);position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}
+body::before{content:"";position:fixed;inset:0 0 auto 0;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:6}
+h1{font-size:clamp(24px,3.2vw,32px);line-height:1.15;letter-spacing:-.02em;margin:0}
+h2{font-size:22px;line-height:1.25;letter-spacing:-.01em;margin:0 0 6px}
+h3{font-size:17px;margin:0}
+.top{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:end;justify-content:space-between}
+.prog{display:flex;gap:4px;align-items:center;margin-top:12px}
+.prog i{flex:1;height:6px;border-radius:3px;background:var(--line)}.prog i.on{background:var(--orange)}
+.meta{font-size:14px;color:var(--muted)}
+main.band{padding-block:26px 48px}
+.lead{font-size:17px;max-width:70ch;margin:0 0 18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.stack{display:grid;gap:14px;max-width:780px}
+label.row{display:flex;gap:10px;align-items:center}
+input[type=text],input[type=number],textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+input[type=number]{width:6.5em}
+textarea{min-height:70px;resize:vertical}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--blue);flex:none}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 16px;cursor:pointer;min-height:44px}
+button.go{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.choices button.on{background:var(--blue-soft);border-color:var(--blue);color:var(--blue);font-weight:600}
+.qh{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}.qh small{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
+@media(max-width:980px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.grid{grid-template-columns:minmax(0,1fr)}}
+.track{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px}
+.track video,.preview video{width:100%;display:block;border-radius:8px;background:#000;aspect-ratio:16/9;object-fit:contain}
+.th{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.badge{font-size:13px;color:var(--muted);white-space:nowrap}.badge.ok{color:var(--orange);font-weight:600}
+.q{font-size:14px;line-height:1.4}
+.scale{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.scale button{min-height:38px;padding:0;font-size:15px;font-variant-numeric:tabular-nums}
+.scale button.on{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+.ends{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:-4px}
+.preview{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:760px){.preview{grid-template-columns:minmax(0,1fr)}}
+.pick{display:grid;gap:10px;margin-top:18px}
+.range{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:22px}
+.hint{font-size:14px;color:var(--muted)}
+.warn{border-left:4px solid var(--orange);padding:10px 14px;background:var(--panel);border-radius:6px;margin-bottom:14px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:14px;width:100%}th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--muted);font-weight:500}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:10px;border-radius:5px;background:var(--blue);display:inline-block;vertical-align:middle;margin-right:8px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px;margin:14px 0}
+.stat b{display:block;font-size:30px;line-height:1.1}
+footer.band{padding-block:18px 30px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+
+<header class="band"><div class="inner">
+  <div class="top"><h1>영상과 음악의 어울림 평가</h1><div class="meta" id="who">참가자 번호를 입력하면 시작합니다</div></div>
+  <div class="prog" id="prog" aria-hidden="true"></div>
+</div></header>
+<main class="band"><div class="inner" id="app"></div></main>
+<footer class="band"><div class="inner">
+  영상: <i>Spring</i> (2019, CC BY 4.0), <i>Sintel</i> (2010, CC BY 3.0), <i>Big Buck Bunny</i> (2008, CC BY 3.0) © Blender Foundation, blender.org. 25초 발췌, 크기 조정, 원래 소리 제거.
+  음악: 이 연구를 위해 Stable Audio 3로 생성. 응답은 참가자 번호로만 저장되며 연구자만 볼 수 있습니다.
+</div></footer>
+
+<script>
+{
+const CLIPS = [
+  {id: 'spring_forest_to_dawn', title: '어두운 숲에서 해 뜨는 초원으로', note: '작은 아이가 안개 낀 숲을 지나 구름 거인들과 마주합니다.'},
+  {id: 'sintel_sunset_to_anger', title: '놀람, 고요한 노을, 그리고 굳은 결의', note: '폐허 위의 여자가 놀라고, 노을을 바라보다, 굳은 얼굴로 달려갑니다.'},
+  {id: 'bbb_glide_to_trap', title: '즐거운 활강에서 가시 함정으로', note: '날다람쥐가 하늘을 날다 떨어지고, 가시 울타리 옆 나뭇가지에 매달립니다.'}];
+const TAKES = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];   // A: every change in order; B: main shape, relative; C: main shape, seconds
+const ASSETS = {                                      // artifact only: "<clip>_<take>" -> uploaded asset; served locally from stimuli/
+  bbb_glide_to_trap_A1: '/_blob/31c5c4ed2fdc6795e8607aa927894b5c', bbb_glide_to_trap_A2: '/_blob/68a0e36cd75aa77e9b7164884659f532',
+  bbb_glide_to_trap_B1: '/_blob/d528c30f0636ba4a4293b36967cb84d0', bbb_glide_to_trap_B2: '/_blob/a7c947b25391b53d21702b6305d03bea',
+  bbb_glide_to_trap_C1: '/_blob/de653ebd1656241c6f08dbccd89957a5', bbb_glide_to_trap_C2: '/_blob/80ead0dcf50fe181c15029b1b86768a1',
+  sintel_sunset_to_anger_A1: '/_blob/6485aaa1c612301d352b6e15dd56492f', sintel_sunset_to_anger_A2: '/_blob/03950e06a5a636618da321aa5734ba50',
+  sintel_sunset_to_anger_B1: '/_blob/043be6eab7ea4c9912ed6036a8d9187a', sintel_sunset_to_anger_B2: '/_blob/7fdb582ad7ab73b04e8bc3a1daf88a4a',
+  sintel_sunset_to_anger_C1: '/_blob/5f9064a4045ea90a2e0094a178db1601', sintel_sunset_to_anger_C2: '/_blob/4f8c3848314df7e68ae7d5def2e2a1e5',
+  spring_forest_to_dawn_A1: '/_blob/77b8afdbdaaac5f3330a63e7f74b2a9a', spring_forest_to_dawn_A2: '/_blob/f66ebce312461623f3b40915fa5fdcfb',
+  spring_forest_to_dawn_B1: '/_blob/5a875077feb9cfc688a7f66f6b12f5f5', spring_forest_to_dawn_B2: '/_blob/ab9f52644f423aad58d0d390f2e1b486',
+  spring_forest_to_dawn_C1: '/_blob/ec99b0a2597e7e7829b898e43069c937', spring_forest_to_dawn_C2: '/_blob/68b241d4ac3a160d4cfa1778e8d60648'};
+const PERMS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+const HEARD = 15;                                     // seconds of listening before a track can be rated
+const STEPS = ['start', 'bg', 'clip0', 'clip1', 'clip2', 'final', 'done'];
+const STEP_NAMES = ['시작', '참가자 정보', '영상 1/3', '영상 2/3', '영상 3/3', '마지막 질문', '완료'];
+// Participant questions: [key, title, options, multi?, note]
+const BG = [
+  ['age', '나이대', [['teens', '10대'], ['20a', '20–24세'], ['20b', '25–29세'], ['30+', '30세 이상']]],
+  ['edit', '영상을 편집하는 빈도', [['never', '거의 안 함'], ['monthly', '한 달에 한 번 이하'], ['several', '한 달에 여러 번'], ['weekly', '매주']]],
+  ['tools', '주로 쓰는 편집 도구', [['capcut', 'CapCut'], ['vllo', 'VLLO'], ['inapp', '인스타그램·틱톡 앱 안에서'], ['pro', 'Premiere·Final Cut·DaVinci'], ['imovie', 'iMovie'], ['other', '기타'], ['none', '없음']], true, '여러 개 고를 수 있어요'],
+  ['platforms', '숏폼을 올려 본 곳', [['reels', '인스타그램 릴스'], ['shorts', '유튜브 쇼츠'], ['tiktok', '틱톡'], ['none', '올려 본 적 없음']], true, '여러 개 고를 수 있어요'],
+  ['musicway', '영상에 음악을 넣는 방법', [['app', '앱의 기본·인기 음원'], ['free', '무료 음원 사이트'], ['ai', 'AI 음악 생성'], ['own', '직접 만들거나 연주'], ['none', '음악을 넣지 않음']], true, '여러 개 고를 수 있어요'],
+  ['picktime', '영상 하나에 음악을 고르는 데 드는 시간', [['<5', '5분 미만'], ['5-15', '5–15분'], ['15-30', '15–30분'], ['30+', '30분 이상'], ['na', '해당 없음']]],
+  ['aimusic', 'AI 음악 생성 도구(Suno, Udio 등)', [['unknown', '잘 모름'], ['heard', '알지만 안 써 봄'], ['used', '써 봄']]],
+  ['training', '악기나 작곡을 배운 기간', [['0', '없음'], ['1-3', '1–3년'], ['4+', '4년 이상']]],
+  ['device', '지금 듣고 있는 장치', [['earphones', '이어폰'], ['headphones', '헤드폰'], ['speakers', '스피커']]]];
+const $ = s => document.querySelector(s), app = $('#app');
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+
+// ---- storage: the local server's API, or the artifact's database, or nothing (answers then only as a file)
+const store = {mode: 'none', db: null, dl: null,
+  async init() {
+    try { const r = await fetch('api/health', {cache: 'no-store'}); if (r.ok && (await r.json()).ok) { this.mode = 'local'; return; } } catch {}
+    try { this.db = await window.claude?.use?.('db'); this.dl = await window.claude?.use?.('downloads'); } catch {}
+    if (this.db) this.mode = 'artifact';
+  },
+  async get(pid) {
+    if (this.mode === 'local') { const r = await fetch('api/sessions/' + pid, {cache: 'no-store'}); return r.ok ? r.json() : null; }
+    if (this.mode === 'artifact') { const d = await this.db.doc('sessions/' + pid).get(); return d.exists ? d.data() : null; }
+    return null;
+  },
+  async put(s) {
+    if (this.mode === 'local') { const r = await fetch('api/sessions/' + s.pid, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(s)}); if (!r.ok) throw {code: r.status}; return; }
+    if (this.mode === 'artifact') return this.db.doc('sessions/' + s.pid).set(JSON.parse(JSON.stringify(s)));
+    throw {code: 'no storage'};
+  },
+  async list() {
+    if (this.mode === 'local') { const r = await fetch('api/sessions', {cache: 'no-store'}); return r.ok ? r.json() : []; }
+    if (this.mode === 'artifact') return (await this.db.collection('sessions').get()).docs.map(d => d.data()).filter(Boolean);
+    return [];
+  },
+  async download(filename, data) {
+    if (this.mode === 'artifact') { if (!this.dl) throw 0; return this.dl.save({filename, data}); }
+    const a = el('a', {href: URL.createObjectURL(new Blob([data])), download: filename}); document.body.append(a); a.click(); a.remove();
+  }};
+const src = (clip, take) => store.mode === 'artifact' ? (ASSETS[`${clip}_${take}`] || '') : `stimuli/${clip}_${take}.mp4`;
+
+let S = null, saving = Promise.resolve(), pending = false, statusText = '';
+function seeded(str) { let h = 2166136261; for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ 0x9e3779b9) >>> 0) / 4294967296; }
+function shuffle(a, rnd) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function newSession(pid) {
+  const n = parseInt(pid.replace(/\D/g, ''), 10) || 1, order = PERMS[(n - 1) % 6].map(i => CLIPS[i].id), trackOrder = {};
+  for (const c of order) trackOrder[c] = shuffle(TAKES, seeded(pid + c));
+  return {pid, version: 2, consent: false, createdAt: new Date().toISOString(), clipOrder: order, trackOrder, background: {}, ratings: {}, best: {}, final: {}, step: 'start'};
+}
+function save() {   // one write at a time; the latest state wins
+  try { localStorage.setItem('mfs:' + S.pid, JSON.stringify(S)); } catch {}
+  if (store.mode === 'none') return;
+  pending = true;
+  saving = saving.then(async () => {
+    if (!pending) return; pending = false;
+    try { await store.put(S); statusText = '저장됨'; } catch (e) { statusText = '저장 실패 (' + (e && e.code || 'error') + '): 끝에서 파일로 받아 두세요'; }
+    header();
+  });
+}
+function header() {
+  const p = $('#prog'); p.textContent = '';
+  const idx = S ? STEPS.indexOf(S.step) : 0;
+  for (let i = 1; i < STEPS.length; i++) p.append(el('i', {className: i <= idx ? 'on' : ''}));
+  $('#who').textContent = S ? `${S.pid} · ${STEP_NAMES[idx]}${statusText ? ' · ' + statusText : ''}` : '참가자 번호를 입력하면 시작합니다';
+}
+function go(step) { S.step = step; save(); render(); scrollTo(0, 0); }
+function choices(opts, value, onPick, multi = false) {
+  const box = el('div', {className: 'choices'}), on = v => multi ? (value || []).includes(v) : value === v;
+  for (const [v, label] of opts) {
+    const b = el('button', {type: 'button', textContent: label, className: on(v) ? 'on' : ''});
+    b.onclick = () => {
+      if (multi) { value = (value || []).includes(v) ? value.filter(x => x !== v) : [...(value || []).filter(x => v === 'none' ? false : x !== 'none'), v]; onPick(value); [...box.children].forEach((x, j) => x.className = value.includes(opts[j][0]) ? 'on' : ''); }
+      else { value = v; onPick(v); [...box.children].forEach(x => x.className = x === b ? 'on' : ''); }
+    };
+    box.append(b);
+  }
+  return box;
+}
+
+function startView() {
+  const pid = el('input', {type: 'text', id: 'pid', placeholder: 'P01', autocomplete: 'off', maxLength: 8});
+  const consent = el('input', {type: 'checkbox', id: 'consent'}), msg = el('div', {className: 'hint'}), btn = el('button', {className: 'go', textContent: '시작하기', disabled: true});
+  const check = () => { btn.disabled = !(/^P\d{2}$/i.test(pid.value.trim()) && consent.checked); };
+  pid.oninput = consent.onchange = check;
+  btn.onclick = async () => {
+    const id = pid.value.trim().toUpperCase(); msg.textContent = '';
+    let prev = null;
+    try { prev = await store.get(id); } catch {}
+    if (!prev) { try { prev = JSON.parse(localStorage.getItem('mfs:' + id)); } catch {} }
+    if (prev && prev.finishedAt) { msg.textContent = `${id}는 이미 완료된 번호입니다. 다른 번호를 쓰세요.`; return; }
+    S = prev && prev.version === 2 ? JSON.parse(JSON.stringify(prev)) : newSession(id);
+    S.consent = true; go(prev && prev.version === 2 && prev.step !== 'start' ? prev.step : 'bg');
+  };
+  app.append(el('div', {className: 'stack'},
+    store.mode === 'none' ? el('div', {className: 'warn', textContent: '응답을 저장할 곳이 없습니다. serve.py로 연 페이지나 연구자 계정의 페이지를 쓰세요. 끝에서 응답 파일을 받아 둘 수는 있습니다.'}) : null,
+    el('p', {className: 'lead', textContent: '짧은 영상에 붙일 음악을 자동으로 만드는 도구를 개발하고 있습니다. 이 사전 조사에서는 같은 영상에 붙인 여러 음악을 듣고, 영상의 흐름과 분위기에 얼마나 잘 어울리는지 평가합니다.'}),
+    el('div', {className: 'card'}, el('h3', {textContent: '진행 방법 (약 20분)'}), el('ol', {},
+      el('li', {textContent: '영상 편집과 음악 경험에 대한 질문에 답합니다 (2분).'}),
+      el('li', {textContent: '영상 3개에 대해, 먼저 음악 없이 영상을 보고 같은 영상에 붙인 음악 6개를 듣습니다.'}),
+      el('li', {textContent: '음악마다 질문 2개에 1–7점으로 답하고, 가장 잘 어울리는 음악과 바꾸고 싶은 구간을 적습니다.'}),
+      el('li', {textContent: '마지막으로 짧은 의견을 적습니다.'}))),
+    el('div', {className: 'card'}, el('h3', {textContent: '수집하는 정보'}),
+      el('p', {textContent: '평가 점수, 고른 음악, 적어 주신 의견, 경험 질문의 답만 참가자 번호(예: P03)로 저장합니다. 이름이나 연락처는 받지 않습니다. 언제든 중단할 수 있고, 중단해도 불이익이 없습니다. 이어폰이나 헤드폰을 써 주세요.'})),
+    el('label', {className: 'row', htmlFor: 'pid'}, el('span', {textContent: '참가자 번호 (연구자가 입력, P01–P99)'})), pid,
+    el('label', {className: 'row'}, consent, el('span', {textContent: '위 내용을 읽었고 참여에 동의합니다.'})),
+    el('div', {className: 'nav'}, btn, msg)));
+}
+
+function bgView() {
+  const b = S.background, btn = el('button', {className: 'go', textContent: '다음'}), need = el('span', {className: 'hint'});
+  const ok = () => { const left = BG.filter(([k]) => !(Array.isArray(b[k]) ? b[k].length : b[k])).length; btn.disabled = left > 0; need.textContent = left ? `남은 질문 ${left}개` : ''; };
+  const hard = el('textarea', {id: 'hard', value: b.hard || '', placeholder: '예: 영상 길이에 맞는 음악을 찾기 어렵다, 분위기가 바뀌는 지점에 맞추기 어렵다'});
+  hard.oninput = () => { b.hard = hard.value; }; hard.onchange = save;
+  btn.onclick = () => go('clip0'); ok();
+  app.append(el('div', {className: 'stack'}, el('h2', {textContent: '참가자 정보'}),
+    ...BG.map(([key, title, opts, multi, note]) => el('div', {className: 'card'}, el('div', {className: 'qh'}, el('h3', {textContent: title}), note ? el('small', {textContent: note}) : null),
+      choices(opts, b[key], v => { b[key] = v; save(); ok(); }, !!multi))),
+    el('div', {className: 'card'}, el('label', {htmlFor: 'hard'}, el('h3', {textContent: '영상에 음악을 넣을 때 가장 어려운 점 (선택)'})), el('div', {style: 'height:8px'}), hard),
+    el('div', {className: 'nav'}, btn, need)));
+}
+
+function scale(key, field, enabled) {
+  const r = S.ratings[key] || (S.ratings[key] = {}), box = el('div', {className: 'scale'});
+  for (let k = 1; k <= 7; k++) {
+    const b = el('button', {type: 'button', textContent: k, className: r[field] === k ? 'on' : '', disabled: !enabled, ariaLabel: `${k}점`});
+    b.onclick = () => { r[field] = k; save(); [...box.children].forEach((x, j) => x.className = j + 1 === k ? 'on' : ''); refreshNext(); };
+    box.append(b);
+  }
+  return box;
+}
+let refreshNext = () => {};
+function clipView(pos) {
+  const clipId = S.clipOrder[pos], clip = CLIPS.find(c => c.id === clipId), order = S.trackOrder[clipId], best = S.best[clipId] || (S.best[clipId] = {});
+  const next = el('button', {className: 'go', textContent: pos < 2 ? '다음 영상' : '마지막 질문으로'}), need = el('span', {className: 'hint'});
+  refreshNext = () => {
+    const missing = order.filter(t => { const r = S.ratings[`${clipId}/${t}`] || {}; return !(r.flow && r.fit); }).length;
+    next.disabled = missing > 0 || !best.take;
+    need.textContent = missing ? `평가가 남은 음악 ${missing}개` : !best.take ? '가장 잘 어울리는 음악을 골라 주세요' : '';
+  };
+  next.onclick = () => go(pos < 2 ? `clip${pos + 1}` : 'final');
+  const vids = [], grid = el('div', {className: 'grid'});
+  const preview = el('video', {src: src(clipId, 'A1'), controls: true, playsInline: true, preload: 'metadata'}); preview.muted = true; vids.push(preview);
+  order.forEach((take, i) => {
+    const key = `${clipId}/${take}`, r = S.ratings[key] || (S.ratings[key] = {}), heard = r.heard || 0;
+    const v = el('video', {src: src(clipId, take), controls: true, playsInline: true, preload: 'metadata'}); vids.push(v);
+    const badge = el('span', {className: 'badge' + (heard >= HEARD ? ' ok' : ''), textContent: heard >= HEARD ? '들음 ✓' : `${HEARD}초 이상 들어 주세요`});
+    const s1 = scale(key, 'flow', heard >= HEARD), s2 = scale(key, 'fit', heard >= HEARD);
+    let last = null;
+    v.ontimeupdate = () => { const t = v.currentTime; if (last != null && !v.paused && t > last && t - last < 1.5) r.heard = (r.heard || 0) + (t - last); last = t;
+      if (r.heard >= HEARD && !badge.classList.contains('ok')) { r.heard = Math.round(r.heard); badge.className = 'badge ok'; badge.textContent = '들음 ✓'; [...s1.children, ...s2.children].forEach(b => b.disabled = false); save(); } };
+    v.onseeked = () => { last = v.currentTime; };
+    v.onplay = () => { last = v.currentTime; vids.forEach(o => o !== v && o.pause()); };
+    v.onended = () => { r.heard = Math.max(Math.round(r.heard || 0), HEARD); save(); };
+    grid.append(el('div', {className: 'track'}, el('div', {className: 'th'}, el('h3', {textContent: `음악 ${i + 1}`}), badge), v,
+      el('div', {className: 'q', textContent: '음악의 세기 변화가 영상의 흐름(조용한 부분, 고조되는 부분)과 맞는다'}), s1, el('div', {className: 'ends'}, el('span', {textContent: '전혀 아니다'}), el('span', {textContent: '매우 그렇다'})),
+      el('div', {className: 'q', textContent: '음악이 영상의 분위기에 어울린다'}), s2, el('div', {className: 'ends'}, el('span', {textContent: '전혀 아니다'}), el('span', {textContent: '매우 그렇다'}))));
+  });
+  preview.onplay = () => vids.forEach(o => o !== preview && o.pause());
+  const why = el('textarea', {id: 'why' + pos, value: best.why || '', placeholder: '예: 뛰어오를 때 음악도 함께 커져서'});
+  const from = el('input', {type: 'number', id: 'from' + pos, min: 0, max: 25, step: 0.5, value: best.from ?? '', placeholder: '시작'});
+  const to = el('input', {type: 'number', id: 'to' + pos, min: 0, max: 25, step: 0.5, value: best.to ?? '', placeholder: '끝'});
+  const how = el('textarea', {id: 'how' + pos, value: best.change || '', placeholder: '예: 다람쥐가 부딪히는 순간에 음악이 멈칫했으면 / 여기서는 더 긴장되게'});
+  why.oninput = () => { best.why = why.value; }; how.oninput = () => { best.change = how.value; };
+  from.onchange = () => { best.from = from.value === '' ? null : +from.value; save(); }; to.onchange = () => { best.to = to.value === '' ? null : +to.value; save(); };
+  why.onchange = how.onchange = save;
+  app.append(el('div', {className: 'preview'},
+      el('div', {}, preview),
+      el('div', {}, el('h2', {textContent: `영상 ${pos + 1} / 3 · ${clip.title}`}), el('p', {textContent: clip.note}),
+        el('p', {className: 'hint', textContent: '먼저 왼쪽 영상을 소리 없이 한 번 보세요. 그다음 아래 음악 6개를 각각 영상과 함께 듣고 두 질문에 답해 주세요. 음악마다 15초 이상 들으면 평가할 수 있습니다. 순서는 상관없고 여러 번 들어도 됩니다.'}))),
+    grid,
+    el('div', {className: 'pick card'}, el('h3', {textContent: '이 영상에 가장 잘 어울리는 음악은?'}),
+      choices(order.map((t, i) => [t, `음악 ${i + 1}`]), best.take, v => { best.take = v; save(); refreshNext(); }),
+      el('label', {htmlFor: 'why' + pos, textContent: '그 음악을 고른 이유'}), why,
+      el('h3', {textContent: '그 음악에서도 영상과 어긋나서 바꾸고 싶은 구간이 있나요? (선택)'}),
+      el('div', {className: 'range'}, from, el('span', {textContent: '초부터'}), to, el('span', {textContent: '초까지'})),
+      el('label', {htmlFor: 'how' + pos, textContent: '그 구간을 어떻게 바꾸고 싶나요?'}), how),
+    el('div', {className: 'nav'}, next, need));
+  refreshNext();
+}
+
+function finalView() {
+  const f = S.final, a = el('textarea', {id: 'change', value: f.change || '', placeholder: '예: 긴장되는 부분에서만 음악을 바꾸고 싶었다'}), b = el('textarea', {id: 'other', value: f.other || ''});
+  a.oninput = () => { f.change = a.value; }; b.oninput = () => { f.other = b.value; }; a.onchange = b.onchange = save;
+  const btn = el('button', {className: 'go', textContent: '제출하기'});
+  btn.onclick = () => { S.finishedAt = new Date().toISOString(); go('done'); };
+  app.append(el('div', {className: 'stack'}, el('h2', {textContent: '마지막 질문'}),
+    el('label', {htmlFor: 'change', textContent: '음악을 고칠 수 있다면, 전체를 다시 만드는 것과 원하는 구간만 고치는 것 중 무엇을 하고 싶었나요? 그 이유는?'}), a,
+    el('label', {htmlFor: 'other', textContent: '그 밖의 의견 (선택)'}), b, el('div', {className: 'nav'}, btn)));
+}
+
+function doneView() {
+  const b = el('button', {textContent: '응답 파일 받기 (예비용)'}), m = el('span', {className: 'hint'});
+  b.onclick = async () => { try { await store.download(`music_fit_${S.pid}.json`, JSON.stringify(S, null, 1)); m.textContent = '저장했습니다.'; } catch { m.textContent = '이 화면에서는 파일로 받을 수 없습니다. 연구자에게 알려 주세요.'; } };
+  const again = el('button', {className: 'go', textContent: '다음 참가자'}); again.onclick = () => { S = null; statusText = ''; render(); };
+  app.append(el('div', {className: 'stack'}, el('h2', {textContent: '참여해 주셔서 감사합니다'}),
+    el('p', {className: 'lead', textContent: '응답이 저장되었습니다. 이 화면을 연구자에게 보여 주세요.'}), el('div', {className: 'nav'}, again, b, m)));
+}
+
+// ---- researcher view (#results)
+function mean(xs) { return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN; }
+function rowsOf(list) {
+  const rows = [];
+  for (const s of list) s.clipOrder.forEach((c, ci) => s.trackOrder[c].forEach((t, ti) => {
+    const r = s.ratings[`${c}/${t}`] || {}, b = s.best[c] || {};
+    rows.push({pid: s.pid, clip: c, clip_pos: ci + 1, take: t, variant: t[0], track_pos: ti + 1, flow: r.flow ?? '', fit: r.fit ?? '', heard_s: Math.round(r.heard || 0), best: b.take === t ? 1 : 0});
+  }));
+  return rows;
+}
+function resultsView(list) {
+  const done = list.filter(s => s.finishedAt), rows = rowsOf(list), rated = rows.filter(r => r.flow !== '' && r.fit !== '');
+  app.append(el('h2', {textContent: '결과 (연구자용)'}),
+    el('div', {className: 'stats'}, ...[['시작', list.length], ['완료', done.length], ['평가된 음악', rated.length]].map(([k, v]) => el('div', {className: 'stat card'}, el('b', {textContent: v}), el('span', {className: 'hint', textContent: k})))));
+  const tbl = (head, body) => el('div', {className: 'scroll'}, el('table', {}, el('tr', {}, ...head.map(h => el('th', {textContent: h}))), ...body));
+  const label = {A: 'A · 변화 순서 전부', B: 'B · 큰 흐름, 상대 위치', C: 'C · 큰 흐름, 초 단위'};
+  const cell = (v, max = 7) => el('td', {className: 'n'}, isNaN(v) ? '–' : el('span', {className: 'bar', style: `width:${Math.max(2, v / max * 70)}px`}), isNaN(v) ? '' : v.toFixed(2));
+  app.append(el('h3', {textContent: '문구별 평균 (1–7)'}), tbl(['문구', '흐름 맞음', '분위기 맞음', '최고로 고른 횟수', '평가 수'],
+    ['A', 'B', 'C'].map(v => { const rs = rated.filter(r => r.variant === v); return el('tr', {}, el('td', {textContent: label[v]}), cell(mean(rs.map(r => r.flow))), cell(mean(rs.map(r => r.fit))), el('td', {className: 'n', textContent: rows.filter(r => r.variant === v && r.best).length}), el('td', {className: 'n', textContent: rs.length})); })));
+  app.append(el('h3', {textContent: '영상별 흐름 점수'}), tbl(['영상', 'A', 'B', 'C'], CLIPS.map(c => el('tr', {}, el('td', {textContent: c.title}),
+    ...['A', 'B', 'C'].map(v => cell(mean(rated.filter(r => r.clip === c.id && r.variant === v).map(r => r.flow))))))));
+  app.append(el('h3', {textContent: '바꾸고 싶은 구간'}), tbl(['번호', '영상', '구간', '어떻게'], list.flatMap(s => s.clipOrder.filter(c => (s.best[c] || {}).change || (s.best[c] || {}).from != null).map(c => el('tr', {},
+    el('td', {textContent: s.pid}), el('td', {textContent: (CLIPS.find(x => x.id === c) || {}).title || c}), el('td', {className: 'n', textContent: `${s.best[c].from ?? '?'}–${s.best[c].to ?? '?'} 초`}), el('td', {textContent: s.best[c].change || ''}))))));
+  app.append(el('h3', {textContent: '참가자별'}), tbl(['번호', '진행', '고른 음악과 이유', '마지막 의견'], list.map(s => el('tr', {},
+    el('td', {textContent: s.pid}), el('td', {textContent: s.finishedAt ? '완료' : s.step}),
+    el('td', {}, ...s.clipOrder.map(c => el('div', {textContent: `${(CLIPS.find(x => x.id === c) || {}).title || c}: ${(s.best[c] || {}).take || '–'} ${(s.best[c] || {}).why || ''}`}))),
+    el('td', {textContent: [s.final.change, s.final.other].filter(Boolean).join(' / ')})))));
+  const m = el('span', {className: 'hint'}), csv = el('button', {textContent: 'CSV 받기'}), json = el('button', {textContent: '전체 JSON 받기'}), again = el('button', {textContent: '새로고침'});
+  const keys = ['pid', 'clip', 'clip_pos', 'take', 'variant', 'track_pos', 'flow', 'fit', 'heard_s', 'best'];
+  const dl = async (name, data) => { try { await store.download(name, data); m.textContent = '저장했습니다.'; } catch { m.textContent = '파일로 받을 수 없습니다.'; } };
+  csv.onclick = () => dl('music_fit_ratings.csv', [keys.join(','), ...rows.map(r => keys.map(k => r[k]).join(','))].join('\n'));
+  json.onclick = () => dl('music_fit_sessions.json', JSON.stringify(list, null, 1));
+  again.onclick = render;
+  app.append(el('div', {className: 'nav'}, again, csv, json, m),
+    el('p', {className: 'hint', textContent: '문구 A·B·C와 음악 번호의 대응은 참가자 화면에 나오지 않습니다. 음악 1–6의 순서는 참가자마다 섞이고, 영상 순서는 번호에 따라 여섯 가지 순서를 돌아갑니다. 통계는 analyze.py로 냅니다.'}));
+}
+async function render() {
+  app.textContent = ''; header();
+  if (location.hash === '#results') {
+    if (store.mode === 'none') { app.append(el('p', {className: 'lead', textContent: '결과는 serve.py로 연 페이지나 연구자 계정에서만 볼 수 있습니다.'})); return; }
+    app.append(el('p', {className: 'hint', textContent: '불러오는 중…'}));
+    let list = [];
+    try { list = (await store.list()).filter(s => s && s.clipOrder).sort((a, b) => String(a.pid).localeCompare(String(b.pid))); }
+    catch (e) { app.textContent = ''; app.append(el('p', {className: 'lead', textContent: '결과를 읽을 수 없습니다 (' + (e && e.code || 'error') + ').'})); return; }
+    app.textContent = '';
+    return list.length ? resultsView(list) : app.append(el('p', {className: 'lead', textContent: '아직 응답이 없습니다. 첫 참가자가 시작하면 여기에 쌓입니다.'}));
+  }
+  if (!S || S.step === 'start') return startView();
+  ({bg: bgView, final: finalView, done: doneView}[S.step] || (() => clipView(+S.step.slice(4))))();
+}
+addEventListener('hashchange', render);
+header();
+store.init().then(render);
+}
+</script>

@@ -3,137 +3,240 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Timeline Music Editor</title>
+<title>Music Studio</title>
 <style>
-:root{--bg:#f6f6f4;--panel:#fff;--ink:#1b1b1a;--muted:#6b6b66;--line:#dcdcd6;--accent:#2f6fed;--accent-soft:rgba(47,111,237,.16);--changed:rgba(217,72,15,.18);--changed-wave:#d9480f;--wave:#2f6fed;--ghost:#b8b8b0;--sub:#efefea}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--panel:#212120;--ink:#ecece8;--muted:#9a9a93;--line:#3a3a37;--accent:#6c9bff;--accent-soft:rgba(108,155,255,.2);--changed:rgba(255,138,80,.2);--changed-wave:#ff8a50;--wave:#6c9bff;--ghost:#5b5b55;--sub:#2a2a28}}
+:root{--bg:#f4f4f6;--panel:#fff;--ink:#18181b;--muted:#71717a;--line:#e4e4e7;--accent:#2563eb;--accent-soft:#e8f0fe;--accent-line:#bfd3fb;--ghost:#b4b4bc;--sub:#f4f4f5;--dark:#18181b;--warn:#c2410c;--ok:#15803d}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
-h1{font-size:16px;margin:0}
-.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:16px;max-width:1760px;margin:0 auto}
-@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
-.col{display:flex;flex-direction:column;gap:16px;min-width:0}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
-.card h2{font-size:13px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
-button,select,input,textarea{font:inherit;color:inherit}
-button{background:var(--sub);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button:disabled{opacity:.45;cursor:not-allowed}
-input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
-textarea{width:100%;resize:vertical;min-height:56px}
-input[type=number]{width:76px}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
-.muted{color:var(--muted);font-size:12px}
-#stage{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-#video{max-height:min(360px,34vh);max-width:100%;border-radius:6px;background:#000;display:none}
-#noVideo{flex:1;min-width:220px;padding:14px;border:1px dashed var(--line);border-radius:6px;color:var(--muted)}
-canvas{display:block;width:100%;height:clamp(280px,40vh,480px);border-radius:6px;background:var(--bg);touch-action:none;cursor:crosshair}
-#time{font-variant-numeric:tabular-nums;margin-left:auto}
-ul{list-style:none;margin:0;padding:0}
-#versions li{padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:6px;cursor:pointer}
-#versions li.on{border-color:var(--accent);background:var(--accent-soft)}
-#versions li em{display:block;color:var(--muted);font-style:normal;font-size:12px}
-#detail p{margin:4px 0}
-#hint{background:var(--accent-soft);border-radius:6px;padding:6px 8px;margin-bottom:8px}
-#busy{display:none;color:var(--accent)}
-.sugg li{border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-top:6px;cursor:pointer}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 14px;cursor:pointer;font-weight:500;white-space:nowrap}
+button:hover:not(:disabled),.btn:hover{border-color:#c4c4cc}
+button.dark{background:var(--dark);border-color:var(--dark);color:#fff;padding:10px 18px}
+button.dark:hover:not(:disabled){background:#000}
+button.soft{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+button.link,.link{background:none;border:0;padding:2px 4px;color:var(--accent);cursor:pointer;font-weight:500}
+button:disabled{opacity:.4;cursor:not-allowed}
+textarea,input[type=text],input:not([type]){background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+textarea{resize:vertical;min-height:48px}
+input:focus,textarea:focus{outline:2px solid var(--accent-line);border-color:var(--accent)}
+h1{font-size:20px;margin:0;letter-spacing:-.01em}
+h3{font-size:14px;margin:0}
+.muted{color:var(--muted);font-size:12.5px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grow{flex:1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.lbl{font-size:12px;font-weight:600;color:var(--muted);margin:14px 0 6px}
+.lbl:first-child{margin-top:0}
+
+/* top bar */
+.top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:16px;padding:10px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.brand{font-weight:600}
+.brand span{color:var(--muted);font-weight:400}
+.steps{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:center}
+.steps button{border-radius:999px;padding:4px 13px;font-size:13px}
+.steps button.cur{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.steps i{color:var(--ghost);font-style:normal;font-size:12px}
+.topr{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.topr button{padding:6px 12px;font-size:13px}
+select{font:inherit;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 8px}
+
+main{max-width:1440px;margin:0 auto;padding:16px 20px}
+section{display:none;flex-direction:column;gap:16px}
+section.on{display:flex}
+
+/* seed */
+.seedGrid{display:grid;grid-template-columns:minmax(280px,420px) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.seedGrid,.vGrid{grid-template-columns:minmax(0,1fr)!important}}
+.drop{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;aspect-ratio:4/5;max-height:62vh;width:100%;border:1.5px dashed #cfcfd6;border-radius:14px;background:var(--sub);cursor:pointer;overflow:hidden;color:var(--muted)}
+.drop.has{border:0;background:#000;cursor:default}
+.drop video{width:100%;height:100%;object-fit:contain;display:block}
+.drop b{color:var(--ink);font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips button{border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:400}
+.chips button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.round{width:30px;height:30px;border-radius:50%;padding:0;background:var(--accent);border-color:var(--accent);color:#fff;font-size:11px}
+.slider{margin-top:12px}
+.slider .hd{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600}
+.slider .hd span{color:var(--accent);font-weight:600}
+.slider input{width:100%;accent-color:var(--accent);margin:6px 0 0}
+.slider .ends{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
+.sugg{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.sugg li{border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;font-size:13px}
 .sugg li:hover{border-color:var(--accent)}
 .sugg li.on{border-color:var(--accent);background:var(--accent-soft)}
 .sugg em{display:block;color:var(--muted);font-style:normal;font-size:12px;margin-top:2px}
+.sugg .role{font-size:11px;padding:0 7px;border-radius:9px;border:1px solid var(--line);color:var(--muted);margin-left:6px;font-weight:400}
+.sugg .inst{display:block;font-size:12.5px;margin-top:2px}
+.sugg details{margin-top:4px;font-size:12px;color:var(--muted)}
+.sugg summary{cursor:pointer;width:max-content}
+.note{font-size:12.5px;color:var(--muted);margin-top:8px}
+.note b{color:var(--ok);font-weight:600}
+.foot{display:flex;align-items:center;gap:10px}
+
+/* version */
+.vhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:36px}
+.tags{display:flex;gap:6px}
+.tags span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--muted)}
+.vGrid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+.vcol{display:flex;flex-direction:column;gap:12px;min-width:0}
+.tlcard{padding:12px 14px}
+.player{background:#000;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;height:clamp(220px,40vh,520px)}
+.player video{max-width:100%;max-height:100%;display:block}
+.ctrls{display:flex;align-items:center;gap:8px;margin-top:10px}
+#time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;border-radius:0;padding:6px 12px;font-size:13px}
+.seg button.on{background:var(--dark);color:#fff}
+.seg span{padding:6px 4px 6px 10px;font-size:12.5px;color:var(--muted);align-self:center}
+.edit h3{margin-bottom:10px}
+.range{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.range .pill{border-radius:999px;padding:5px 12px;font-size:13px}
+.changed{background:var(--sub);border-radius:12px;padding:12px 14px;font-size:13px}
+.changed b{display:block;margin-bottom:4px}
+.changed .k{color:var(--muted)}
+.changed details{margin-top:6px;color:var(--muted);font-size:12px}
+.changed summary{cursor:pointer}
+#tl{display:block;width:100%;touch-action:none;cursor:crosshair}
+.tlhead{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+
+/* done */
+.path{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.path span{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:3px 11px;font-size:12.5px}
+.path span.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.path i{color:var(--ghost);font-style:normal}
+.done{background:#ecfdf3;border:1px solid #a7e3bf;color:var(--ok);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px}
+
+/* status */
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--dark);color:#fff;border-radius:12px;padding:11px 18px;display:none;align-items:center;gap:12px;box-shadow:0 8px 30px rgba(0,0,0,.2);z-index:10;max-width:min(720px,92vw)}
+#toast.err{background:#fff4ed;color:var(--warn);border:1px solid #fdba8c}
+#toast button{background:none;border:0;color:inherit;padding:0 4px}
+.spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:sp 1s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.reveal:not([hidden]){animation:rise .28s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion: reduce){.reveal:not([hidden]){animation:none}}
 </style>
 </head>
 <body>
-<header>
-  <h1>Timeline Music Editor <span class="muted" id="backendLabel">· mock generator, UI pilot</span></h1>
-  <div class="bar">
-    <label>Condition
-      <select id="cond">
-        <option value="C1">C1 · one-shot</option>
-        <option value="C2">C2 · iterative, full regenerate</option>
-        <option value="C3" selected>C3 · timeline editing</option>
-      </select>
-    </label>
-    <label>Participant <input id="pid" size="6" placeholder="P01"></label>
-    <button id="exportWav" disabled>Export WAV</button>
+<header class="top">
+  <div class="brand">Music Studio <span id="projName"></span></div>
+  <nav class="steps" id="steps"></nav>
+  <div class="topr">
+    <select id="cond" title="Study condition">
+      <option value="C1">C1 · one-shot</option>
+      <option value="C2">C2 · iterative, full regenerate</option>
+      <option value="C3" selected>C3 · timeline editing</option>
+    </select>
+    <input id="pid" placeholder="Participant" style="width:100px;padding:6px 10px">
+    <button id="exportWav">Export WAV</button>
     <button id="exportLog">Export log</button>
+    <span id="backendLabel" hidden></span>
   </div>
 </header>
 
 <main>
-  <div class="col">
-    <div class="card">
-      <h2>Video</h2>
-      <div id="stage">
-        <video id="video" muted playsinline></video>
-        <div id="noVideo">No clip loaded. Load a short video, or use a blank timeline of
-          <input type="number" id="dur" value="30" min="5" max="90" step="1"> s.</div>
-        <input type="file" id="videoFile" accept="video/*">
+  <!-- Seed -->
+  <section id="seedView">
+    <h1>Start with your clip</h1>
+    <div class="seedGrid">
+      <div>
+        <label class="drop" id="seedVidSlot" for="videoFile"><span id="noVideo"><b>＋ Choose a clip</b><br><span class="muted">up to 60 s</span></span></label>
+        <input type="file" id="videoFile" accept="video/*" hidden>
+        <div class="row" style="margin-top:8px"><span class="muted grow" id="clipName"></span><label class="link" for="videoFile" id="clipBtn">Replace</label></div>
+        <div class="note" id="analysis"></div>
+      </div>
+      <div class="card">
+        <div class="lbl" style="margin-top:0">How should the music feel?</div>
+        <textarea id="intent" rows="2" placeholder="e.g. playful and bouncy, then calm at the end"></textarea>
+        <div class="chips" id="seedChips"></div>
+        <div class="row" style="margin-top:10px"><button id="suggestBtn" class="soft">✨ Turn into prompts for my clip</button>
+          <span class="muted" id="suggestNote"></span></div>
+        <ul id="sugg" class="sugg"></ul>
+        <div id="promptBox" class="reveal">
+          <div class="lbl">Prompt for v1 <span style="font-weight:400">(edit it if you like)</span></div>
+          <textarea id="prompt" rows="3"></textarea>
+        </div>
+        <div id="scriptBox" class="reveal" hidden>
+          <div class="lbl">Script for the music model <span style="font-weight:400">(your words + the video; edit it if you like)</span></div>
+          <textarea id="script" rows="4"></textarea>
+          <div class="muted" id="scriptWhy" style="font-size:12px;margin-top:4px"></div>
+        </div>
+
       </div>
     </div>
+    <div class="foot"><span class="muted grow" id="seedNext"></span><button id="gen" class="dark">Generate v1 →</button></div>
+  </section>
 
-    <div class="card">
-      <h2>Timeline</h2>
+  <!-- A version: watch, select a range, change it -->
+  <section id="verView">
+    <div class="vhead"><h1 id="verTitle"></h1><div class="tags" id="verTags"></div><span class="grow"></span>
+      <div class="seg" id="abSeg"><span>Compare</span><button id="listenA"></button><button id="listenB"></button></div></div>
+    <div class="vGrid">
+      <div class="vcol">
+        <div class="player" id="verVidSlot"></div>
+        <div class="card tlcard" id="verTlSlot"></div>
+      </div>
+      <div class="card" id="otherCard" hidden>
+        <div class="changed" id="changed2" style="margin-bottom:14px"></div>
+        <div id="otherText" class="muted"></div>
+        <button id="toSeed" class="dark" style="width:100%;margin-top:14px">Change the description →</button>
+      </div>
+      <div class="card edit" id="editCard">
+        <div class="changed" id="changed" style="margin-bottom:14px"></div>
+        <h3 id="editTitle">Change a part</h3>
+        <div class="range"><button class="pill" id="rangePill"></button><button class="pill" id="wholeBtn">Whole clip</button>
+          <button class="link" id="clearSel">Clear</button></div>
+        <textarea id="instr" rows="2" style="margin-top:10px" placeholder="What should change here?"></textarea>
+        <div class="chips" id="editChips"></div>
+        <div class="row" style="margin-top:8px"><button class="link" id="editSuggestBtn">✨ Ideas for this part</button><span class="muted" id="editSuggestNote"></span></div>
+        <ul id="editSugg" class="sugg"></ul>
+        <div class="slider">
+          <div class="hd">How much to change <span id="changeVal"></span></div>
+          <input type="range" id="change" min="0" max="100" value="50">
+          <div class="ends"><span>A little</span><span>A lot</span></div>
+        </div>
+        <div class="slider">
+          <div class="hd">How it comes in <span id="abruptVal"></span></div>
+          <input type="range" id="abrupt" min="0" max="100" value="0">
+          <div class="ends"><span>Blend in</span><span>Cut in</span></div>
+        </div>
+        <button id="edit" class="dark" style="width:100%;margin-top:16px"></button>
+      </div>
+    </div>
+    <div class="foot"><button id="backBtn"></button><span class="grow"></span><button id="acceptBtn" class="dark"></button></div>
+  </section>
+
+  <!-- Done -->
+  <section id="accView">
+    <div class="vhead"><h1 id="accTitle"></h1><span class="grow"></span><div class="path" id="accPath"></div></div>
+    <div class="vGrid">
+      <div class="vcol">
+        <div class="player" id="accVidSlot"></div>
+        <div class="card tlcard" id="accTlSlot"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:8px">What you shaped</h3>
+        <ul id="shaped" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:13px"></ul>
+      </div>
+    </div>
+    <div id="doneNote"></div>
+    <div class="foot"><button id="backEdit">← Keep editing</button>
+      <span class="grow"></span><button id="finish" class="dark">Use this track ✓</button></div>
+  </section>
+
+  <!-- the one timeline and the one video, moved into whichever screen shows -->
+  <div hidden>
+    <div id="tlWrap">
+      <div class="tlhead"><button id="playBtn">▶ Play</button><button id="rangeBtn">⟳ Loop selection</button>
+        <span id="time"></span><span class="grow"></span><span class="muted" id="tlHint"></span></div>
       <canvas id="tl"></canvas>
-      <div class="row">
-        <button id="playBtn" disabled>▶ Play</button>
-        <button id="rangeBtn" disabled>▶ Play range</button>
-        <label>Range <input type="number" id="selS" step="0.1" min="0" disabled> –
-          <input type="number" id="selE" step="0.1" min="0" disabled> s</label>
-        <button id="clearSel" disabled>Clear</button>
-        <span id="time" class="muted">0:00.0 / 0:00.0</span>
-      </div>
-      <div class="muted" style="margin-top:6px">Click to seek. In C3, drag to select a range. Gray = parent version, orange = the part that was regenerated. ▲ marks a key moment in the video.</div>
     </div>
+    <video id="video" muted playsinline></video>
   </div>
-
-  <aside class="col">
-    <div class="card">
-      <h2>1 · Seed</h2>
-      <div id="hint"></div>
-      <div id="analysis" class="muted" style="margin-bottom:6px;display:none"></div>
-      <input id="intent" style="width:100%" placeholder="Rough intent (optional), e.g. calm, nostalgic, peak when she jumps">
-      <div class="row"><button id="suggestBtn" disabled>Suggest prompts from video</button>
-        <span class="muted" id="suggestNote">needs server.py</span></div>
-      <ul id="sugg" class="sugg"></ul>
-      <textarea id="prompt" style="margin-top:8px" placeholder="Describe the music, e.g. chill, warm, 96 bpm, soft piano feel, no drums">upbeat, bright, energetic travel vlog</textarea>
-      <div class="row"><button id="recBtn">● Record hum</button>
-        <input type="file" id="humFile" accept="audio/*" style="max-width:190px">
-        <button id="humPlay" hidden>▶</button><button id="humClear" hidden>✕</button></div>
-      <div class="muted" id="humInfo" style="margin-top:4px"></div>
-      <div class="row" title="Loose uses the hum as a hint; close keeps its melody and rhythm.">
-        <label class="muted" for="follow">Loose</label>
-        <input type="range" id="follow" min="0" max="100" value="50" style="flex:1;min-width:80px" disabled>
-        <label class="muted" for="follow">Follow hum <span id="followVal">50%</span></label>
-      </div>
-      <div class="row"><button id="gen" class="primary">Generate v1</button>
-        <button id="reset">Reset</button><span id="busy">working…</span></div>
-    </div>
-
-    <div class="card">
-      <h2>2 · Edit the selected range</h2>
-      <div class="row" style="margin:0 0 6px"><button id="editSuggestBtn" disabled>Suggest edits for this range</button>
-        <span class="muted" id="editSuggestNote"></span></div>
-      <ul id="editSugg" class="sugg" style="margin-bottom:6px"></ul>
-      <label class="muted" for="instr">Describe the change for the selected range (type here)</label>
-      <textarea id="instr" placeholder="e.g. build up to a big peak, more intense with a riser" disabled></textarea>
-      <div class="row" title="Smooth blends the new music into its surroundings; abrupt cuts in sharply at the range edges and changes it more.">
-        <label class="muted" for="abrupt">Smooth</label>
-        <input type="range" id="abrupt" min="0" max="100" value="0" style="flex:1;min-width:80px" disabled>
-        <label class="muted" for="abrupt">Abrupt <span id="abruptVal">0%</span></label>
-      </div>
-      <div class="row"><button id="edit" class="primary" disabled>Apply to range</button></div>
-      <div class="muted" id="cues" style="margin-top:6px">Mock cues: peak/intense/energy · calm/soft/quiet · build/riser · add/no drums, bass, arp, pad.</div>
-    </div>
-
-    <div class="card">
-      <h2>3 · Versions</h2>
-      <ul id="versions"></ul>
-      <div id="detail" class="muted">Nothing generated yet.</div>
-    </div>
-  </aside>
 </main>
+<div id="toast"></div>
 
 <script>
 'use strict';
@@ -260,7 +363,9 @@ async function render(score) {
   return oc.startRendering();
 }
 
-const fadeFor = abrupt => .002 + .028 * (1 - abrupt);  // seconds: 30 ms smooth .. 2 ms abrupt (still click-free)
+const fadeFor = abrupt => .005 + .295 * (1 - abrupt);  // seconds: 300 ms 'blend in' .. 5 ms 'switch at the edges' (still click-free)
+const changeWord = c => c < .34 ? 'a little' : c < .67 ? 'some' : 'a lot';
+const joinWord = a => a < .34 ? 'blend in' : a < .67 ? 'quick blend' : 'switch at the edges';
 function splice(oldBuf, newBuf, s, e, fade = .03) {
   const out = new AudioBuffer({length: oldBuf.length, sampleRate: oldBuf.sampleRate, numberOfChannels: 1});
   const o = out.getChannelData(0), a = oldBuf.getChannelData(0), b = newBuf.getChannelData(0);
@@ -318,10 +423,13 @@ const serverBackend = {
     return {buffer: await toMono(await r.arrayBuffer(), Math.round(dur * SR)), score: null,
             desc: hum ? `${r.headers.get('X-Model')}: from the hum, follow ${Math.round(follow * 100)}%` : r.headers.get('X-Model')};
   },
-  async edit({base, range: [s, e], instruction, abrupt = 0}) {
-    // the model only sees the prompt, so keep the seed description for style and add the instruction
-    const prompt = `${S.versions[0].prompt}. ${instruction}`;
-    const r = await call('/edit?' + new URLSearchParams({prompt, start: s, end: e, abrupt}), {method: 'POST', body: wavBlob(base.buffer)});
+  async edit({base, range: [s, e], instruction, abrupt = 0, change = .5, role = null}) {
+    // the model only sees the prompt: the instruction leads (the seed's words used to win when they disagreed),
+    // the seed description follows for style. A picked "contrast" idea keeps only the seed's tempo and key:
+    // its instruments and arc would undo the contrast
+    const seed = S.versions[0].prompt, keep = (seed.match(/\d{2,3}\s*bpm|\b[A-G]#? (?:major|minor)\b|\b(?:major|minor) key\b/gi) || []).join(', ');
+    const prompt = role === 'contrast' ? `${instruction}.${keep ? ` ${keep}.` : ''}` : `${instruction}. In the style of: ${seed}`;
+    const r = await call('/edit?' + new URLSearchParams({prompt, start: s, end: e, abrupt, change}), {method: 'POST', body: wavBlob(base.buffer)});
     const gen = await toMono(await r.arrayBuffer(), base.buffer.length);
     // keep everything outside the range sample-identical, whatever the model did to it
     return {buffer: splice(base.buffer, gen, s, e, fadeFor(abrupt)), desc: `${r.headers.get('X-Model')}: “${instruction}”`, score: null};
@@ -332,7 +440,7 @@ if (location.protocol.startsWith('http')) {
   fetch('/health').then(r => r.json()).then(h => {
     if (h.model && !location.search.includes('mock')) {
       backend = serverBackend; modelName = h.model;
-      $('backendLabel').textContent = `· ${h.model}`; $('cues').style.display = 'none';
+      $('backendLabel').textContent = h.model;
     }
     canSuggest = h.suggest || h.analyze; canAnalyze = !!h.analyze; ui();
   }).catch(() => {});
@@ -342,10 +450,11 @@ if (location.protocol.startsWith('http')) {
 // State, analysis helpers
 // ---------------------------------------------------------------------------
 const $ = id => document.getElementById(id);
-const S = {cond: 'C3', dur: 30, versions: [], view: -1, sel: null, pos: 0, busy: false, playing: false,
+const S = {cond: /^C[123]$/.exec(new URLSearchParams(location.search).get('cond')) ? new URLSearchParams(location.search).get('cond') : 'C3', dur: 30, versions: [], view: -1, sel: null, pos: 0, busy: false, playing: false,
            thumbs: [], thumbTok: 0, log: [], t0: Date.now(), waitMs: 0, videoUrl: null, suggestions: [], chosen: -1, suggestErr: '',
            analysis: null, analysisNote: '', editSuggestions: [], editChosen: -1, editSuggestRange: null, editSuggestErr: '',
-           hum: null, humErr: '', humFeatures: null};  // hum: {buffer, source: 'mic' | 'file', name, dur}; humFeatures: tempo/key from /analyze_hum
+           hum: null, humErr: '', humFeatures: null,
+           screen: 'seed', playId: null, busyLabel: '', busyT: 0, err: '', clipName: '', accepted: null};  // screen: 'seed' | 'version' | 'accept'  // hum: {buffer, source: 'mic' | 'file', name, dur}; humFeatures: tempo/key from /analyze_hum
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const cur = () => S.versions[S.view];
 const log = (type, data = {}) => S.log.push({t: Date.now() - S.t0, type, ...data});
@@ -354,6 +463,12 @@ function peaks(buf, N = 1200) {
   const d = buf.getChannelData(0), out = new Float32Array(N), step = d.length / N;
   for (let i = 0; i < N; i++) { let m = 0; for (let j = Math.floor(i * step), e = Math.floor((i + 1) * step); j < e; j++) { const a = Math.abs(d[j]); if (a > m) m = a; } out[i] = m; }
   return out;
+}
+
+function minmax(buf, N = 4000) { // per block: lowest and highest sample, to draw the real waveform
+  const d = buf.getChannelData(0), mn = new Float32Array(N), mx = new Float32Array(N), step = d.length / N;
+  for (let i = 0; i < N; i++) { let lo = 0, hi = 0; for (let j = Math.floor(i * step), e = Math.floor((i + 1) * step); j < e; j++) { const x = d[j]; if (x < lo) lo = x; if (x > hi) hi = x; } mn[i] = lo; mx[i] = hi; }
+  return {mn, mx};
 }
 
 function diff(a, b) { // blocks of 0.1 s where the two buffers differ
@@ -372,7 +487,7 @@ function diff(a, b) { // blocks of 0.1 s where the two buffers differ
 
 function addVersion(v) {
   v.id = 'v' + (S.versions.length + 1);
-  v.peaks = peaks(v.buffer);
+  v.peaks = peaks(v.buffer); v.wave = minmax(v.buffer);
   v.diff = v.parent == null ? {segs: [], frac: 0} : diff(S.versions[v.parent].buffer, v.buffer);
   S.versions.push(v); S.view = S.versions.length - 1; S.pos = 0;
 }
@@ -391,246 +506,345 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+
 // ---------------------------------------------------------------------------
 // Playback (music from an AudioBuffer, video kept in step with it)
 // ---------------------------------------------------------------------------
-const vid = $('video'); let actx, src, startedAt, endAt, hasVideo = false;
+const vid = $('video'); let actx, src, startedAt, endAt, hasVideo = false, loopSpan = null;
+vid.preload = 'auto';
+vid.onplay = () => { if (!S.playing) log('clip_play', {from: +vid.currentTime.toFixed(1)}); };  // the clip alone, without music
 function stop() {
   if (src) { src.onended = null; try { src.stop(); } catch {} src = null; }
-  S.playing = false; if (hasVideo) vid.pause(); ui();
+  S.playing = false; S.playId = null; loopSpan = null; if (hasVideo) vid.pause(); ui();
 }
-function play(buf, from, to = buf.duration, id = cur().id) {
-  stop(); actx ||= new AudioContext(); actx.resume();
+function startSrc(buf, from, to) {
+  if (src) { try { src.stop(); } catch {} }
   src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination); src.start(0, from, to - from);
-  startedAt = actx.currentTime - from; endAt = to; S.playing = true;
+  startedAt = actx.currentTime - from; endAt = to;
   if (hasVideo) { vid.currentTime = from; vid.play().catch(() => {}); }
-  log('play', {version: id, from, to}); ui(); requestAnimationFrame(tick);
+}
+function play(buf, from, to = buf.duration, id = cur().id, loop = false) {
+  stop(); actx ||= new AudioContext(); actx.resume();
+  startSrc(buf, from, to); S.playing = true; S.playId = id; loopSpan = loop ? [buf, from, to] : null;
+  log('play', {version: id, from, to, loop}); ui(); requestAnimationFrame(tick);
 }
 function tick() {
   if (!S.playing) return;
   S.pos = actx.currentTime - startedAt;
-  if (S.pos >= endAt - .01) { S.pos = endAt; stop(); draw(); return; }
+  if (S.pos >= endAt - .01) {
+    if (loopSpan) { startSrc(...loopSpan); S.pos = loopSpan[1]; }   // the selection loops until stopped; logged once
+    else { S.pos = endAt; stop(); draw(); return; }
+  }
   draw(); requestAnimationFrame(tick);
 }
 function seek(t) { S.pos = clamp(t, 0, S.dur); if (hasVideo && !S.playing) vid.currentTime = S.pos; if (S.playing) play(cur().buffer, S.pos); draw(); }
 
 // ---------------------------------------------------------------------------
-// Timeline drawing and interaction
+// Timeline: ruler, clip strip, the parent version above the current one as real
+// waveforms (min/max of the samples), the regenerated part in blue, the selection
+// with draggable edges, the playhead
 // ---------------------------------------------------------------------------
-const cv = $('tl'), g = cv.getContext('2d'), THUMB_H = 84, RULER_H = 24;
+const cv = $('tl'), g = cv.getContext('2d'), GUT = 40, RULER = 26, CLIP = 52, WAVE = 80, GAP = 8, FOOT = 24, EDGE = 10;
+const shortT = t => fmt(t).replace(/\.0$/, '');
+const span = ([a, b]) => `${shortT(a)}–${shortT(b)}`;
+const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+const chainOf = v => { const out = []; for (let x = v; x; x = x.parent == null ? null : S.versions[x.parent]) out.unshift(x); return out; };
+function mergeSegs(segs, gap = .5) { // for display: join changed blocks separated by short quiet gaps
+  const out = []; for (const [a, b] of segs) { const L = out[out.length - 1]; if (L && a - L[1] < gap) L[1] = b; else out.push([a, b]); } return out;
+}
+function finalSegs(v) { // done view: what differs from v1, each part labelled with the latest edit that covered it
+  v.fromRoot ||= diff(S.versions[0].buffer, v.buffer);
+  const chain = chainOf(v).reverse();
+  return mergeSegs(v.fromRoot.segs).map(([a, b]) => {
+    const m = (a + b) / 2, e = chain.find(x => x.kind === 'edit' && x.range[0] <= m && m <= x.range[1]);
+    return [a, b, `changed in ${e ? e.id : v.id}`];
+  });
+}
+function rows() {
+  const v = cur(); if (!v) return [];
+  if (S.screen === 'accept') return [{v, name: v.id, segs: finalSegs(v)}];
+  const par = v.parent == null ? null : S.versions[v.parent];
+  const main = {v, name: v.id, segs: mergeSegs(v.diff.segs).map(([a, b]) => [a, b, `changed in ${v.id}`])};
+  return par ? [{v: par, name: par.id, ghost: true, segs: []}, main] : [main];
+}
+const tlW = () => cv.clientWidth - GUT - 4;
+const xOf = t => GUT + t / S.dur * tlW();
+const tAt = e => clamp((e.clientX - cv.getBoundingClientRect().left - GUT) / tlW() * S.dur, 0, S.dur);
 function draw() {
-  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
-  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const R = rows(), top = RULER + CLIP + GAP, wavesEnd = top + Math.max(1, R.length) * (WAVE + GAP), H = wavesEnd + FOOT;
+  if (cv.style.height !== H + 'px') cv.style.height = H + 'px';
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth;
+  $('time').textContent = `${fmt(S.pos)} / ${fmt(S.dur)}`;
+  if (!W) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== H * dpr) { cv.width = Math.round(W * dpr); cv.height = H * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const css = getComputedStyle(document.documentElement), c = n => css.getPropertyValue(n).trim();
-  const x = t => t / S.dur * W, waveY = THUMB_H + RULER_H, waveH = H - waveY, mid = waveY + waveH / 2;
-  g.clearRect(0, 0, W, H);
-  // video thumbnails
-  g.fillStyle = c('--sub'); g.fillRect(0, 0, W, THUMB_H);
-  const nT = 12, tw = W / nT;
-  S.thumbs.forEach((im, i) => { const r = tw / THUMB_H, sw = Math.min(im.width, im.height * r), sh = sw / r; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, i * tw, 0, tw, THUMB_H); });
-  if (!S.thumbs.length) { g.fillStyle = c('--muted'); g.font = '12px system-ui'; g.fillText('video strip', 8, THUMB_H / 2 + 4); }
+  const TW = tlW(), x = xOf, font = (s, w = 400) => { g.font = `${w} ${s}px Inter, system-ui, sans-serif`; };
   // ruler
-  const step = S.dur <= 20 ? 2 : S.dur <= 45 ? 5 : 10;
-  g.fillStyle = c('--muted'); g.font = '12px system-ui'; g.strokeStyle = c('--line');
-  for (let t = 0; t <= S.dur; t += step) { g.beginPath(); g.moveTo(x(t), THUMB_H); g.lineTo(x(t), THUMB_H + 8); g.stroke(); g.fillText(fmt(t).replace('.0', ''), x(t) + 3, THUMB_H + 18); }
-  // waveforms
-  const v = cur();
-  if (!v) { g.fillStyle = c('--muted'); g.font = '13px system-ui'; g.fillText('Generate a first version to see the waveform.', 12, mid); }
-  else {
-    const par = v.parent == null ? null : S.versions[v.parent], N = v.peaks.length;
-    const scale = (waveH / 2 - 4) / Math.max(.05, ...v.peaks, ...(par ? par.peaks : []));
-    const bars = (p, col) => { g.fillStyle = col; for (let px = 0; px < W; px++) { const a = p[Math.min(N - 1, Math.floor(px / W * N))] * scale; g.fillRect(px, mid - a, 1, 2 * a || 1); } };
-    if (par) bars(par.peaks, c('--ghost'));
-    bars(v.peaks, c('--wave'));
-    for (const [a, b] of v.diff.segs) {  // the regenerated part: tinted band, its new waveform in orange, edges and a label
-      g.save(); g.beginPath(); g.rect(x(a), waveY, x(b) - x(a), waveH); g.clip(); bars(v.peaks, c('--changed-wave')); g.restore();
-      g.fillStyle = c('--changed'); g.fillRect(x(a), waveY, x(b) - x(a), waveH);
-      g.fillStyle = c('--changed-wave'); g.fillRect(x(a), waveY, 2, waveH); g.fillRect(x(b) - 2, waveY, 2, waveH);
-      if (x(b) - x(a) > 70) { g.font = 'bold 11px system-ui'; g.fillText(`${v.id} regenerated`, x(a) + 6, waveY + 13); }
+  const step = S.dur <= 12 ? 1 : S.dur <= 30 ? 5 : S.dur <= 60 ? 10 : 15;
+  font(11); g.fillStyle = c('--muted');
+  for (let t = 0; t <= S.dur + 1e-6; t += step) { const l = shortT(t), w = g.measureText(l).width; g.fillText(l, clamp(x(t) - (t ? w / 2 : 0), GUT, W - w), 12); }
+  // key moments: a triangle on the ruler, the label on hover-free space beside it
+  if (S.analysis && S.screen !== 'accept') {
+    let free = 0;
+    for (const h of S.analysis.spec.hits) {
+      const px = x(h.t); g.fillStyle = c('--warn'); g.beginPath(); g.moveTo(px - 5, 15); g.lineTo(px + 5, 15); g.lineTo(px, 23); g.fill();
+      const l = trunc(h.event, 28); font(10.5, 500); const w = g.measureText(l).width, lx = px + 8 + w < W ? px + 8 : px - 8 - w;
+      if (lx >= free && !/^motion peak$/.test(h.event)) { g.fillText(l, lx, 23); free = lx + w + 8; }
     }
   }
-  // key moments from the video analysis
-  if (S.analysis) for (const h of S.analysis.spec.hits) {
-    const px = x(h.t); g.fillStyle = c('--changed-wave'); g.beginPath(); g.moveTo(px, THUMB_H + 2); g.lineTo(px - 5, THUMB_H + RULER_H - 2); g.lineTo(px + 5, THUMB_H + RULER_H - 2); g.fill();
-    const label = h.event.length > 22 ? h.event.slice(0, 21) + '…' : h.event; g.font = '10px system-ui';
-    const w = g.measureText(label).width + 6, lx = Math.min(px + 7, W - w);
-    g.fillStyle = c('--sub'); g.fillRect(lx - 3, THUMB_H + 3, w, RULER_H - 6); g.fillStyle = c('--changed-wave'); g.fillText(label, lx, THUMB_H + 13);
+  // clip strip
+  font(11, 500); g.fillStyle = c('--muted'); g.fillText('clip', 4, RULER + CLIP / 2 + 4);
+  const tile = TW / 12;
+  if (!S.thumbs.length) { g.fillStyle = c('--sub'); g.fillRect(GUT, RULER, TW, CLIP); }
+  S.thumbs.forEach((im, i) => {
+    const r = (tile - 2) / CLIP, sw = Math.min(im.width, im.height * r), sh = sw / r;
+    g.save(); g.beginPath(); g.roundRect(GUT + i * tile, RULER, tile - 2, CLIP, 5); g.clip();
+    g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, GUT + i * tile, RULER, tile - 2, CLIP); g.restore();
+  });
+  // waveforms: the real signal, min..max per pixel column
+  if (!R.length) { font(13); g.fillStyle = c('--muted'); g.fillText('Generate a first take to see the music here.', GUT, top + WAVE / 2); }
+  let amax = .05; for (const r of R) for (let i = 0; i < r.v.wave.mx.length; i++) amax = Math.max(amax, r.v.wave.mx[i], -r.v.wave.mn[i]);
+  const sc = (WAVE / 2 - 3) / amax;
+  R.forEach((r, k) => {
+    const y = top + k * (WAVE + GAP), mid = y + WAVE / 2, {mn, mx} = r.v.wave, N = mx.length;
+    g.fillStyle = c('--sub'); g.beginPath(); g.roundRect(GUT, y, TW, WAVE, 8); g.fill();
+    font(12, r.ghost ? 400 : 600); g.fillStyle = r.ghost ? c('--muted') : c('--ink'); g.fillText(r.name, 4, mid + 4);
+    const paths = {base: new Path2D(), seg: new Path2D()};
+    for (let px = 0; px < TW; px++) {
+      const i0 = Math.floor(px / TW * N), i1 = Math.max(i0 + 1, Math.floor((px + 1) / TW * N));
+      let lo = 0, hi = 0; for (let i = i0; i < i1 && i < N; i++) { if (mn[i] < lo) lo = mn[i]; if (mx[i] > hi) hi = mx[i]; }
+      const t = (px + .5) / TW * S.dur;
+      paths[r.segs.some(([s, e]) => t >= s && t < e) ? 'seg' : 'base'].rect(GUT + px, mid - hi * sc, 1, Math.max(1, (hi - lo) * sc));
+    }
+    g.fillStyle = r.ghost ? c('--ghost') : c('--ink'); g.fill(paths.base);
+    g.fillStyle = c('--accent'); g.fill(paths.seg);
+    if (k === R.length - 1) {  // the changed part, underlined and labelled
+      let free = 0;
+      for (const [a, b, l] of r.segs) {
+        g.fillStyle = c('--accent'); g.fillRect(x(a), y + WAVE + 3, Math.max(2, x(b) - x(a)), 2);
+        font(11, 600); const w = g.measureText(l).width;
+        if (x(a) >= free && x(a) + w < W) { g.fillText(l, x(a), y + WAVE + 17); free = x(a) + w + 10; }
+      }
+    }
+  });
+  // selection: soft band over clip and music, solid edges with grips to drag
+  if (S.sel && S.screen === 'version') {
+    const a = x(S.sel[0]), b = x(S.sel[1]), t0 = RULER - 2, t1 = wavesEnd - GAP + 2;
+    g.fillStyle = c('--accent'); g.globalAlpha = .12; g.fillRect(a, t0, b - a, t1 - t0); g.globalAlpha = 1;
+    g.fillRect(a - 1, t0, 2, t1 - t0); g.fillRect(b - 1, t0, 2, t1 - t0);
+    const gy = top + (t1 - top) / 2 - 16;
+    for (const px of [a, b]) { g.beginPath(); g.roundRect(px - 5, gy, 10, 32, 5); g.fill(); g.fillStyle = '#fff'; g.fillRect(px - 1, gy + 9, 2, 14); g.fillStyle = c('--accent'); }
+    font(11, 600); const l = span(S.sel), w = g.measureText(l).width + 12, lx = clamp((a + b) / 2 - w / 2, GUT, W - w);
+    g.beginPath(); g.roundRect(lx, 0, w, 16, 8); g.fill(); g.fillStyle = '#fff'; g.fillText(l, lx + 6, 12);
   }
-  // selection and playhead
-  if (S.sel) { g.fillStyle = c('--accent-soft'); g.fillRect(x(S.sel[0]), 0, x(S.sel[1]) - x(S.sel[0]), H); g.fillStyle = c('--accent'); g.fillRect(x(S.sel[0]), 0, 4, H); g.fillRect(x(S.sel[1]) - 4, 0, 4, H); }
-  g.fillStyle = c('--ink'); g.fillRect(x(S.pos) - 1, 0, 2, H);
-  $('time').textContent = `${fmt(S.pos)} / ${fmt(S.dur)}`;
+  // playhead
+  if (R.length) { g.fillStyle = c('--ink'); g.fillRect(x(S.pos) - 1, RULER - 2, 2, wavesEnd - RULER); }
 }
-new ResizeObserver(draw).observe(cv);
+new ResizeObserver(() => draw()).observe(cv);
 
-let dragFrom = null, dragged = false;
-const tAt = e => clamp((e.clientX - cv.getBoundingClientRect().left) / cv.clientWidth * S.dur, 0, S.dur);
-cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); dragFrom = tAt(e); dragged = false; };
-cv.onpointermove = e => {
-  if (dragFrom == null) return;
-  const t = tAt(e);
-  if (Math.abs(t - dragFrom) / S.dur * cv.clientWidth > 4) dragged = true;
-  if (dragged && S.cond === 'C3' && cur()) { S.sel = [Math.min(dragFrom, t), Math.max(dragFrom, t)].map(v => Math.round(v * 10) / 10); ui(); }
+// Pointer: click to jump; in C3 on a version, drag to select, drag an edge to resize, drag inside to move
+let drag = null;
+const canSelect = () => S.cond === 'C3' && S.screen === 'version' && !S.busy && !!cur();
+function hitMode(e) {
+  if (!S.sel || !canSelect()) return 'new';
+  const px = e.clientX - cv.getBoundingClientRect().left, a = xOf(S.sel[0]), b = xOf(S.sel[1]);
+  return Math.abs(px - a) <= EDGE ? 'start' : Math.abs(px - b) <= EDGE ? 'end' : px > a && px < b ? 'move' : 'new';
+}
+cv.onpointerdown = e => {
+  if (!cur()) return; cv.setPointerCapture(e.pointerId);
+  drag = {mode: canSelect() ? hitMode(e) : 'seek', t0: tAt(e), x0: e.clientX, sel0: S.sel && [...S.sel], moved: false};
 };
-cv.onpointerup = e => { if (!dragged) seek(tAt(e)); dragFrom = null; };
+cv.onpointermove = e => {
+  if (!drag) { cv.style.cursor = !canSelect() ? 'pointer' : {start: 'ew-resize', end: 'ew-resize', move: 'grab', new: 'crosshair'}[hitMode(e)]; return; }
+  if (Math.abs(e.clientX - drag.x0) > 4) drag.moved = true;
+  if (!drag.moved || drag.mode === 'seek') return;
+  const t = tAt(e), r = v => Math.round(v * 10) / 10, [a0, b0] = drag.sel0 || [0, 0];
+  if (drag.mode === 'new') S.sel = [r(Math.min(drag.t0, t)), r(Math.max(drag.t0, t))];
+  else if (drag.mode === 'start') S.sel = [r(Math.min(t, b0 - .5)), b0];
+  else if (drag.mode === 'end') S.sel = [a0, r(Math.max(t, a0 + .5))];
+  else { const len = b0 - a0, a = r(clamp(a0 + t - drag.t0, 0, S.dur - len)); S.sel = [a, r(a + len)]; cv.style.cursor = 'grabbing'; }
+  ui();
+};
+cv.onpointerup = e => {
+  if (!drag) return;
+  if (!drag.moved) seek(tAt(e));
+  else if (drag.mode !== 'seek' && S.sel) { log('select', {range: S.sel, how: drag.mode === 'new' ? 'drag' : drag.mode === 'move' ? 'move' : 'resize'}); if (!S.playing) seek(S.sel[0]); }
+  drag = null;
+};
 
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
-async function run(kind, fn) {
-  S.busy = true; ui(); const t = Date.now();
-  try { return await fn(); } finally { S.waitMs += Date.now() - t; S.busy = false; ui(); log('wait', {kind, ms: Date.now() - t}); }
+let busyIv = null;
+async function run(kind, fn, label = 'Working') {
+  S.busy = true; S.busyLabel = label; S.busyT = Date.now(); S.err = ''; ui(); busyIv = setInterval(toast, 1000);
+  const t = Date.now();
+  try { return await fn(); } finally { clearInterval(busyIv); S.waitMs += Date.now() - t; S.busy = false; ui(); log('wait', {kind, ms: Date.now() - t}); }
+}
+function toast() {
+  const el = $('toast'); el.className = !S.busy && S.err ? 'err' : ''; el.style.display = S.busy || S.err ? 'flex' : 'none'; el.textContent = '';
+  if (S.busy) { const sp = document.createElement('span'); sp.className = 'spin'; el.append(sp, `${S.busyLabel}… ${Math.round((Date.now() - S.busyT) / 1000)} s`); }
+  else if (S.err) { const b = document.createElement('button'); b.textContent = '✕'; b.onclick = () => { S.err = ''; toast(); }; el.append(`Something went wrong: ${S.err}`, b); }
+}
+const fail = e => { S.err = e.message; log('error', {message: e.message}); toast(); };
+const nextId = () => 'v' + (S.versions.length + 1);
+function go(screen, view = S.view) {   // move between Seed, a version and Accept (top steps, Turns list, buttons)
+  if (screen === S.screen && view === S.view) return;
+  stop();
+  if (view !== S.view) { S.view = view; S.pos = 0; log('view', {version: cur().id}); }
+  S.screen = screen; log('screen', {screen, version: cur() ? cur().id : null}); ui(); scrollTo(0, 0);
+}
+// an empty description still needs words for the model: a neutral line, with the clip's tempo and key when measured
+function seedPrompt() {
+  const p = $('prompt').value.trim() || $('intent').value.trim(), s = S.analysis && S.analysis.spec;
+  return p || (s ? `instrumental background music, ${s.bpm} bpm, ${s.key || s.mode}` : 'instrumental background music for a short video');
+}
+
+// With a clip the server can analyse, Generate takes two clicks: the first fuses the creator's words and feeling with
+// the video (and, for another whole-track take in C2, the previous script) into the script the music model gets
+// (/compose); the creator reads or edits it; the second click makes the music from it. Same in C1, C2 and C3.
+async function composeScript() {
+  const words = $('prompt').value.trim(), feeling = $('intent').value.trim(), previous = S.versions.length ? cur().prompt : '';
+  try {
+    const r = await run('compose', async () => {
+      if (S.analysisPending) await S.analysisPending;   // a click during the analysis waits for it
+      if (!S.analysis) return {script: seedPrompt(), why: 'No video analysis for this clip, so this is your text as typed.', source: 'as typed'};
+      return (await call('/compose', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, clip_id: S.analysis.clip_id}, words, feeling, previous, duration: S.dur})})).json();
+    }, 'Writing the script from your words and the video');
+    S.script = {...r, words, feeling, previous}; $('script').value = r.script;
+    log('compose', {words, feeling, previous: previous || null, script: r.script, why: r.why, source: r.source, error: r.error});
+  } catch (e) { fail(e); }
+  ui();
 }
 
 $('gen').onclick = async () => {
-  stop(); const prompt = $('prompt').value.trim(), parent = S.versions.length ? S.view : null;
-  const h = S.hum, follow = h ? +$('follow').value / 100 : null, hum = h && {source: h.source, name: h.name, dur: h.dur};
-  const r = await run('generate', () => backend.generate({prompt, dur: S.dur, spec: S.analysis ? S.analysis.spec : null, follow, hum: h && loopTo(h.buffer, Math.round(S.dur * SR))}));
-  addVersion({parent, kind: S.versions.length ? 'regenerate' : 'generate', prompt, hum, follow, desc: r.desc, score: r.score, buffer: r.buffer, label: h ? 'full track, from hum' : 'full track'});
-  log('generate', {version: cur().id, prompt, hum, follow}); ui();
+  if (S.cond !== 'C2' && S.versions.length) return go('version', 0);
+  if (canAnalyze && hasVideo && !S.script) return composeScript();
+  stop(); const sc = S.script, prompt = sc ? $('script').value.trim() || sc.script : seedPrompt(), parent = S.versions.length ? S.view : null;
+  const promptAuto = sc ? !sc.words && !sc.feeling : !$('prompt').value.trim() && !$('intent').value.trim();
+  const fused = sc && {words: sc.words, feeling: sc.feeling, scriptSource: sc.source, scriptEdited: prompt !== sc.script};
+  try {
+    const r = await run('generate', () => backend.generate({prompt, dur: S.dur, spec: S.analysis ? S.analysis.spec : null}),
+      `Making ${nextId()} from your seed (usually 10–40 s)`);
+    addVersion({parent, kind: S.versions.length ? 'regenerate' : 'generate', prompt, promptAuto, ...fused, desc: r.desc, score: r.score, buffer: r.buffer, label: 'full track'});
+    S.screen = 'version'; S.script = null; log('generate', {version: cur().id, prompt, promptAuto, ...fused});
+  } catch (e) { fail(e); }
+  ui();
 };
 
-// Humming / recording as a seed: recorded with the mic (the clip plays muted so the creator can hum along)
-// or loaded from a file. Generate turns it plus the prompt into the track; a short hum loops to fill it.
-// Only its source, name and length are logged, never the audio.
-async function setHum(ab, source, name) {
-  try {
-    const buffer = await toMono(ab), d = buffer.getChannelData(0);
-    let peak = 0; for (const x of d) peak = Math.max(peak, Math.abs(x));
-    if (peak < 1e-3) throw new Error('it is silent');
-    for (let i = 0; i < d.length; i++) d[i] *= .9 / peak;  // phone and laptop mics record quietly
-    S.hum = {buffer, source, name, dur: buffer.duration}; S.humErr = ''; S.humFeatures = null;
-    log('hum', {source, name, dur: buffer.duration});
-    if (canAnalyze) analyzeHum(buffer);
-  } catch (e) { S.humErr = `Couldn't use that audio: ${e.message}`; }
-  ui();
-}
-let rec = null;
-$('recBtn').onclick = async () => {
-  if (rec) return rec.stop();
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
-  catch (e) { S.humErr = `Microphone unavailable: ${e.message}`; return ui(); }
-  const chunks = [], r = rec = new MediaRecorder(stream);
-  r.ondataavailable = e => chunks.push(e.data);
-  r.onstop = async () => {
-    stream.getTracks().forEach(t => t.stop()); rec = null; if (hasVideo) vid.pause();
-    await setHum(await new Blob(chunks).arrayBuffer(), 'mic', 'recording');
-  };
-  stop(); r.start(); S.humErr = '';
-  if (hasVideo) { vid.currentTime = 0; vid.play().catch(() => {}); }
-  setTimeout(() => r.state === 'recording' && r.stop(), S.dur * 1000);  // no longer than the track
-  ui();
-};
-$('humFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await setHum(await f.arrayBuffer(), 'file', f.name); };
-$('humPlay').onclick = () => play(S.hum.buffer, 0, S.hum.dur, 'hum');
-$('humClear').onclick = () => { S.hum = null; S.humFeatures = null; log('hum_clear'); refreshSpec(); };
-// The hum's tempo and key are measured locally (numbers only) and, where confident, override the video's guess
-// in the music spec (hum_features.py, docs/video_to_prompt.md 4.3). The spec the page uses is always S.analysis.spec.
-async function analyzeHum(buffer) {
-  const t = Date.now();
-  try {
-    const h = await (await call('/analyze_hum', {method: 'POST', body: wavBlob(buffer)})).json();
-    if (S.hum && S.hum.buffer === buffer) { S.humFeatures = h; log('hum_analysis', {ms: Date.now() - t, ...h, pitch_classes: undefined}); }
-  } catch (e) { log('hum_analysis', {ms: Date.now() - t, error: e.message}); }
-  refreshSpec();
-}
-async function refreshSpec() {
+// The spec the page uses is always S.analysis.spec (the video's own; humming is not part of this study)
+function refreshSpec() {
   const a = S.analysis;
-  if (a) {
-    try {
-      const r = S.humFeatures ? await (await call('/spec', {method: 'POST', body: JSON.stringify({spec: a.videoSpec, hum: S.humFeatures})})).json()
-                              : {spec: a.videoSpec, summary: a.videoSummary};
-      a.spec = r.spec; a.summary = r.summary;
-      if (S.humFeatures) log('spec', {bpm: r.spec.bpm, bpm_source: r.spec.bpm_source, mode: r.spec.mode, key: r.spec.key, humApplied: r.spec.hum && r.spec.hum.applied});
-    } catch (e) { a.spec = a.videoSpec; a.summary = a.videoSummary; }
-  }
+  if (a) { a.spec = a.videoSpec; a.summary = a.videoSummary; }
   ui();
 }
-$('follow').oninput = () => { $('followVal').textContent = $('follow').value + '%'; };
 $('edit').onclick = async () => {
-  stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100;
-  const r = await run('edit', async () => {
-    // ground the creator's words in the facts of this range (docs/video_to_prompt.md, stage D); the words stay verbatim
-    const g = S.analysis ? await ground(range, instruction) : null;
-    return {...await backend.edit({base, range, instruction: g ? g.instruction : instruction, abrupt}), grounded: g};
-  });
-  addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`, grounded: r.grounded});
-  log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source}); ui();
+  stop(); const base = cur(), range = [...S.sel], instruction = $('instr').value.trim(), abrupt = +$('abrupt').value / 100, change = +$('change').value / 100;
+  const words = instruction || 'a fresh take on this part, same style';   // no words: a new variation of the range
+  const picked = S.editSuggestions[S.editChosen], role = picked && picked.instruction === instruction ? picked.role || null : null;  // null once reworded
+  try {
+    const r = await run('edit', async () => {
+      // ground the creator's words in the facts of this range (docs/video_to_prompt.md, stage D); the words stay verbatim
+      const g = S.analysis ? await ground(range, words, role) : null;
+      return {...await backend.edit({base, range, instruction: g ? g.instruction : words, abrupt, change, role}), grounded: g};
+    }, `Regenerating ${span(range)} → ${nextId()} (usually 10–40 s)`);
+    addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, change, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`, grounded: r.grounded});
+    S.screen = 'version';
+    log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, change, role, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source});
+  } catch (e) { fail(e); }
+  ui();
 };
 function revertTo(i) {
   stop(); const t = S.versions[i];
   addVersion({parent: S.view, kind: 'revert', prompt: '', desc: `restored ${t.id}`, score: t.score, buffer: t.buffer, label: `revert to ${t.id}`});
-  log('revert', {version: cur().id, to: t.id}); ui();
+  S.screen = 'version'; log('revert', {version: cur().id, to: t.id}); ui();
 }
-function reset() { stop(); S.versions = []; S.view = -1; S.sel = null; S.pos = 0; S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; log('reset'); ui(); }
+function reset() { stop(); S.versions = []; S.view = -1; S.sel = null; S.pos = 0; S.screen = 'seed'; S.accepted = null; S.script = null; S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; log('reset'); ui(); }
 
-$('reset').onclick = reset;
+$('playBtn').onclick = () => S.playing ? stop() : play(cur().buffer, S.pos >= S.dur - .1 ? 0 : S.pos);
+$('rangeBtn').onclick = () => loopSpan ? stop() : play(cur().buffer, S.sel[0], S.sel[1], cur().id, true);
+const abSpan = v => v.diff.segs.length ? [Math.max(0, v.diff.segs[0][0] - 1), Math.min(S.dur, v.diff.segs.at(-1)[1] + 1)] : [0, S.dur];
+$('listenA').onclick = () => { const v = cur(), p = S.versions[v.parent]; S.playId === p.id ? stop() : play(p.buffer, ...abSpan(v), p.id); };
+$('listenB').onclick = () => { const v = cur(); S.playId === v.id ? stop() : play(v.buffer, ...abSpan(v), v.id); };
+$('clearSel').onclick = () => { S.sel = null; ui(); };
+$('wholeBtn').onclick = () => { S.sel = [0, S.dur]; log('select', {range: S.sel, how: 'whole'}); ui(); };
+$('rangePill').onclick = () => { if (S.sel) seek(S.sel[0]); };
+$('abrupt').oninput = $('change').oninput = () => ui();
+$('backBtn').onclick = () => { const v = cur(); log('back', {from: v.id, to: S.versions[v.parent].id}); go('version', v.parent); };
+$('toSeed').onclick = () => go('seed');
 $('cond').onchange = e => {
   if (S.versions.length && !confirm('Changing the condition starts a new project. Continue?')) { e.target.value = S.cond; return; }
   S.cond = e.target.value; log('condition', {cond: S.cond}); reset();
 };
-$('playBtn').onclick = () => S.playing ? stop() : play(cur().buffer, S.pos >= S.dur - .1 ? 0 : S.pos);
-$('rangeBtn').onclick = () => play(cur().buffer, S.sel[0], S.sel[1]);
-$('clearSel').onclick = () => { S.sel = null; ui(); };
-// an empty Range box means that edge of the track, so typing the start first doesn't pull the end to 0
-const setSel = () => { const a = $('selS').value === '' ? 0 : +$('selS').value, b = $('selE').value === '' ? S.dur : +$('selE').value; S.sel = [clamp(Math.min(a, b), 0, S.dur), clamp(Math.max(a, b), 0, S.dur)]; ui(); };
-$('selS').onchange = $('selE').onchange = setSel;
-$('abrupt').oninput = () => { $('abruptVal').textContent = $('abrupt').value + '%'; };
-$('exportWav').onclick = () => download(wavBlob(cur().buffer), `${cur().id}.wav`);
-$('exportLog').onclick = () => download(new Blob([JSON.stringify({
-  participant: $('pid').value, condition: S.cond, sessionMs: Date.now() - S.t0, waitingMs: S.waitMs, backend: modelName || 'mock',
-  versions: S.versions.map(({id, parent, kind, prompt, range, abrupt, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, range, abrupt, hum, follow, desc, label, changedFrac: diff.frac,
-    augmented: grounded ? grounded.instruction : undefined, augmentSource: grounded ? grounded.source : undefined})),
-  analysis: S.analysis ? {spec: {...S.analysis.spec, fused: undefined}, vlm: S.analysis.vlm, low: S.analysis.low} : null,
-  hum: S.humFeatures,
-  events: S.log}, null, 2)], {type: 'application/json'}), `log_${$('pid').value || 'anon'}_${S.cond}.json`);
-$('dur').onchange = e => { if (S.versions.length) { e.target.value = S.dur; return; } S.dur = clamp(+e.target.value || 30, 5, 90); draw(); };
+$('acceptBtn').onclick = () => go('accept');
+$('backEdit').onclick = () => go('version');
+$('exportWav').onclick = () => { download(wavBlob(cur().buffer), `${clipBase()}_${cur().id}.wav`); log('export_wav', {version: cur().id}); };
+$('finish').onclick = () => { S.accepted = cur().id; log('accept', {version: S.accepted, turns: S.versions.length}); exportLog(); ui(); };
+const clipBase = () => (S.clipName || 'noclip').replace(/\.[^.]+$/, '');
+function exportLog() {
+  download(new Blob([JSON.stringify({
+    participant: $('pid').value, condition: S.cond, clip: S.clipName, accepted: S.accepted, sessionMs: Date.now() - S.t0, waitingMs: S.waitMs, backend: modelName || 'mock',
+    versions: S.versions.map(({id, parent, kind, prompt, promptAuto, words, feeling, scriptSource, scriptEdited, range, abrupt, change, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, promptAuto, words, feeling, scriptSource, scriptEdited, range, abrupt, change, hum, follow, desc, label, changedFrac: diff.frac,
+      augmented: grounded ? grounded.instruction : undefined, augmentSource: grounded ? grounded.source : undefined})),
+    analysis: S.analysis ? {spec: {...S.analysis.spec, fused: undefined}, vlm: S.analysis.vlm, low: S.analysis.low} : null,
+    hum: S.humFeatures,
+    events: S.log}, null, 2)], {type: 'application/json'}), `log_${$('pid').value || 'anon'}_${clipBase()}_${S.cond}.json`);
+}
+$('exportLog').onclick = exportLog;
 
 $('videoFile').onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
-  reset(); const url = S.videoUrl = URL.createObjectURL(f); vid.src = url;
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (S.versions.length && !S.accepted && !confirm('Load a new clip? This starts a new project and clears the current versions.')) return;
+  reset(); const url = S.videoUrl = URL.createObjectURL(f); vid.src = url; hasVideo = false; S.clipName = f.name; S.thumbs = [];
   S.suggestions = []; S.chosen = -1; S.suggestErr = ''; S.analysis = null; S.analysisNote = '';
+  $('prompt').value = ''; $('intent').value = ''; $('instr').value = ''; $('abrupt').value = 0; $('change').value = 50;
   vid.onloadedmetadata = () => {
-    hasVideo = true; S.dur = Math.min(90, Math.round(vid.duration * 10) / 10);
-    vid.style.display = 'block'; $('noVideo').style.display = 'none'; makeThumbs(url); log('video', {name: f.name, dur: S.dur}); ui();
+    hasVideo = true; S.dur = Math.min(90, Math.round(vid.duration * 10) / 10); vid.currentTime = Math.min(.1, S.dur);
+    makeThumbs(url); log('video', {name: f.name, dur: S.dur}); ui();
     if (canAnalyze) analyzeClip(f);
   };
+  ui();
 };
 // Video analysis: the clip goes to the local server once; stage A (numbers), B (vision model, if a key is
 // set) and C (rules) produce a music spec that /suggest and /augment then word. Runs in the background.
-async function analyzeClip(f) {
-  const t = Date.now(); S.analysisNote = 'analysing the clip…'; ui();
+function analyzeClip(f) { S.analysisPending = analyzeClipNow(f).finally(() => { S.analysisPending = null; }); }
+async function analyzeClipNow(f) {
+  const t = Date.now(); S.analysisNote = 'Looking at your clip for key moments… (you can keep going)'; ui();
   try {
     const a = await (await call('/analyze?' + new URLSearchParams({name: f.name}), {method: 'POST', body: f})).json();
+    if (S.clipName !== f.name) return;
     a.videoSpec = a.spec; a.videoSummary = a.summary; S.analysis = a; S.analysisNote = '';
     log('analyze', {ms: Date.now() - t, spec: {...a.spec, fused: undefined}, vlm: !!a.vlm, vlmError: a.vlm_error, summary: a.summary});
-  } catch (e) { S.analysisNote = 'analysis failed: ' + e.message; log('analyze', {ms: Date.now() - t, error: e.message}); }
+  } catch (e) { S.analysisNote = 'Clip analysis failed (' + e.message + '). You can still make music.'; log('analyze', {ms: Date.now() - t, error: e.message}); }
   refreshSpec();
 }
+// Like the seed: the creator types what should change first; the ideas start from those words and the clip fits them
 $('editSuggestBtn').onclick = async () => {
-  const range = [...S.sel]; S.editSuggestErr = '';
+  const range = [...S.sel], words = $('instr').value.trim(); S.editSuggestErr = '';   // the button needs words (ui)
   try {
     const r = await run('suggest_edit', async () =>
-      (await call('/suggest_edit', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, seed_prompt: S.versions[0].prompt})})).json());
+      (await call('/suggest_edit', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, clip_id: S.analysis.clip_id}, range, words, seed_prompt: S.versions[0].prompt})})).json(),
+      `Finding ideas for ${span(range)} from your words`);
     S.editSuggestions = r.suggestions; S.editChosen = -1; S.editSuggestRange = range;
-    log('suggest_edit', {range, suggestions: r.suggestions, source: r.source});
+    log('suggest_edit', {range, words, suggestions: r.suggestions, source: r.source});
   } catch (e) { S.editSuggestErr = e.message; }
   ui();
 };
 function renderEditSugg() {
   const ul = $('editSugg'); ul.textContent = '';
   S.editSuggestions.forEach((s, i) => {
-    const li = document.createElement('li'); li.className = i === S.editChosen ? 'on' : ''; li.append(s.instruction);
+    const li = document.createElement('li'); li.className = i === S.editChosen ? 'on' : '';
+    if (s.role) li.append(el('b', '', {accent: 'Accent a moment', contrast: 'Contrast', follow: 'Follow the video'}[s.role] || s.role), el('br'));
+    li.append(s.instruction);
     const em = document.createElement('em'); em.textContent = s.why; li.append(em);
-    li.onclick = () => { S.editChosen = i; $('instr').value = s.instruction; log('use_edit_suggestion', {index: i, instruction: s.instruction, range: S.editSuggestRange}); ui(); };
+    li.onclick = () => { S.editChosen = i; $('instr').value = s.instruction; log('use_edit_suggestion', {index: i, role: s.role, instruction: s.instruction, range: S.editSuggestRange}); ui(); };
     ul.append(li);
   });
 }
-async function ground(range, instruction) {
+async function ground(range, instruction, role = null) {
   try {
-    return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range, instruction, seed_prompt: S.versions[0].prompt})})).json();
+    return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, clip_id: S.analysis.clip_id}, range, instruction, role, seed_prompt: S.versions[0].prompt})})).json();
   } catch (e) { return null; }
 }
 async function makeThumbs(url) {
@@ -643,8 +857,9 @@ async function makeThumbs(url) {
   }
 }
 
-// Prompt assistant: frames sampled from the clip + the creator's rough intent go to a multimodal
-// model (via server.py /suggest), which proposes alternative starting prompts with a reason each.
+// Prompt assistant: the creator types how the music should feel first; the server refines that into three prompts
+// with the music spec (code rules, from the analysis) and the clip's contact sheets (kept on the server under
+// clip_id). Without an analysis it falls back to frames sampled here.
 async function sampleFrames(url, n = 8, w = 512) {
   const v = document.createElement('video'); v.muted = true; v.src = url;
   await new Promise(r => v.onloadeddata = r);
@@ -658,104 +873,194 @@ async function sampleFrames(url, n = 8, w = 512) {
 }
 $('suggestBtn').onclick = async () => {
   const intent = $('intent').value.trim(); S.suggestErr = '';
+  if (!intent) { S.suggestErr = 'Type how it should feel first.'; return ui(); }
   try {
     const r = await run('suggest', async () => {
-      // with an analysis the server words the music spec; without, it reads frames sampled here
+      if (S.analysisPending) await S.analysisPending;   // a click during the analysis waits for it instead of skipping it
       const frames = S.videoUrl && !S.analysis ? await sampleFrames(S.videoUrl) : [];
-      const analysis = S.analysis ? {spec: S.analysis.spec} : null;
+      const analysis = S.analysis ? {spec: S.analysis.spec, clip_id: S.analysis.clip_id} : null;
       return (await call('/suggest', {method: 'POST', body: JSON.stringify({intent, duration: S.dur, frames, analysis})})).json();
-    });
-    S.suggestions = r.suggestions; S.chosen = -1; log('suggest', {intent, suggestions: r.suggestions, source: r.source || 'frames', withAnalysis: !!S.analysis});
+    }, 'Turning your words into prompts for this clip');
+    S.suggestions = r.suggestions; S.chosen = -1;
+    log('suggest', {intent, suggestions: r.suggestions, source: r.source || 'frames', withAnalysis: !!S.analysis, sheets: r.sheets ?? null});
   } catch (e) { S.suggestErr = e.message; }
   ui();
 };
+const ROLE_NAMES = {typical: 'closest', organic: 'intimate', contrast: 'bolder'};
 function renderSugg() {
   const ul = $('sugg'); ul.textContent = '';
   S.suggestions.forEach((s, i) => {
-    const li = document.createElement('li'); li.className = i === S.chosen ? 'on' : '';
-    if (s.style) { const b = document.createElement('b'); b.textContent = s.style; li.append(b, s.role ? ` · ${s.role}` : ''); }
-    const pr = document.createElement('span'); pr.className = s.style ? 'muted' : ''; pr.style.display = 'block'; pr.textContent = s.prompt; li.append(pr);
-    const em = document.createElement('em'); em.textContent = s.why; li.append(em);
-    li.onclick = () => { S.chosen = i; $('prompt').value = s.prompt; log('use_suggestion', {index: i, prompt: s.prompt, role: s.role, style: s.style}); ui(); };
+    const li = el('li', i === S.chosen ? 'on' : '');
+    const top = el('div'); top.append(el('b', '', s.style || `Option ${i + 1}`)); if (s.role) top.append(el('span', 'role', ROLE_NAMES[s.role] || s.role)); li.append(top);
+    const inst = (s.instruments || []).filter(Boolean);
+    li.append(el('span', 'inst', inst.length ? inst.join(' · ') : s.prompt));
+    if (s.why) li.append(el('em', '', s.why));
+    if (inst.length) { const d = el('details'), sm = el('summary', '', 'Full prompt'); sm.onclick = e => e.stopPropagation(); d.append(sm, s.prompt); li.append(d); }
+    li.onclick = () => { if ($('prompt').disabled) return; S.chosen = i; $('prompt').value = s.prompt; log('use_suggestion', {index: i, prompt: s.prompt, role: s.role, style: s.style}); ui(); };
     ul.append(li);
   });
 }
 
+// Tap-to-add words: each chip toggles one comma-separated phrase in the text box it belongs to
+const SEED_CHIPS = ['playful', 'calm', 'bouncy', 'warm', 'tense', 'dreamy', 'cinematic', 'not too fast'];
+const EDIT_CHIPS = ['lift it up', 'build up', 'calmer', 'brighter', 'fade out', 'less busy', 'add hand claps', 'drop the drums'];
+function renderChips(box, list, field, where) {
+  const el = $(box), ta = $(field), parts = ta.value.split(',').map(s => s.trim()).filter(Boolean); el.textContent = '';
+  for (const w of list) {
+    const on = parts.some(p => p.toLowerCase() === w), b = document.createElement('button');
+    b.textContent = w; b.className = on ? 'on' : ''; b.disabled = ta.disabled;
+    b.onclick = () => { ta.value = (on ? parts.filter(p => p.toLowerCase() !== w) : [...parts, w]).join(', '); log('chip', {where, chip: w, on: !on}); ui(); };
+    el.append(b);
+  }
+}
+$('prompt').oninput = $('instr').oninput = $('intent').oninput = () => ui();
+
 addEventListener('keydown', e => {
-  if (e.code === 'Space' && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName) && cur()) { e.preventDefault(); $('playBtn').click(); }
+  if (e.code === 'Space' && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName) && cur() && S.screen !== 'seed') { e.preventDefault(); $('playBtn').click(); }
 });
 
 // ---------------------------------------------------------------------------
-// UI state
+// UI state: one pass that shows the current screen and enables controls per condition
 // ---------------------------------------------------------------------------
-const HINTS = {
-  C1: 'C1 · one-shot: describe the music once. You get a single generation, no edits.',
-  C2: 'C2 · iterative: change the description and regenerate. Every turn replaces the whole track.',
-  C3: 'C3 · timeline: generate v1, then select a range on the timeline and describe the change. Only that range is regenerated.'};
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 function ui() {
-  const has = S.versions.length > 0, c = S.cond, v = cur(), busy = S.busy, canEdit = c === 'C3' && has && !busy;
-  $('hint').textContent = HINTS[c];
-  $('gen').textContent = c === 'C2' && has ? 'Regenerate full track' : 'Generate v1';
-  $('gen').disabled = busy || (c !== 'C2' && has);
-  $('busy').style.display = busy ? 'inline' : 'none';
-  $('suggestBtn').disabled = !canSuggest || busy || (c !== 'C2' && has);
-  const canSeed = !busy && (c === 'C2' || !has), h = S.hum;
-  $('recBtn').disabled = !canSeed && !rec; $('recBtn').textContent = rec ? '■ Stop' : '● Record hum';
-  $('humFile').disabled = !canSeed || !!rec;
-  $('humPlay').hidden = $('humClear').hidden = !h || !!rec; $('humClear').disabled = !canSeed;
-  $('follow').disabled = !h || !canSeed; $('followVal').textContent = $('follow').value + '%';
-  $('humInfo').textContent = S.humErr || (rec ? `Recording… hum along, then press Stop (stops by itself at ${fmt(S.dur)}).`
-    : h ? `Hum: ${h.source === 'mic' ? 'mic recording' : h.name}, ${h.dur.toFixed(1)} s${h.dur < S.dur - .05 ? ', loops to fill the track' : h.dur > S.dur + .05 ? ', cut to the track length' : ''}.`
-    : 'Optional: hum a melody or load a recording to steer Generate.')
-    + (h && S.humFeatures ? ` Measured: ${S.humFeatures.bpm ? S.humFeatures.bpm + ' bpm' : 'tempo unclear'}, ${S.humFeatures.key || 'key unclear'}${S.analysis ? ' (merged into the video analysis below)' : ''}.` : '');
-  $('suggestNote').textContent = S.suggestErr || (!canSuggest ? 'needs server.py with ANTHROPIC_API_KEY or a Claude Code login' : S.videoUrl ? '' : 'no video loaded, using the intent only');
-  const an = $('analysis'), a = S.analysis;
-  an.style.display = a || S.analysisNote ? 'block' : 'none';
-  an.textContent = a ? `Video analysis${a.vlm ? '' : ' (numbers only, no vision model)'}: ${a.summary}` : S.analysisNote;
+  const has = S.versions.length > 0, c = S.cond, v = cur(), busy = S.busy;
+  if (!has) S.screen = 'seed';
+  const canEdit = c === 'C3' && has && !busy && S.screen === 'version';
+  for (const [id, s] of [['seedView', 'seed'], ['verView', 'version'], ['accView', 'accept']]) $(id).classList.toggle('on', S.screen === s);
+  // the one video element and the one timeline move into whichever screen is showing
+  const vslot = $({seed: 'seedVidSlot', version: 'verVidSlot', accept: 'accVidSlot'}[S.screen]);
+  if (vid.parentNode !== vslot) vslot.append(vid);
+  vid.style.display = hasVideo ? 'block' : 'none'; $('noVideo').style.display = hasVideo ? 'none' : '';
+  $('seedVidSlot').classList.toggle('has', hasVideo);
+  // on the Seed screen a loaded clip plays on its own (Replace picks another); elsewhere it follows the music's Play
+  vid.controls = hasVideo && S.screen === 'seed';
+  if (hasVideo) $('seedVidSlot').removeAttribute('for'); else $('seedVidSlot').htmlFor = 'videoFile';
+  const tslot = $(S.screen === 'accept' ? 'accTlSlot' : 'verTlSlot');
+  if ($('tlWrap').parentNode !== tslot) tslot.append($('tlWrap'));
+  $('projName').textContent = S.clipName ? `· ${clipBase()}` : '';
+  $('cond').value = c; $('cond').disabled = busy; $('exportWav').disabled = !has || busy;
+  renderSteps();
+
+  // Seed
+  const canSeed = !busy && (c === 'C2' || !has), a = S.analysis;
+  $('clipName').textContent = hasVideo ? `${S.clipName} · ${shortT(S.dur)}` : '';
+  $('clipBtn').hidden = !S.clipName || (has && c !== 'C2');
+  $('analysis').textContent = '';
+  if (a) { const b = el('b', '', '✓'); $('analysis').append(b, ` Clip analysed · ${a.spec.bpm} bpm · ${a.spec.hits.filter(x => x.event !== 'motion peak').length || a.spec.hits.length} key moments`); $('analysis').title = a.summary; }
+  else $('analysis').textContent = S.analysisNote;
+  $('prompt').disabled = $('intent').disabled = !canSeed;
+  renderChips('seedChips', SEED_CHIPS, 'intent', 'seed');
+  $('suggestBtn').disabled = !canSuggest || !canSeed || !hasVideo || !$('intent').value.trim();
+  $('suggestNote').textContent = S.suggestErr || (hasVideo && canSuggest && !$('intent').value.trim() ? 'Type a feeling first' : '');
   renderSugg();
-  const selOk = !!S.sel && S.sel[1] - S.sel[0] >= .5;
-  if (S.editSuggestRange && (!S.sel || S.sel[0] !== S.editSuggestRange[0] || S.sel[1] !== S.editSuggestRange[1])) { S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; }
-  $('editSuggestBtn').disabled = !canEdit || !selOk || !S.analysis;
-  $('editSuggestNote').textContent = S.editSuggestErr || (canEdit && !S.analysis ? 'needs a video analysis' : canEdit && !selOk ? 'select a range first' : '');
-  renderEditSugg();
-  $('instr').disabled = !canEdit;
-  $('edit').disabled = !canEdit || !selOk;
-  for (const id of ['selS', 'selE', 'clearSel', 'abrupt']) $(id).disabled = !canEdit;
-  $('abruptVal').textContent = $('abrupt').value + '%';
-  $('selS').value = S.sel ? S.sel[0] : ''; $('selE').value = S.sel ? S.sel[1] : '';
-  $('selS').max = $('selE').max = S.dur;
-  $('dur').disabled = hasVideo || has;
-  $('playBtn').disabled = !has || busy; $('playBtn').textContent = S.playing ? '❚❚ Pause' : '▶ Play';
-  $('rangeBtn').disabled = !has || busy || !S.sel;
-  $('exportWav').disabled = !has;
-  renderVersions(); draw();
+  $('promptBox').hidden = S.chosen < 0 && !$('prompt').value.trim();   // appears once a suggestion is picked
+  const genView = c !== 'C2' && has;
+  // the script stays only while the words it was written from stay; changing them asks for a new one
+  if (S.script && (S.script.words !== $('prompt').value.trim() || S.script.feeling !== $('intent').value.trim())) S.script = null;
+  const sc = !genView && S.script, needScript = !genView && canAnalyze && hasVideo && !sc;
+  $('scriptBox').hidden = !sc; $('script').disabled = !canSeed;
+  $('scriptWhy').textContent = sc ? `${sc.why || ''} ${sc.source.startsWith('llm') ? '(written by the language model)' : sc.error ? '(rule-based: the language model failed)' : `(${sc.source === 'template' ? 'rule-based: no language model' : sc.source})`}` : '';
+  $('gen').textContent = genView ? 'Go to v1 →' : needScript ? 'Write the script →' : c === 'C2' && has ? `Regenerate → ${nextId()}` : 'Generate v1 →';
+  $('gen').disabled = busy || (!genView && !hasVideo);
+  $('seedNext').textContent = !hasVideo ? 'Choose a clip to start.' : genView ? 'v1 was made from this. Change parts of it from v1.' : sc ? 'Read the script, edit it if you like, then make the music.' : '';
+
+  if (v && S.screen === 'version') renderVersion(v, canEdit);
+  if (v && S.screen === 'accept') renderAccept(v);
+
+  $('playBtn').disabled = !has || busy; $('playBtn').textContent = S.playing && !loopSpan ? '❚❚ Pause' : '▶ Play';
+  $('rangeBtn').hidden = S.screen !== 'version' || !S.sel; $('rangeBtn').disabled = busy;
+  $('rangeBtn').textContent = loopSpan ? '■ Stop loop' : '⟳ Loop selection';
+  $('tlHint').textContent = !canSelect() ? 'Click to jump' : S.sel ? 'Drag the edges to adjust, or the middle to move' : 'Drag on the music to pick the part to change';
+  toast(); draw();
 }
 
-function renderVersions() {
-  const ul = $('versions'), d = $('detail'), v = cur(); ul.textContent = '';
-  S.versions.forEach((x, i) => {
-    const li = document.createElement('li'); li.className = i === S.view ? 'on' : '';
-    const b = document.createElement('b'); b.textContent = x.id; li.append(b, ` · ${x.kind} · ${x.label}`);
-    if (x.prompt) { const em = document.createElement('em'); em.textContent = `“${x.prompt}”`; li.append(em); }
-    li.onclick = () => { stop(); S.view = i; S.pos = 0; log('view', {version: x.id}); ui(); };
-    ul.append(li);
-  });
-  d.textContent = '';
-  if (!v) { d.textContent = 'Nothing generated yet.'; return; }
-  const p = (label, text) => { const e = document.createElement('p'); const b = document.createElement('b'); b.textContent = label + ' '; e.append(b, text); d.append(e); };
-  p('What:', v.desc);
-  if (v.grounded) p('Grounded:', `${v.grounded.instruction} (${v.grounded.source.startsWith('llm') ? 'worded by the language model' : 'rule-based'}: ${v.grounded.why})`);
-  if (v.parent != null) {
-    const par = S.versions[v.parent], pct = Math.round(v.diff.frac * 100);
-    p('Changed:', v.diff.segs.length ? `${v.diff.segs.map(([a, b]) => `${fmt(a)}–${fmt(b)}`).join(', ')} (${pct}% of the track). ${pct > 90 ? 'Everything changed.' : 'The rest is identical.'}` : `nothing differs from ${par.id}.`);
-    const row = document.createElement('div'); row.className = 'row';
-    const btn = (text, fn, dis = false) => { const e = document.createElement('button'); e.textContent = text; e.onclick = fn; e.disabled = dis; row.append(e); };
-    const [a, b] = v.diff.segs.length ? [Math.max(0, v.diff.segs[0][0] - 1), Math.min(S.dur, v.diff.segs.at(-1)[1] + 1)] : [0, S.dur];
-    btn(`▶ Before (${par.id})`, () => play(par.buffer, a, b, par.id));
-    btn(`▶ After (${v.id})`, () => play(v.buffer, a, b, v.id));
-    btn(`Revert to ${v.id}`, () => revertTo(S.view), S.view === S.versions.length - 1);
-    d.append(row);
+function renderSteps() {
+  const nav = $('steps'); nav.textContent = '';
+  const step = (label, on, fn, dis = false, tip = '') => {
+    if (nav.childNodes.length) nav.append(el('i', '', '→'));
+    const b = el('button', on ? 'cur' : '', label); b.disabled = dis || S.busy; b.onclick = fn; b.title = tip; nav.append(b);
+  };
+  step('Seed', S.screen === 'seed', () => go('seed'));
+  S.versions.forEach((x, i) => step(x.id, S.screen === 'version' && S.view === i, () => go('version', i), false, turnSub(x)));
+  if (!S.versions.length) step('v1', false, null, true);
+  step(S.accepted ? 'Done ✓' : 'Done', S.screen === 'accept', () => go('accept'), !S.versions.length);
+}
+const turnSub = x => x.kind === 'edit' ? `${span(x.range)} · ${x.prompt || 'fresh take'}` : x.kind === 'revert' ? x.desc
+  : x.kind === 'generate' ? 'First take' : 'Whole track again';
+
+function renderVersion(v, canEdit) {
+  const par = v.parent == null ? null : S.versions[v.parent];
+  $('verTitle').textContent = v.kind === 'generate' ? `${v.id} · First take` : v.kind === 'edit' ? `${v.id} · ${span(v.range)}` : `${v.id} · ${turnSub(v)}`;
+  const sp = S.analysis && S.analysis.spec, tags = $('verTags'); tags.textContent = '';
+  for (const t of [sp && `${sp.bpm} bpm`, sp && (sp.key || (sp.mode !== 'open' && sp.mode))].filter(Boolean)) tags.append(el('span', '', t));
+  $('abSeg').hidden = !par;
+  if (par) {
+    $('listenA').textContent = `▶ ${par.id}`; $('listenB').textContent = `▶ ${v.id}`;
+    $('listenA').className = S.playId === par.id ? 'on' : ''; $('listenB').className = S.playId === v.id ? 'on' : '';
   }
+  renderChanged(v, par);
+  // the edit card (C3); C1/C2 get a short card instead: C2 regenerates from the Seed screen, C1 is one take
+  $('editCard').hidden = S.cond !== 'C3'; $('otherCard').hidden = S.cond === 'C3';
+  if (S.cond !== 'C3') {
+    $('changed2').replaceChildren(...$('changed').cloneNode(true).childNodes);
+    $('otherText').textContent = S.cond === 'C2' ? 'To change the music, edit the description and make the whole track again.' : 'This condition makes one take.';
+    $('toSeed').hidden = S.cond !== 'C2'; $('toSeed').disabled = S.busy;
+  }
+  $('editTitle').textContent = par ? 'Change another part' : 'Change a part';
+  const sel = S.sel, selOk = !!sel && sel[1] - sel[0] >= .5, whole = sel && sel[0] === 0 && sel[1] === S.dur;
+  $('rangePill').textContent = sel && !whole ? span(sel) : 'Drag on the timeline ↓';
+  $('rangePill').className = 'pill' + (sel && !whole ? ' on' : ''); $('rangePill').disabled = !sel || whole;
+  $('wholeBtn').className = 'pill' + (whole ? ' on' : '');
+  $('clearSel').hidden = !sel;
+  for (const id of ['abrupt', 'change', 'wholeBtn', 'clearSel', 'instr']) $(id).disabled = !canEdit;
+  renderChips('editChips', EDIT_CHIPS, 'instr', 'edit');
+  if (S.editSuggestRange && (!sel || sel[0] !== S.editSuggestRange[0] || sel[1] !== S.editSuggestRange[1])) { S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; }
+  $('editSuggestBtn').disabled = !canEdit || !selOk || !S.analysis || !$('instr').value.trim();
+  $('editSuggestNote').textContent = S.editSuggestErr || (S.analysisNote && !S.analysis ? 'after the clip analysis' : canEdit && selOk && S.analysis && !$('instr').value.trim() ? 'Type what should change first' : '');
+  renderEditSugg();
+  $('abruptVal').textContent = joinWord($('abrupt').value / 100); $('changeVal').textContent = changeWord($('change').value / 100);
+  $('edit').disabled = !canEdit || !selOk;
+  $('edit').textContent = selOk ? `Regenerate ${whole ? 'whole clip' : span(sel)} → ${nextId()}` : 'Pick a part first';
+  $('backBtn').hidden = !par; $('backBtn').disabled = S.busy;
+  if (par) $('backBtn').textContent = `← Back to ${par.id}`;
+  $('acceptBtn').textContent = `Done with ${v.id} →`; $('acceptBtn').disabled = S.busy;
+}
+
+function renderChanged(v, par) {  // what this version is, in two or three lines
+  const box = $('changed'); box.textContent = '';
+  if (v.kind === 'generate' || v.kind === 'regenerate') {
+    const said = v.scriptSource ? v.words || v.feeling : v.prompt;   // with a script, the creator's own words; it is behind "What the model got"
+    box.append(el('b', '', v.kind === 'generate' ? 'First take' : 'Whole track again'),
+      el('div', 'k', [v.promptAuto ? 'No words given' : `“${trunc(said, 90)}”`].filter(Boolean).join(' ')));
+    if (v.scriptSource) { const d = el('details'); d.append(el('summary', '', 'What the model got'), el('div', '', v.prompt)); box.append(d); }
+    return;
+  }
+  if (v.kind !== 'edit') { box.append(el('b', '', turnSub(v))); return; }
+  const pct = Math.round(v.diff.frac * 100);
+  box.append(el('b', '', `${v.id} changed ${span(v.range)}`),
+    el('div', '', v.prompt ? `“${v.prompt}”` : 'A fresh take on this part'),
+    el('div', 'k', `${changeWord(v.change ?? .5)} change · ${joinWord(v.abrupt)} · ${pct}% of the track, the rest is ${par.id}`));
+  if (v.grounded) { const d = el('details'); d.append(el('summary', '', 'What the model got'), el('div', '', v.grounded.instruction)); box.append(d); }
+}
+
+function renderAccept(v) {
+  const chain = chainOf(v), edits = chain.filter(x => x.kind === 'edit');
+  $('accTitle').textContent = S.accepted === v.id ? 'Your track ✓' : 'Your track';
+  const path = $('accPath'); path.textContent = '';
+  path.append(el('span', '', 'Seed'));
+  for (const x of chain) { path.append(el('i', '', '→')); const s = el('span', x === v ? 'on' : '', x.id); s.title = turnSub(x); path.append(s); }
+  const ul = $('shaped'); ul.textContent = '';
+  const v1 = chain[0];
+  ul.append(el('li', '', `From ${S.clipName}${v1.promptAuto ? '' : ' + your words'}`));
+  for (const x of edits) ul.append(el('li', '', `${span(x.range)}: ${trunc(x.prompt || 'fresh take', 40)}`));
+  if (v !== v1) { v.fromRoot ||= diff(v1.buffer, v.buffer); ul.append(el('li', 'muted', `${Math.round(v.fromRoot.frac * 100)}% changed since v1`)); }
+  const done = $('doneNote'); done.textContent = '';
+  if (S.accepted) {
+    const b = el('button', '', 'Next clip →'); b.onclick = () => $('videoFile').click();
+    const e = el('div', 'done'); e.append(el('span', 'grow', `Saved. ${S.accepted} is your track and the log was downloaded.`), b); done.append(e);
+  }
+  $('finish').textContent = S.accepted === v.id ? 'Saved ✓' : 'Use this track ✓'; $('finish').disabled = S.busy;
 }
 
 log('session_start'); ui();

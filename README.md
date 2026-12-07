@@ -11,7 +11,7 @@ region is highlighted, and any version can be compared or restored.
 
 ![The editor with the tiger sample clip, a selected range and a v2 edit](docs/screenshot.jpg)
 
-*The screenshot uses the built-in mock synth. With a real model the interface is identical.*
+*v1 of `funny videos.mp4` made with the Stability API engine, a range selected.*
 
 It is a research instrument, not a product: it implements the three study conditions, logs the measures
 the study needs, and can run against a real text-to-music model with time-range inpainting.
@@ -59,23 +59,24 @@ cd music_gen_HCI
 Claude Code CLI(`claude`)를, 둘 다 없으면 규칙 기반 템플릿을 씁니다([아래](#prompt-assistant-video--intent--prompt)
 참고). 키는 코드, 파일, 채팅에 넣지 말고 실행할 때만 입력하세요.
 
-**3. 사용 순서.**
+**3. 사용 순서.** 위쪽 단계 표시(Seed → v1 → v2 … → Done)를 눌러 아무 버전으로나 이동할 수 있습니다.
+오른쪽 위에서 조건(C1/C2/C3), 참가자 번호, Export WAV / Export log를 정합니다.
 
-1. **Video:** 클립을 고르거나 빈 타임라인 길이를 정합니다(예시: `samples/tigers_dancing.mp4`).
-2. **Seed:** 음악 설명을 쓰고, 원하면 **● Record hum**으로 허밍을 녹음하거나 오디오 파일을 올린 뒤
-   **Generate v1**을 누릅니다. *Follow hum* 슬라이더는 허밍을 얼마나 따를지 정합니다.
-3. **편집 (C3 조건):** 타임라인에서 구간을 드래그하거나 Range 칸에 초를 입력하고, 바꿀 내용을 쓴 뒤
-   Smooth↔Abrupt를 정하고 **Apply to range**를 누릅니다. 그 구간만 다시 만들어집니다. 눈금자의 주황색
-   삼각형은 영상에서 찾은 주요 순간이고, *Suggest edits for this range*는 선택한 구간에 맞는 편집 문구 세
-   가지를 제안합니다.
-4. **Versions:** Before/After로 비교하고, 필요하면 Revert합니다.
-5. 끝나면 **Export log**로 실험 기록(JSON)을 저장합니다.
+1. **Seed:** 클립을 고르고(필수), **원하는 느낌**을 먼저 쓴 뒤 *✨ Turn into prompts for my clip*을 누르면
+   그 느낌을 영상 분석과 콘택트 시트로 다듬은 프롬프트 3개가 나옵니다. 하나를 고르거나 직접 쓰고 **Generate v1 →**.
+2. **구간 바꾸기 (C3):** 영상 아래 파형 위를 드래그해 구간을 고릅니다. 양 끝을 잡아 늘리거나 가운데를 잡아
+   옮길 수 있고, *Loop selection*으로 그 순간을 반복해 들을 수 있습니다. 바꿀 내용을 쓰고 *How much to change*
+   (A little ↔ A lot), *How it comes in*(Blend in ↔ Cut in)을 정한 뒤 **Regenerate … → v2**를 누르면 그 구간만
+   다시 만들어집니다. 주황 삼각형은 영상에서 찾은 주요 순간입니다.
+3. **비교:** 윗줄이 이전 버전, 아랫줄이 새 버전이고 바뀐 부분은 파란색입니다. *Compare ▶ v1 / ▶ v2*로 들어보고,
+   **← Back to v1**은 새 버전을 만들지 않고 v1으로 이동만 합니다(거기서 다시 편집 가능).
+4. **Done:** **Done with vN →** → **Use this track ✓**을 누르면 로그(JSON)가 저장되고 *Next clip*으로 다음 영상을 시작합니다.
 
 **참고.**
 
 - 마이크 녹음은 일반 Chrome에서 하세요. 앱 안에 들어간 브라우저(예: Claude 앱의 Browser pane)는 마이크를
   막을 수 있습니다. 파일 업로드는 어디서나 됩니다.
-- Stability API에서 *Follow hum* 100%는 허밍을 거의 그대로 돌려줍니다. 그보다 낮게 쓰세요
+- Stability API에서 허밍 슬라이더를 끝(*Keep my melody*)까지 두면 허밍을 거의 그대로 돌려줍니다. 그보다 낮게 쓰세요
   ([Limitations](#limitations) 참고).
 - 모델 없이 동작을 확인하려면 `python -m unittest discover -s tests`를 실행합니다.
 
@@ -128,7 +129,8 @@ STABILITY_API_KEY=sk-... python server.py --engine stability
 
 Each Generate or range edit is one API call at 8 credits (US$0.08, per the
 [pricing page](https://docs.stability.ai/pricing) in November 2026); failed calls are not charged. Your audio
-and prompts are sent to Stability AI.
+and prompts are sent to Stability AI. The model fades its piece out over the last part of whatever length it is
+asked for, so *Generate* asks for 1.5 times the clip (at least 10 s) and keeps the start.
 
 **4. Optional: prompt assistant and video analysis.** Set an Anthropic API key in the shell that runs the
 server, or just be logged in to Claude Code on that machine (see
@@ -144,29 +146,28 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
 
 ## Using the interface
 
-1. **Video.** Choose a short clip (30 to 60 s is the target). Without a clip you get a blank timeline whose
-   length you can set. The track length equals the clip length (max 90 s).
-2. **Seed.** Optionally type a rough intent and press *Suggest prompts from video* (needs the prompt
-   assistant). Pick a suggestion or write your own description, then press *Generate v1*.
-   To steer it with a melody, press **● Record hum** (the clip plays muted from the start so you can hum
-   along; press *Stop*, or it stops at the track length) or choose an audio file. The hum is normalized,
-   loops to fill the track if it is shorter, and Generate turns it plus the description into the track
-   (audio-to-audio). **Loose to Follow hum** sets how closely the music should stay to it (default 50%).
-   ▶ plays the hum, ✕ removes it. Like the description, it can only change while generating is allowed
-   (before v1, or on every turn in C2).
-3. **Timeline.** Click to seek and play. Drag to select a range (condition C3), or type exact start/end
-   seconds. Gray behind the waveform is the parent version; the regenerated part is drawn in orange with
-   its edges marked. Orange triangles on the ruler are key moments found in the video.
-4. **Edit the selected range.** Describe the change in plain words and press *Apply to range*. Only the
-   range is regenerated; the page splices the model output back so the rest is sample-identical.
-   The **Smooth to Abrupt** slider sets how the new music enters: smooth blends into its surroundings,
-   abrupt cuts in sharply at the range edges and changes more (useful to land a peak exactly on a moment).
-   The default (0%) is the smooth behavior. With a video analysis, *Suggest edits for this range* proposes
-   three instructions tied to what happens in the selected seconds (a key moment, a rise or drop in
-   energy, a scene change); pick one or type your own.
-5. **Versions.** Each edit is a new version. The panel states what changed and where, and has *Before* /
-   *After* playback of the changed region and *Revert*, which restores an older version as a new one.
-6. **Export.** *Export WAV* saves the current version. *Export log* saves the study log (below).
+Three screens, reached from the step bar at the top (Seed → v1 → v2 … → Done). The top right holds the
+study condition (C1/C2/C3; changing it starts a new project), the participant id, *Export WAV* and *Export log*.
+
+1. **Seed.** Choose a clip (required; the track length equals the clip length, max 90 s). Type **how the music
+   should feel** (or tap words), then press *✨ Turn into prompts for my clip*: three prompts that start from your
+   words and are refined with the clip's analysis and contact sheets. Pick one (it fills *Prompt for v1*, still
+   editable) or write your own; with no prompt, the feeling is used as it is. With no words at all a neutral
+   prompt is used (`promptAuto`). Humming is not offered in the page any more (not part of this study); the
+   server's `/hum` and `/analyze_hum` endpoints still exist.
+2. **A version.** The clip plays large; under it the timeline shows the ruler with key moments (orange), the clip
+   strip, and the real waveform of the parent version above the current one, the changed part in blue. Click to
+   jump. In C3, drag across the waveform to select a range, drag an edge to resize it, drag the middle to move
+   it; *Loop selection* repeats it. On the right: what this version changed, then **Change a part**: the words,
+   quick words, *✨ Ideas for this part*, **How much to change** (*A little* to *A lot*) and **How it comes in**
+   (*Blend in* to *Cut in*), then **Regenerate a–b → vN**. Only the range is regenerated; the page splices the
+   model output back so the rest is sample-identical. *Compare ▶ v1 / ▶ v2* plays the changed region with a
+   second around it. **← Back to v1** moves to the parent version without making a new one; the next edit
+   branches from there. In C2 the right panel sends you back to the Seed to regenerate the whole track.
+3. **Done.** The final track with every changed part labelled and a short summary. **Use this track ✓** logs
+   `accept` and downloads the log; *Next clip* starts the next video.
+
+Status and errors appear in a bar at the bottom (with elapsed seconds while the model works).
 
 Keyboard: `Space` toggles play when no text field is focused.
 
@@ -184,7 +185,7 @@ All conditions share the same model, the same seed inputs and the same prompt as
 isolates the interaction style. Changing the condition starts a new project (after a confirmation).
 
 Type a participant id in the header, run a session, then press **Export log** to get
-`log_<participant>_<condition>.json`:
+`log_<participant>_<clip>_<condition>.json` (top-level fields also include `clip` and `accepted`):
 
 ```jsonc
 {
@@ -195,20 +196,22 @@ Type a participant id in the header, run a session, then press **Export log** to
   "versions": [                 // the version tree
     {"id": "v1", "parent": null, "kind": "generate", "prompt": "...", "label": "full track, from hum", "changedFrac": 0,
      "hum": {"source": "mic", "name": "recording", "dur": 7.4}, "follow": 0.5},   // hum and follow are null without a hum
-    {"id": "v2", "parent": "v1", "kind": "edit", "prompt": "build to a peak", "range": [12, 20], "abrupt": 0.0, "changedFrac": 0.27}
+    {"id": "v2", "parent": "v1", "kind": "edit", "prompt": "build to a peak", "range": [12, 20], "abrupt": 0.0, "change": 0.5, "changedFrac": 0.27}
   ],
   "events": [                   // time-ordered, t = ms since page load
     {"t": 3900, "type": "hum", "source": "mic", "name": "recording", "dur": 7.4},
     {"t": 5120, "type": "generate", "version": "v1", "prompt": "...", "hum": {"source": "mic", "name": "recording", "dur": 7.4}, "follow": 0.5},
-    {"t": 61000, "type": "edit", "version": "v2", "parent": "v1", "range": [12, 20], "instruction": "...", "abrupt": 0.0},
+    {"t": 61000, "type": "edit", "version": "v2", "parent": "v1", "range": [12, 20], "instruction": "...", "abrupt": 0.0, "change": 0.5},
     {"t": 61000, "type": "wait", "kind": "edit", "ms": 9800}
   ]
 }
 ```
 
 Event types: `session_start`, `condition`, `reset`, `video`, `analyze`, `suggest`, `use_suggestion`, `hum`,
-`hum_clear`, `generate`, `hum_analysis`, `spec`, `suggest_edit`, `use_edit_suggestion`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
+`hum_clear`, `compose` (`words`, `feeling`, `previous`, `script`, `why`, `source`, `error`: the script written at Generate), `generate`, `hum_analysis`, `spec`, `suggest_edit` (with the creator's `words` the ideas started from), `use_edit_suggestion`, `select` (`range`, `how`: drag, resize, move, whole), `back` (`from`, `to`), `chip`, `screen`, `clip_play` (`from`: the clip played on its own, without music, on the Seed screen), `accept`, `error`, `export_wav`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
 the hum is played), `wait`. The hum's audio is never put in the log, only its source, file name and length.
+`video` records `source`: `"file"` (the creator's own) or `"demo"` (picked from the list). `analyze` records
+`saved` (a stored analysis was reused) and `fresh` (*Re-analyse*); `freeze` records that an analysis was saved.
 Active time can be derived as `sessionMs - waitingMs`;
 before/after ratings and interviews are collected outside the tool.
 
@@ -216,7 +219,9 @@ With the video analysis (below) the log also carries `analysis` (the music spec,
 description and the per-second numbers), `analyze` events (`ms`, `spec`, `vlm`), `suggest.source`
 (`llm` or `template`) and, per edit, `augmented` and `augmentSource`: the instruction that actually went
 to the model and whether it was worded by the language model or by the rules. `prompt` on an edit stays the
-creator's own words.
+creator's own words. On a generated version (`generate`, `regenerate`) made through the script step, `prompt` is
+the script the music model got, `words` and `feeling` are what the creator typed, `scriptSource` says who wrote the
+script (`llm:api`, `llm:cli`, `template`) and `scriptEdited` whether the creator changed it before generating.
 
 See [docs/design.md](docs/design.md) for how each design goal and measure maps to the code.
 
@@ -237,12 +242,18 @@ Server engines:
 |---|---|---|---|---|---|
 | ACE-Step 1.5 turbo | `--engine ace` (default) | MIT | none | ~10 GB | `repaint` task with an explicit time mask |
 | Stable Audio 3 small-music | `--engine sa3` | Stability Community License + Gemma terms | Hugging Face, gated | about 2.4 GB (estimate) | `inpaint_audio` with start/end seconds |
-| Stable Audio 3 (hosted API) | `--engine stability` | Stability AI API terms | `STABILITY_API_KEY`, paid credits | none | `/v2beta/audio/stable-audio/inpaint` with `mask_start`/`mask_end`; inputs under 6 s are padded with silence and trimmed back |
+| Stable Audio 3 (hosted API) | `--engine stability` | Stability AI API terms | `STABILITY_API_KEY`, paid credits | none | `/v2beta/audio/stable-audio/audio-to-audio` on the range plus 1 s of context each side (at least 6 s; padded with silence for shorter clips), `strength` = 0.6 + 0.3 × change |
 
-How the **abruptness** slider (0 to 1) is applied: in the page it shortens the splice crossfade from 30 ms to
-2 ms; in the mock synth it also pushes the energy cues further; ACE-Step maps it to its repaint settings
-(blend at the edges shrinks from about 0.4 s to none, and the repaint turns from balanced to aggressive from
-75%). Stable Audio 3 (local or API) has no matching control, so there it only changes the crossfade.
+How the edit sliders are applied. The page builds the edit prompt as `<instruction>. In the style of: <seed prompt>`
+(instruction first: with the seed first, its words won when they disagreed).
+
+- **How should it come in?** (`abrupt`, 0 to 1; 0 = *Blend in gently*): in the page it shortens the splice
+  crossfade from 300 ms to 5 ms (inside the range, capped at half its length); in the mock synth it also pushes
+  the energy cues further; ACE-Step maps it to its repaint settings (blend at the edges shrinks from about 0.4 s
+  to none, and the repaint turns from balanced to aggressive from 75%).
+- **How much should change?** (`change`, 0 to 1, default 0.5; 0 = *A little*): the Stability API engine edits with
+  audio-to-audio at `strength` 0.6 + 0.3 × change; the Fake engine blends its noise in by that amount. ACE-Step,
+  local Stable Audio 3 and the mock synth ignore it for now.
 
 How **Follow hum** (0 to 1) is applied (`from_audio` in `server.py`, endpoint `POST /hum`):
 
@@ -294,13 +305,29 @@ segment, key moments; skipped without a key), and maps both to a **music spec** 
 tempo, mode, a 5-level energy arc, hit points with a build-up, section boundaries and density. The Seed
 card shows a one-line summary. The spec then drives two things:
 
-- **Suggest prompts from video** words the spec as three prompts that share tempo, mode and arc and differ
-  in style, in fixed roles: *typical* (the conventional choice for this kind of video), *organic* (acoustic,
-  warmer) and *contrast* (a deliberately different mood). Each card shows the style label, the prompt and
-  why that style fits this clip. Without a language model three rule-based prompts are returned.
-- **Suggest edits for this range** (C3) proposes three short instructions from the facts of the selected
-  range only (energy at entry/exit, key moments inside it with their offset, scene changes), differing in
-  direction; without a language model three rule-based ones are returned.
+- **Turn into prompts for my clip** refines the creator's feeling (typed first) with the spec and the contact
+  sheets into three prompts that keep the feeling, share tempo, mode and arc and differ in style, in fixed roles:
+  *typical* shown as closest, *organic* shown as intimate (smaller) and *contrast* shown as bolder (a less obvious
+  genre). All are soft and human-played by default
+  (`SOUND` in `server.py`); the creator's own words override that. Every prompt ends with a short
+  "for a scene of …" clause naming who is on screen and what they do. The analysis above the cards shows chips (tempo, key,
+  playing, look), then the scenes and key moments in time order and the energy over time; each card shows its
+  style, role, instruments and a short reason, with the full prompt folded underneath. Without a language model three rule-based prompts are returned, still text first: energy and tempo words in the creator's text adjust the spec, named instruments or a genre become the arrangement, a mood word picks it, and the video only fits that (see [docs/video_to_prompt.md](docs/video_to_prompt.md#first-track)).
+- **Ideas for this part** (C3) works like the seed: the creator first types what should change in the range (the
+  button waits for words), and the three ideas start from those words. The facts of the selected range (what is
+  on screen there, key moments with their offset, scene changes, energy at entry/exit, the range's mood against
+  the clip) then fit them, in three roles: *accent* ties the words to a concrete on-screen moment, *contrast*
+  takes them further from the track's overall mood, *follow* shapes them along the range's energy (the words'
+  own energy words move the level). Each says which part of the words it keeps and which fact it fits. Without a
+  language model three rule-based ones are returned, still starting with the words.
+- **Generate** (every condition, the first take and every C2 regeneration) takes two clicks. *Write the script*
+  sends the creator's words (their prompt box: own text, a picked suggestion, or both), their feeling and, for
+  another whole-track take, the previous script to `POST /compose`, where the language model fuses them with the
+  music spec and contact sheets into one script. Every concrete request in the creator's words is kept; tempo,
+  arc and scene come from the video unless the words say otherwise. The script appears in an editable box with
+  a short reason; the second click (*Generate v1* / *Regenerate → vN*) sends it to the music model. Changing the
+  words afterwards discards the script. Without a language model (or if it fails) the script is rule-based: the
+  words as typed, plus the video's tempo, arc and scene when the words state no tempo.
 - **Apply to range** (C3) grounds the creator's words in the same range facts. The creator's words stay
   verbatim and at most one clause is appended; the Versions panel shows the grounded instruction and why.
 - **A hum** (mic or file) is measured locally too (`hum_features.py`: tempo and key, numbers only). Where the
@@ -353,6 +380,10 @@ scripts/setup_ace.sh    install ACE-Step 1.5 into .ace/ (pinned commit)
 scripts/setup_sa3.sh    install Stable Audio 3 into .sa3/ (pinned commit)
 samples/                tigers_dancing.mp4 test clip and the script that draws it
 tests/test_server.py    model-free tests for the server (fake engine)
+study/formative/             formative listening study: index.html (page), listen.html (labelled comparison), serve.py (run it), analyze.py (report), stimuli/
+docs/branch_guide.md          what the feat/video-features branch adds and how to try it
+docs/formative_study.md       why and how to run it, and what it decides for the C1-C3 study
+tests/test_formative.py       the study server and its statistics
 tests/test_video_features.py  feature extraction, mapping rules, hum analysis and the /analyze, /suggest, /augment, /suggest_edit, /analyze_hum, /spec routes (no network)
 docs/design.md          design goals, conditions and measures mapped to the code
 SKILL.md                guide for AI coding assistants and new contributors
@@ -397,10 +428,21 @@ generate, drag a range, apply an edit, and confirm the "Changed" line reports on
   may block it; the page then says "Microphone unavailable" and a file still works. Recording was tested with
   a synthetic stream in place of the microphone.
 - **One generation at a time** per server (a lock serializes requests).
-- **The video is never served by the server.** Choose it with the file chooser; it stays in the browser.
+- **The server serves only the demo clips it lists** (`samples/` and `--clips` folders). A clip chosen with the file
+  chooser stays in the browser; it reaches the server only for analysis.
 - **Range edges are not beat-aligned**, so an edit that starts mid-bar can sound abrupt even at 0%.
 - **Abruptness is lightly tested:** on one ACE-Step clip, 100% departed from the original faster and more
   strongly right after the start edge than 0%, but its effect on how it sounds has not been evaluated.
+- **Why the Stability engine edits with audio-to-audio, not inpaint** (measured December 2026 on one 12 s pop
+  track, range 4 to 8 s, instruction "very quiet and calm, soft ambient pad only, no drums"): inpaint regenerated
+  the range (waveform correlation with the original about 0 inside, 0.98 to 1.00 outside) but kept its style,
+  since it has no strength control and `cfg_scale` defaults to 1 (cfg 7 changed little). Audio-to-audio at
+  `strength` 0.6 / 0.75 / 0.9 gave correlations 0.68 / 0.22 / 0.03 with the original range and an onset measure
+  of 0.136 / 0.074 / 0.047 (original 0.174), so the slider grades the change and the high end follows the words.
+  In the page on the tiger clip (1 to 3.5 s, "soft ambient pad only, no drums"), *A little* gave correlation 0.46
+  and *A lot* -0.02 (onset 0.102 vs 0.038, original 0.118). No setting made the range quieter (output loudness
+  stays about the same). Audio-to-audio sees only 1 s of context each side, so seams can be audible;
+  *Blend in gently* crossfades 300 ms. Listening was informal (one listener).
 
 ## Privacy and safety
 

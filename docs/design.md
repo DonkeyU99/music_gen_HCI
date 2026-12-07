@@ -25,9 +25,10 @@ regenerates everything; selecting 0:12 to 0:20 regenerates only that section.
 The "why" line is only rich for the mock synth (it states the parsed cues). Real models return their name
 and the instruction; a future version could ask a language model to explain the change.
 
-Edit controls beyond the proposal: an **abruptness** slider (smooth to abrupt) sets how sharply an edited range
-enters and how far it departs from the original; it is stored per edit in the log (`abrupt`, 0 to 1). It is part
-of the C3 interaction, so any study that uses it should say so.
+Edit controls beyond the proposal, both part of the C3 interaction (any study that uses them should say so):
+**How much should change?** (`change`, 0 to 1, per edit in the log) sets how far the range may move from the
+original (Stability API: audio-to-audio strength), and **How should it come in?** (`abrupt`, 0 to 1) sets how
+sharply the edited range enters (splice crossfade 300 ms to 5 ms; ACE-Step's repaint blend).
 
 ## Study conditions
 
@@ -68,6 +69,11 @@ Based on the strategies surveyed in *When It's Hard to Explain* (DIS '26, doi:10
 guide prompt construction, refine automatically, show alternatives, explain the interpretation. The
 assistant returns three alternatives with reasons and the creator stays in control of the final prompt.
 Treat it as part of the system under test: if it is on in one condition it must be on in all of them.
+
+At every Generate (the first take in all conditions and every whole-track take in C2), the creator's words and
+feeling are fused with the video analysis, and in C2 with the previous script, into one script by the language
+model (`/compose`). The creator reads and may edit it before the music is made. This step is the same in C1, C2
+and C3, so it does not separate the conditions; the log records the words, the script and whether it was edited.
 
 ## Video analysis
 
