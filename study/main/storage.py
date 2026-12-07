@@ -1,0 +1,312 @@
+"""Study state only. The music editor and its backend remain independent."""
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import random
+import re
+import threading
+import time
+import uuid
+
+
+class StudyError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def require(ok, message, status=400):
+    if not ok:
+        raise StudyError(message, status)
+
+
+def rating(value, allow_na=False):
+    return (type(value) is int and 1 <= value <= 7) or value == 'unknown' or (allow_na and value == 'na')
+
+
+def short_text(value):
+    return isinstance(value, str) and 0 < len(value.strip()) <= 2000
+
+
+class Store:
+    def __init__(self, root, protocol, editor_version, preview=False):
+        self.root = Path(root)
+        self.protocol = copy.deepcopy(protocol)
+        self.editor_version = editor_version
+        self.preview = preview
+        self.lock = threading.RLock()
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.manifest = self.root / 'study.json'
+        if self.manifest.exists():
+            saved = json.loads(self.manifest.read_text())
+            require(saved['protocol'] == protocol and saved['editorVersion'] == editor_version
+                    and saved['preview'] == preview,
+                    '실험 설정 또는 편집기가 변경되었습니다. 기존 실험을 유지하거나 새 저장 폴더로 실행하세요.')
+        else:
+            self.write(self.manifest, {'protocol': protocol, 'editorVersion': editor_version,
+                                       'preview': preview, 'createdAt': time.time()})
+
+    def write(self, path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix('.tmp')
+        with tmp.open('w') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+
+    def path(self, role, ident):
+        require(role in ('participant', 'listener') and re.fullmatch(r'[PL][0-9]{2,4}', ident), '잘못된 번호입니다.')
+        return self.root / role / (ident + '.json')
+
+    def get(self, role, ident):
+        path = self.path(role, ident)
+        require(path.exists(), '참여 링크를 확인해 주세요.', 404)
+        return json.loads(path.read_text())
+
+    def all(self, role):
+        with self.lock:
+            return [json.loads(p.read_text()) for p in sorted((self.root / role).glob('*.json'))]
+
+    def audit(self, event, participant, **details):
+        with self.lock:
+            with (self.root / 'events.jsonl').open('a') as f:
+                f.write(json.dumps({'at': time.time(), 'event': event, 'participant': participant, **details}, ensure_ascii=False) + '\n')
+                f.flush()
+
+    def monitor(self, role, ident, data=None):
+        self.path(role, ident)
+        path = self.root / 'monitor' / (ident + '.json')
+        with self.lock:
+            value = json.loads(path.read_text()) if path.exists() else {}
+            if data is not None:
+                value.update(data)
+                self.write(path, value)
+            return value
+
+    def replay(self, s, body):
+        request_id = body.get('requestId')
+        if request_id is None:
+            return False
+        require(isinstance(request_id, str) and re.fullmatch(r'[a-f0-9-]{32,36}', request_id), '저장 요청을 확인해 주세요.')
+        digest = hashlib.sha256(json.dumps([body.get('action'), body.get('data', {})], sort_keys=True).encode()).hexdigest()
+        for receipt in s.get('receipts', []):
+            if receipt['id'] == request_id:
+                require(receipt['digest'] == digest, '다른 내용의 저장 요청입니다.', 409)
+                return True
+        return False
+
+    def receipt(self, s, body):
+        if body.get('requestId'):
+            digest = hashlib.sha256(json.dumps([body.get('action'), body.get('data', {})], sort_keys=True).encode()).hexdigest()
+            s['receipts'] = (s.get('receipts', []) + [{'id': body['requestId'], 'digest': digest}])[-24:]
+
+    def create_participant(self, ident, group):
+        with self.lock:
+            require(re.fullmatch(r'P[0-9]{2,4}', ident), 'P01과 같은 번호를 입력해 주세요.')
+            require(type(group) is int and 1 <= group <= len(self.protocol['groups']), '그룹을 확인해 주세요.')
+            require(not self.path('participant', ident).exists(), '이미 발급된 번호입니다.', 409)
+            trials = []
+            for condition, clip in self.protocol['groups'][group - 1]:
+                trials.append({'condition': condition, 'clip': clip, 'versions': [], 'snapshot': {},
+                               'startedAt': None,
+                               'revisionStartedAt': None, 'deadline': None, 'final': None,
+                               'intentions': {}, 'ratings': {}, 'draft': {}, 'initialHeard': False})
+            s = {'id': ident, 'group': group, 'step': 'consent', 'trialIndex': 0, 'trials': trials,
+                 'revision': 0, 'createdAt': time.time(), 'updatedAt': time.time(),
+                 'preview': self.preview, 'editorVersion': self.editor_version,
+                 'protocolVersion': self.protocol['version'], 'finalSurvey': {},
+                 'guide': {'startedAt': None, 'completedAt': None}}
+            self.write(self.path('participant', ident), s)
+            return s
+
+    def artifact(self, ident, trial, version):
+        require(re.fullmatch(r'P[0-9]{2,4}', ident) and type(trial) is int and 0 <= trial < 3
+                and re.fullmatch(r'v[1-9][0-9]{0,3}', version), '잘못된 결과물입니다.')
+        return self.root / 'audio' / ident / str(trial) / (version + '.f32')
+
+    def save_audio(self, ident, trial, version, body):
+        with self.lock:
+            s = self.get('participant', ident)
+            require(s['step'] == 'task' and s['trialIndex'] == trial, '현재 과제에만 저장할 수 있습니다.', 409)
+            expected = self.protocol['clips'][s['trials'][trial]['clip']]['seconds'] * 44100 * 4
+            require(len(body) == expected, '음원 길이가 영상과 다릅니다.')
+            p = self.artifact(ident, trial, version)
+            if p.exists():
+                require(hashlib.sha256(p.read_bytes()).digest() == hashlib.sha256(body).digest(),
+                        '이미 저장한 음악 버전을 덮어쓸 수 없습니다.', 409)
+                return
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix('.tmp')
+            with tmp.open('wb') as f:
+                f.write(body)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, p)
+
+    def update_participant(self, ident, body):
+        with self.lock:
+            s = self.get('participant', ident)
+            if self.replay(s, body):
+                return s
+            require(body.get('revision') == s['revision'], '다른 창에서 진행 상태가 바뀌었습니다. 새로고침해 주세요.', 409)
+            action, data = body.get('action'), body.get('data', {})
+            require(isinstance(data, dict), '응답 형식을 확인해 주세요.')
+            t = s['trials'][s['trialIndex']]
+            step = s['step']
+            if action == 'consent':
+                require(step == 'consent' and data.get('agree') is True, '참여 동의를 확인해 주세요.')
+                s.update(step='guide', consentAt=time.time())
+                s['guide']['startedAt'] = time.time()
+            elif action == 'guide_done':
+                require(step == 'guide' and data.get('acknowledged') is True, '사용법 안내를 확인해 주세요.', 409)
+                s['guide']['completedAt'] = time.time()
+                s['step'] = 'intro'
+            elif action == 'start':
+                require(step == 'intro' and s['guide']['completedAt'] is not None, '과제 안내를 확인해 주세요.', 409)
+                t['startedAt'] = time.time()
+                s['step'] = 'task'
+            elif action == 'checkpoint':
+                require(step == 'task', '진행 중인 과제가 아닙니다.', 409)
+                versions = data.get('versions', [])
+                require(isinstance(versions, list) and len(versions) <= 500, '버전 기록을 확인해 주세요.')
+                old_ids = [v['id'] for v in t['versions']]
+                require([v.get('id') for v in versions[:len(old_ids)]] == old_ids,
+                        '저장된 버전이 누락되었습니다. 새로고침해 주세요.', 409)
+                require(versions[:len(old_ids)] == t['versions'], '저장된 버전 기록은 변경할 수 없습니다.', 409)
+                require(isinstance(data.get('snapshot', {}), dict), '작업 상태를 확인해 주세요.')
+                for i, v in enumerate(versions):
+                    require(v.get('id') == 'v' + str(i + 1), '버전 순서를 확인해 주세요.')
+                    require(v.get('parent') is None or (type(v['parent']) is int and 0 <= v['parent'] < i),
+                            '버전 연결을 확인해 주세요.')
+                    require(self.artifact(ident, s['trialIndex'], v['id']).exists(), '음원을 먼저 저장해 주세요.')
+                require(t['condition'] != 'C1' or len(versions) <= 1, '한 번 생성 조건에서는 결과가 하나입니다.')
+                t['versions'] = versions
+                t['snapshot'] = data.get('snapshot', {})
+                t['initialHeard'] = t['initialHeard'] or bool(data.get('initialHeard'))
+                t['lastSavedAt'] = time.time()
+            elif action == 'revision_start':
+                require(step == 'task' and t['condition'] in ('C2', 'C3') and t['versions'],
+                        '최초 음악을 생성한 뒤 수정 시간을 시작해 주세요.')
+                require(not t['snapshot'].get('busy'), '진행 중인 작업이 끝난 뒤 수정 시간을 시작해 주세요.')
+                require(t['deadline'] is None, '수정 시간이 이미 시작되었습니다.', 409)
+                t['revisionStartedAt'] = time.time()
+                t['deadline'] = time.time() + self.protocol['revisionSeconds']
+            elif action == 'finish':
+                require(step == 'task', '진행 중인 과제가 아닙니다.', 409)
+                chosen = data.get('version')
+                require(chosen in [v['id'] for v in t['versions']], '저장된 음악 버전을 선택해 주세요.')
+                require(not t['snapshot'].get('busy'), '진행 중인 작업이 끝난 뒤 선택해 주세요.')
+                t.update(final=chosen, endedAt=time.time(), resultId=uuid.uuid4().hex,
+                         overrunSeconds=max(0, time.time() - t['deadline']) if t['deadline'] else 0)
+                s['step'] = 'intent'
+            elif action == 'draft':
+                require(step in ('intent', 'ratings', 'final'), '현재 화면에서는 응답을 저장할 수 없습니다.')
+                if step == 'final':
+                    s['finalDraft'] = data
+                    s['finalDraftSavedAt'] = time.time()
+                else:
+                    t['draft'][step] = data
+                    t.setdefault('draftSavedAt', {})[step] = time.time()
+            elif action == 'intent':
+                require(step == 'intent' and all(short_text(data.get(k)) for k in ('I1', 'I2')),
+                        '두 문항에 한 문장씩 적어 주세요.')
+                t['intentions'] = {k: data[k].strip() for k in ('I1', 'I2')}
+                s['step'] = 'ratings'
+            elif action == 'ratings':
+                require(step == 'ratings' and all(rating(data.get('P' + str(i)), i == 2) for i in range(1, 7)),
+                        '여섯 문항에 응답해 주세요.')
+                t['ratings'] = {k: data[k] for k, _ in self.protocol['ratings']}
+                if s['trialIndex'] < 2:
+                    s['trialIndex'] += 1
+                    s['step'] = 'intro'
+                else:
+                    s['step'] = 'final'
+            elif action == 'final':
+                require(step == 'final' and data.get('F1') in dict(self.protocol['preference'])
+                        and short_text(data.get('F2')), '선호 방식과 이유를 적어 주세요.')
+                s.update(finalSurvey={'F1': data['F1'], 'F2': data['F2'].strip()}, step='done', completedAt=time.time())
+            else:
+                raise StudyError('지원하지 않는 동작입니다.')
+            s.update(revision=s['revision'] + 1, updatedAt=time.time())
+            self.receipt(s, body)
+            self.write(self.path('participant', ident), s)
+            self.audit(action, ident, step=s['step'], trial=s['trialIndex'], revision=s['revision'], versions=len(t['versions']))
+            return s
+
+    def results(self, complete_only=False):
+        rows = []
+        for s in self.all('participant'):
+            if complete_only and s['step'] != 'done':
+                continue
+            for i, t in enumerate(s['trials']):
+                if t['final']:
+                    rows.append({'participant': s['id'], 'group': s['group'], 'trial': i, **t})
+        return rows
+
+    def result(self, result_id):
+        result = next((r for r in self.results() if r['resultId'] == result_id), None)
+        require(result is not None, '결과물을 찾을 수 없습니다.', 404)
+        return result
+
+    def create_listener(self, ident):
+        with self.lock:
+            require(re.fullmatch(r'L[0-9]{2,4}', ident), 'L01과 같은 번호를 입력해 주세요.')
+            require(not self.path('listener', ident).exists(), '이미 발급된 번호입니다.', 409)
+            order = [r['resultId'] for r in self.results(complete_only=True)]
+            require(order, '제작을 모두 마친 참가자의 결과물이 필요합니다.')
+            random.SystemRandom().shuffle(order)
+            s = {'id': ident, 'order': order, 'index': 0, 'step': 'consent', 'ratings': {},
+                 'createdAt': time.time(), 'updatedAt': time.time(), 'revision': 0,
+                 'preview': self.preview, 'protocolVersion': self.protocol['version']}
+            self.write(self.path('listener', ident), s)
+            return s
+
+    def listener_view(self, s):
+        # Do not send maker/condition/intent or the other results before E1 is locked.
+        out = {k: s[k] for k in ('id', 'index', 'step', 'revision', 'preview')}
+        out['count'] = len(s['order'])
+        if s['step'] in ('e1', 'e2'):
+            result_id = s['order'][s['index']]
+            out['resultId'] = result_id
+            if s['step'] == 'e2':
+                out['intentions'] = self.result(result_id)['intentions']
+        return out
+
+    def update_listener(self, ident, body):
+        with self.lock:
+            s = self.get('listener', ident)
+            if self.replay(s, body):
+                return self.listener_view(s)
+            require(body.get('revision') == s['revision'], '다른 창에서 응답이 바뀌었습니다. 새로고침해 주세요.', 409)
+            action, data = body.get('action'), body.get('data', {})
+            if action == 'consent':
+                require(s['step'] == 'consent' and data.get('agree') is True, '참여 동의를 확인해 주세요.')
+                s.update(step='e1', consentAt=time.time())
+            elif action in ('e1', 'e2'):
+                require(s['step'] == action and rating(data.get('value'), action == 'e2'), '응답 순서와 점수를 확인해 주세요.', 409)
+                result_id = s['order'][s['index']]
+                entry = s['ratings'].setdefault(result_id, {})
+                if action == 'e1':
+                    require(data.get('heard') is True or (data.get('playbackError') is True and data['value'] == 'unknown'),
+                            '영상과 음악을 끝까지 시청해 주세요.')
+                    require('E1' not in entry, '확정한 E1 응답은 변경할 수 없습니다.', 409)
+                    entry.update(E1=data['value'], E1At=time.time(), playbackError=bool(data.get('playbackError')))
+                    s['step'] = 'e2'
+                else:
+                    entry.update(E2=data['value'], E2At=time.time())
+                    s['index'] += 1
+                    s['step'] = ('done' if s['index'] == len(s['order']) else
+                                 'break' if s['index'] % self.protocol['listenerBlockSize'] == 0 else 'e1')
+            elif action == 'continue':
+                require(s['step'] == 'break', '진행 순서를 확인해 주세요.')
+                s['step'] = 'e1'
+            else:
+                raise StudyError('지원하지 않는 동작입니다.')
+            s.update(revision=s['revision'] + 1, updatedAt=time.time())
+            self.receipt(s, body)
+            self.write(self.path('listener', ident), s)
+            self.audit(action, ident, step=s['step'], index=s['index'], revision=s['revision'])
+            return self.listener_view(s)
