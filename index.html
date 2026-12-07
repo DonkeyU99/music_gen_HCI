@@ -58,6 +58,13 @@ section.on{display:flex}
 .chips button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .round{width:30px;height:30px;border-radius:50%;padding:0;background:var(--accent);border-color:var(--accent);color:#fff;font-size:11px}
 .slider{margin-top:12px}
+.req{display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:12.5px}
+.req:empty{display:none}
+.req .w{color:var(--warn)}
+.req .i{color:var(--muted)}
+.req button{padding:4px 10px;font-size:12.5px}
+.rate{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}
+.rate button{padding:2px 9px;font-size:12.5px;min-width:30px}
 .slider .hd{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600}
 .slider .hd span{color:var(--accent);font-weight:600}
 .slider input{width:100%;accent-color:var(--accent);margin:6px 0 0}
@@ -153,6 +160,7 @@ section.on{display:flex}
         <div class="chips" id="seedChips"></div>
         <div class="row" style="margin-top:10px"><button id="suggestBtn" class="soft">✨ Turn into prompts for my clip</button>
           <span class="muted" id="suggestNote"></span></div>
+        <div class="req" id="seedReq"></div>
         <ul id="sugg" class="sugg"></ul>
         <div id="promptBox" class="reveal">
           <div class="lbl">Prompt for v1 <span style="font-weight:400">(edit it if you like)</span></div>
@@ -188,19 +196,20 @@ section.on{display:flex}
         <h3 id="editTitle">Change a part</h3>
         <div class="range"><button class="pill" id="rangePill"></button><button class="pill" id="wholeBtn">Whole clip</button>
           <button class="link" id="clearSel">Clear</button></div>
-        <textarea id="instr" rows="2" style="margin-top:10px" placeholder="What should change here?"></textarea>
-        <div class="chips" id="editChips"></div>
-        <div class="row" style="margin-top:8px"><button class="link" id="editSuggestBtn">✨ Ideas for this part</button><span class="muted" id="editSuggestNote"></span></div>
-        <ul id="editSugg" class="sugg"></ul>
         <div class="slider">
           <div class="hd">How much to change <span id="changeVal"></span></div>
           <input type="range" id="change" min="0" max="100" value="50">
           <div class="ends"><span>A little</span><span>A lot</span></div>
         </div>
+        <textarea id="instr" rows="2" style="margin-top:10px" placeholder="What should change here?"></textarea>
+        <div class="req" id="reqNote"></div>
+        <div class="chips" id="editChips"></div>
+        <div class="row" style="margin-top:8px"><button class="link" id="editSuggestBtn">✨ Ideas for this part</button><span class="muted" id="editSuggestNote"></span></div>
+        <ul id="editSugg" class="sugg"></ul>
         <div class="slider">
-          <div class="hd">How it comes in <span id="abruptVal"></span></div>
+          <div class="hd">Edges: how the new part joins the music around it <span id="abruptVal"></span></div>
           <input type="range" id="abrupt" min="0" max="100" value="0">
-          <div class="ends"><span>Blend in</span><span>Cut in</span></div>
+          <div class="ends"><span>Smooth join</span><span>Sharp switch</span></div>
         </div>
         <button id="edit" class="dark" style="width:100%;margin-top:16px"></button>
       </div>
@@ -365,7 +374,7 @@ async function render(score) {
 
 const fadeFor = abrupt => .005 + .295 * (1 - abrupt);  // seconds: 300 ms 'blend in' .. 5 ms 'switch at the edges' (still click-free)
 const changeWord = c => c < .34 ? 'a little' : c < .67 ? 'some' : 'a lot';
-const joinWord = a => a < .34 ? 'blend in' : a < .67 ? 'quick blend' : 'switch at the edges';
+const joinWord = a => a < .34 ? 'smooth join' : a < .67 ? 'quicker join' : 'sharp switch';
 function splice(oldBuf, newBuf, s, e, fade = .03) {
   const out = new AudioBuffer({length: oldBuf.length, sampleRate: oldBuf.sampleRate, numberOfChannels: 1});
   const o = out.getChannelData(0), a = oldBuf.getChannelData(0), b = newBuf.getChannelData(0);
@@ -423,12 +432,13 @@ const serverBackend = {
     return {buffer: await toMono(await r.arrayBuffer(), Math.round(dur * SR)), score: null,
             desc: hum ? `${r.headers.get('X-Model')}: from the hum, follow ${Math.round(follow * 100)}%` : r.headers.get('X-Model')};
   },
-  async edit({base, range: [s, e], instruction, abrupt = 0, change = .5, role = null}) {
+  async edit({base, range: [s, e], instruction, abrupt = 0, change = .5, role = null, style = null}) {
     // the model only sees the prompt: the instruction leads (the seed's words used to win when they disagreed),
-    // the seed description follows for style. A picked "contrast" idea keeps only the seed's tempo and key:
-    // its instruments and arc would undo the contrast
+    // then the style the range keeps so it joins the track: genre, instruments, tempo and key (`style` from /augment).
+    // Not the whole seed: its energy, times and scene describe the whole track and contradicted the request ("loud
+    // horns ... soft dynamics ... from 16 s"). A picked "contrast" idea keeps only the tempo and key.
     const seed = S.versions[0].prompt, keep = (seed.match(/\d{2,3}\s*bpm|\b[A-G]#? (?:major|minor)\b|\b(?:major|minor) key\b/gi) || []).join(', ');
-    const prompt = role === 'contrast' ? `${instruction}.${keep ? ` ${keep}.` : ''}` : `${instruction}. In the style of: ${seed}`;
+    const prompt = role === 'contrast' ? `${instruction}.${keep ? ` ${keep}.` : ''}` : `${instruction}. In the style of: ${style || seed}`;
     const r = await call('/edit?' + new URLSearchParams({prompt, start: s, end: e, abrupt, change}), {method: 'POST', body: wavBlob(base.buffer)});
     const gen = await toMono(await r.arrayBuffer(), base.buffer.length);
     // keep everything outside the range sample-identical, whatever the model did to it
@@ -510,7 +520,7 @@ function download(blob, name) {
 // ---------------------------------------------------------------------------
 // Playback (music from an AudioBuffer, video kept in step with it)
 // ---------------------------------------------------------------------------
-const vid = $('video'); let actx, src, startedAt, endAt, hasVideo = false, loopSpan = null;
+const vid = $('video'); let actx, src, startedAt, endAt, hasVideo = false, loopSpan = null, playBuf = null, lastCt = -1, lastMove = 0, stalls = 0;
 vid.preload = 'auto';
 vid.onplay = () => { if (!S.playing) log('clip_play', {from: +vid.currentTime.toFixed(1)}); };  // the clip alone, without music
 function stop() {
@@ -520,16 +530,32 @@ function stop() {
 function startSrc(buf, from, to) {
   if (src) { try { src.stop(); } catch {} }
   src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination); src.start(0, from, to - from);
-  startedAt = actx.currentTime - from; endAt = to;
+  startedAt = actx.currentTime - from; endAt = to; playBuf = buf; lastCt = -1; lastMove = performance.now();
   if (hasVideo) { vid.currentTime = from; vid.play().catch(() => {}); }
 }
+function newAudio() {   // one AudioContext; its state changes are logged (a suspended context plays nothing)
+  const c = new AudioContext(); c.onstatechange = () => log('audio_state', {state: c.state}); return c;
+}
 function play(buf, from, to = buf.duration, id = cur().id, loop = false) {
-  stop(); actx ||= new AudioContext(); actx.resume();
+  stop(); actx ||= newAudio(); actx.resume().catch(() => {}); stalls = 0;
   startSrc(buf, from, to); S.playing = true; S.playId = id; loopSpan = loop ? [buf, from, to] : null;
   log('play', {version: id, from, to, loop}); ui(); requestAnimationFrame(tick);
 }
+// If the audio clock stops moving while playing (a suspended or broken AudioContext), start a new one at the same
+// position; after three tries in a row, stop and say so instead of showing a frozen playhead (P21, formative study 1).
+function watchdog() {
+  const now = performance.now();
+  if (actx.currentTime !== lastCt) { lastCt = actx.currentTime; lastMove = now; return false; }
+  if (now - lastMove < 1500) return false;
+  log('audio_stall', {state: actx.state, pos: +S.pos.toFixed(2), version: S.playId, tries: ++stalls});
+  if (stalls > 3) { stop(); S.err = 'The browser stopped the sound. Click Play again; if it stays silent, reload the page (your versions are kept in the log).'; toast(); return true; }
+  const old = actx; actx = newAudio(); old.close().catch(() => {}); src = null;
+  actx.resume().catch(() => {}); startSrc(playBuf, clamp(S.pos, 0, endAt - .05), endAt);
+  return false;
+}
 function tick() {
   if (!S.playing) return;
+  if (watchdog()) return;
   S.pos = actx.currentTime - startedAt;
   if (S.pos >= endAt - .01) {
     if (loopSpan) { startSrc(...loopSpan); S.pos = loopSpan[1]; }   // the selection loops until stopped; logged once
@@ -747,11 +773,14 @@ $('edit').onclick = async () => {
     const r = await run('edit', async () => {
       // ground the creator's words in the facts of this range (docs/video_to_prompt.md, stage D); the words stay verbatim
       const g = S.analysis ? await ground(range, words, role) : null;
-      return {...await backend.edit({base, range, instruction: g ? g.instruction : words, abrupt, change, role}), grounded: g};
+      return {...await backend.edit({base, range, instruction: g ? g.instruction : words, style: g && g.style, abrupt, change, role}), grounded: g};
     }, `Regenerating ${span(range)} → ${nextId()} (usually 10–40 s)`);
+    const again = repeats(base, range, instruction).map(x => x.id), check = CHECKS[instruction];
     addVersion({parent: S.view, kind: 'edit', prompt: instruction, range, abrupt, change, desc: r.desc, score: r.score, buffer: r.buffer, label: `${fmt(range[0])}–${fmt(range[1])}`, grounded: r.grounded});
     S.screen = 'version';
-    log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, change, role, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source});
+    log('edit', {version: cur().id, parent: base.id, range, instruction, abrupt, change, role, augmented: r.grounded && r.grounded.instruction, augmentSource: r.grounded && r.grounded.source,
+                 style: r.grounded && r.grounded.style, check: check ? {cannot: check.cannot.map(n => n.kind), whole: check.whole.map(n => n.kind)} : null,
+                 repeatOf: again.length ? again : undefined});
   } catch (e) { fail(e); }
   ui();
 };
@@ -765,8 +794,16 @@ function reset() { stop(); S.versions = []; S.view = -1; S.sel = null; S.pos = 0
 $('playBtn').onclick = () => S.playing ? stop() : play(cur().buffer, S.pos >= S.dur - .1 ? 0 : S.pos);
 $('rangeBtn').onclick = () => loopSpan ? stop() : play(cur().buffer, S.sel[0], S.sel[1], cur().id, true);
 const abSpan = v => v.diff.segs.length ? [Math.max(0, v.diff.segs[0][0] - 1), Math.min(S.dur, v.diff.segs.at(-1)[1] + 1)] : [0, S.dur];
-$('listenA').onclick = () => { const v = cur(), p = S.versions[v.parent]; S.playId === p.id ? stop() : play(p.buffer, ...abSpan(v), p.id); };
-$('listenB').onclick = () => { const v = cur(); S.playId === v.id ? stop() : play(v.buffer, ...abSpan(v), v.id); };
+// A/B: while one plays, the other button switches to it at the same moment; clicking the playing one stops it (P23)
+function listen(x, other) {
+  const v = cur(), [a, b] = abSpan(v);
+  if (S.playId === x.id) return stop();
+  const at = S.playing && S.playId === other.id && S.pos >= a && S.pos < b - .2 ? S.pos : a;
+  if (at !== a) log('compare_switch', {to: x.id, at: +at.toFixed(2)});
+  play(x.buffer, at, b, x.id);
+}
+$('listenA').onclick = () => { const v = cur(); listen(S.versions[v.parent], v); };
+$('listenB').onclick = () => { const v = cur(); listen(v, S.versions[v.parent]); };
 $('clearSel').onclick = () => { S.sel = null; ui(); };
 $('wholeBtn').onclick = () => { S.sel = [0, S.dur]; log('select', {range: S.sel, how: 'whole'}); ui(); };
 $('rangePill').onclick = () => { if (S.sel) seek(S.sel[0]); };
@@ -785,7 +822,7 @@ const clipBase = () => (S.clipName || 'noclip').replace(/\.[^.]+$/, '');
 function exportLog() {
   download(new Blob([JSON.stringify({
     participant: $('pid').value, condition: S.cond, clip: S.clipName, accepted: S.accepted, sessionMs: Date.now() - S.t0, waitingMs: S.waitMs, backend: modelName || 'mock',
-    versions: S.versions.map(({id, parent, kind, prompt, promptAuto, words, feeling, scriptSource, scriptEdited, range, abrupt, change, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, promptAuto, words, feeling, scriptSource, scriptEdited, range, abrupt, change, hum, follow, desc, label, changedFrac: diff.frac,
+    versions: S.versions.map(({id, parent, kind, prompt, promptAuto, words, feeling, scriptSource, scriptEdited, range, abrupt, change, rating, hum, follow, desc, label, diff, grounded}) => ({id, parent: parent == null ? null : S.versions[parent].id, kind, prompt, promptAuto, words, feeling, scriptSource, scriptEdited, range, abrupt, change, rating, hum, follow, desc, label, changedFrac: diff.frac,
       augmented: grounded ? grounded.instruction : undefined, augmentSource: grounded ? grounded.source : undefined})),
     analysis: S.analysis ? {spec: {...S.analysis.spec, fused: undefined}, vlm: S.analysis.vlm, low: S.analysis.low} : null,
     hum: S.humFeatures,
@@ -847,6 +884,78 @@ async function ground(range, instruction, role = null) {
     return await (await call('/augment', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec, clip_id: S.analysis.clip_id}, range, instruction, role, seed_prompt: S.versions[0].prompt})})).json();
   } catch (e) { return null; }
 }
+// ---------------------------------------------------------------------------
+// Request check and edit hints (formative study 1, docs/formative_results_1.md). People asked for things the music
+// model cannot do (screams, sound effects, a 120 Hz boost, silence, a beat on every step, a new tempo) and repeated
+// the same request 2 to 5 times. While they type, the server sorts the words (/classify_edit: rules, no model) into
+// requests the model cannot do (with something it can do instead) and requests that belong to the whole track.
+// ---------------------------------------------------------------------------
+const KO = t => /[가-힣]/.test(t || '');
+const CHECKS = {};   // text -> its /classify_edit result
+let reqTimer = null, reqPending = '';
+function checkText(text, where) {
+  if (!text || !canAnalyze || CHECKS[text] || reqPending === text) return;
+  clearTimeout(reqTimer); reqPending = text;
+  reqTimer = setTimeout(async () => {
+    try {
+      const r = CHECKS[text] = await (await call('/classify_edit', {method: 'POST', body: JSON.stringify({instruction: text})})).json();
+      if (r.cannot.length || r.whole.length) log('request_check', {where, text, cannot: r.cannot.map(n => n.kind), whole: r.whole.map(n => n.kind)});
+      ui();
+    } catch {} finally { if (reqPending === text) reqPending = ''; }
+  }, 400);
+}
+const checkRequest = () => checkText($('instr').value.trim(), 'edit');
+const seedText = () => [$('prompt').value, $('intent').value].map(x => x.trim()).filter(Boolean).join('. ');
+// The seed words (every condition, every whole-track take): only what the model cannot do, with what it can do instead
+function renderSeedReq() {
+  const box = $('seedReq'), text = seedText(), c = CHECKS[text], ko = KO(text); box.textContent = '';
+  if (!$('prompt').disabled) checkText(text, 'seed');
+  for (const n of c ? c.cannot : []) box.append(el('div', 'w', `⚠ ${ko ? n.ko : n.en} ${ko ? '대신' : 'Instead, try'}: ${n.instead}`));
+}
+// Earlier model edits of (mostly) the same part with (mostly) the same words, on the way to version v
+// Words every request may have (fit, well, make, 잘, 어울리게, 하기): they say nothing about what to change, so they do not count
+const FILLER = new Set(('a an the it its this that here there part bit please more less make add put some just again now with and to of in on at for me ' +
+  'fit fits well better nicely good sound music way like ' +
+  '좀 더 조금 많이 여기 여기서 이 부분 구간 해줘 해주세요 넣어줘 넣어 추가 추가해줘 소리 느낌 ' +
+  '잘 하기 하게 해 해서 어울리게 어울리도록 어울리는 맞게 맞도록 좋게 같이 음악 느낌으로').split(' '));
+const wordSet = t => new Set(t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => (w.length > 1 || KO(w)) && !FILLER.has(w)));
+function similar(a, b) {   // half or more of the shorter request's content words appear in the other
+  const A = wordSet(a), B = wordSet(b); if (!A.size || !B.size) return a.trim() === b.trim();
+  let n = 0; for (const w of A) if (B.has(w)) n++; return n >= 1 && n / Math.min(A.size, B.size) >= .5;
+}
+const overlaps = ([a, b], [c, d]) => Math.min(b, d) - Math.max(a, c) > .5 * Math.min(b - a, d - c);
+const repeats = (v, range, text) => !text ? [] : chainOf(v).filter(x => x.kind === 'edit' && x.prompt && overlaps(x.range, range) && similar(x.prompt, text));
+function renderReq(canEdit) {
+  const box = $('reqNote'), text = $('instr').value.trim(), v = cur(); box.textContent = '';
+  const c = CHECKS[text], ko = KO(text);
+  for (const n of c ? [...c.cannot, ...c.whole] : []) {
+    const cannot = c.cannot.includes(n), line = el('div', cannot ? 'w' : 'i', `${cannot ? '⚠' : 'ℹ'} ${ko ? n.ko : n.en} `);
+    const b = el('button', 'link', `${ko ? '대신' : 'Instead'}: ${n.instead}`); b.disabled = !canEdit;
+    b.onclick = () => { log('use_instead', {kind: n.kind, from: text, to: n.instead}); $('instr').value = n.instead; checkRequest(); ui(); };
+    line.append(b); box.append(line);
+  }
+  const again = v && S.sel && text ? repeats(v, S.sel, text) : [];
+  if (again.length) {
+    const low = +$('change').value < CHANGE_HINT, line = el('div', 'w', ko ? `↻ 이 구간에 비슷한 요청을 했어요 (${again.map(x => x.id).join(', ')}). ` : `↻ You asked for this here before (${again.map(x => x.id).join(', ')}). `);
+    line.append(low ? (ko ? '위의 "How much to change"를 올려 보세요.' : 'Try raising How much to change above.')
+                    : (ko ? '모델이 못 하는 요청일 수 있어요. 다른 말로 써 보세요.' : 'The model may not be able to do this: try other words.'));
+    box.append(line);
+  }
+}
+// The repeat line suggests raising How much to change while it is below this (formative study 1: "the range changed
+// the way I wanted" 3.3/7, requests repeated 2-5 times; the slider was understood, 5.9/7, but seen late by P24)
+const CHANGE_HINT = 80;
+function rateRow(v) {   // per turn: did the change do what was asked (1 not at all .. 5 exactly); C2 and C3 alike
+  const row = el('div', 'rate'); row.append(el('span', '', 'Did it do what you asked?'));
+  for (let k = 1; k <= 5; k++) {
+    const b = el('button', v.rating === k ? 'on' : '', String(k)); b.disabled = S.busy;
+    b.onclick = () => { v.rating = k; log('edit_rating', {version: v.id, rating: k, kind: v.kind}); ui(); };
+    row.append(b);
+  }
+  row.append(el('span', '', '1 not at all · 5 exactly'));
+  return row;
+}
+
 async function makeThumbs(url) {
   const tok = ++S.thumbTok, v = document.createElement('video'); v.muted = true; v.src = url; S.thumbs = [];
   await new Promise(r => v.onloadeddata = r);
@@ -913,7 +1022,8 @@ function renderChips(box, list, field, where) {
     el.append(b);
   }
 }
-$('prompt').oninput = $('instr').oninput = $('intent').oninput = () => ui();
+$('prompt').oninput = $('intent').oninput = () => ui();
+$('instr').oninput = () => { checkRequest(); ui(); };
 
 addEventListener('keydown', e => {
   if (e.code === 'Space' && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName) && cur() && S.screen !== 'seed') { e.preventDefault(); $('playBtn').click(); }
@@ -954,6 +1064,7 @@ function ui() {
   $('suggestBtn').disabled = !canSuggest || !canSeed || !hasVideo || !$('intent').value.trim();
   $('suggestNote').textContent = S.suggestErr || (hasVideo && canSuggest && !$('intent').value.trim() ? 'Type a feeling first' : '');
   renderSugg();
+  renderSeedReq();
   $('promptBox').hidden = S.chosen < 0 && !$('prompt').value.trim();   // appears once a suggestion is picked
   const genView = c !== 'C2' && has;
   // the script stays only while the words it was written from stay; changing them asks for a new one
@@ -1000,10 +1111,12 @@ function renderVersion(v, canEdit) {
     $('listenA').className = S.playId === par.id ? 'on' : ''; $('listenB').className = S.playId === v.id ? 'on' : '';
   }
   renderChanged(v, par);
+  if (S.cond === 'C3' && v.kind === 'edit') $('changed').append(rateRow(v));
   // the edit card (C3); C1/C2 get a short card instead: C2 regenerates from the Seed screen, C1 is one take
   $('editCard').hidden = S.cond !== 'C3'; $('otherCard').hidden = S.cond === 'C3';
   if (S.cond !== 'C3') {
     $('changed2').replaceChildren(...$('changed').cloneNode(true).childNodes);
+    if (v.kind === 'regenerate') $('changed2').append(rateRow(v));
     $('otherText').textContent = S.cond === 'C2' ? 'To change the music, edit the description and make the whole track again.' : 'This condition makes one take.';
     $('toSeed').hidden = S.cond !== 'C2'; $('toSeed').disabled = S.busy;
   }
@@ -1019,6 +1132,8 @@ function renderVersion(v, canEdit) {
   $('editSuggestBtn').disabled = !canEdit || !selOk || !S.analysis || !$('instr').value.trim();
   $('editSuggestNote').textContent = S.editSuggestErr || (S.analysisNote && !S.analysis ? 'after the clip analysis' : canEdit && selOk && S.analysis && !$('instr').value.trim() ? 'Type what should change first' : '');
   renderEditSugg();
+  if (canEdit) checkRequest();
+  renderReq(canEdit);
   $('abruptVal').textContent = joinWord($('abrupt').value / 100); $('changeVal').textContent = changeWord($('change').value / 100);
   $('edit').disabled = !canEdit || !selOk;
   $('edit').textContent = selOk ? `Regenerate ${whole ? 'whole clip' : span(sel)} → ${nextId()}` : 'Pick a part first';

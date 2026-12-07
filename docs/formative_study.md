@@ -1,5 +1,8 @@
 # Formative study: does the energy wording fit, and where do people want to edit?
 
+> Results of the first run (2026-12-04 and 12-05, 8 people) and what changed because of them:
+> [formative_results_1.md](formative_results_1.md).
+
 A short, moderated listening study with about 8 people, run before the main study that compares C1 (one-shot),
 C2 (iterative, full regeneration) and C3 (timeline range editing). It answers four questions the main study
 depends on.
