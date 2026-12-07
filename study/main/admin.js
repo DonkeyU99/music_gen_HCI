@@ -1,7 +1,7 @@
 import {translate} from './i18n.js';
 import {ctx,$,el,page,json,button,setError,timeLeft,conditionName,setText} from './common.js';
 
-const steps={consent:'입장 전',guide:'사용법 안내',intro:'과제 안내',task:'음악 작업',intent:'의도 기록',ratings:'과제 평가',final:'전체 평가',done:'완료',e1:'어울림 평가',e2:'의도 평가',break:'휴식'};
+const steps={consent:'입장 전',guide:'공통 사용법',intro:'과제 안내',condition_guide:'과제 사용법',task:'음악 작업',intent:'의도 기록',ratings:'과제 평가',final:'전체 평가',done:'완료',e1:'어울림 평가',e2:'의도 평가',break:'휴식'};
 let refreshTimer,latest=null;
 function copyLink(url){
   const value=new URL(url,location.origin).href;

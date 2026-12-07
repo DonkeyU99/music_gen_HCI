@@ -29,7 +29,8 @@ class StudyStateTests(unittest.TestCase):
         s = self.store.create_participant('P01', group)
         s = self.update(s, 'consent', {'agree': True})
         s = self.update(s, 'guide_done', {'acknowledged': True})
-        return self.update(s, 'start')
+        s = self.update(s, 'condition_guide')
+        return self.update(s, 'start', {'acknowledged': True})
 
     def checkpoint(self, s, heard=True):
         self.store.save_audio(s['id'], s['trialIndex'], 'v1', bytes(25 * 44100 * 4))
@@ -44,10 +45,11 @@ class StudyStateTests(unittest.TestCase):
             s = self.update(s, 'intent', {'I1': '차분함', 'I2': '변화 의도 없음'})
             s = self.update(s, 'ratings', {f'P{n}': 'na' if n == 2 else 5 for n in range(1, 7)})
             if i < 2:
-                s = self.update(s, 'start')
+                s = self.update(s, 'condition_guide')
+                s = self.update(s, 'start', {'acknowledged': True})
         return self.update(s, 'final', {'F1': 'C3', 'F2': '원하는 구간을 고칠 수 있음'})
 
-    def test_one_guide_then_all_three_tasks_in_every_assignment(self):
+    def test_common_and_assigned_condition_guides_before_all_tasks(self):
         for group, assignment in enumerate(PROTOCOL['groups'], 1):
             s = self.store.create_participant(f'P{group:02}', group)
             s = self.update(s, 'consent', {'agree': True})
@@ -67,8 +69,18 @@ class StudyStateTests(unittest.TestCase):
                         self.update(s, 'guide_done', {'acknowledged': True})
                     with self.assertRaises(StudyError):
                         self.update(s, 'practice_start')
-                    s = self.update(s, 'start')
+                    with self.assertRaises(StudyError):
+                        self.update(s, 'start', {'acknowledged': True})
+                    s = self.update(s, 'condition_guide')
+                    self.assertEqual(s['step'], 'condition_guide')
+                    self.assertIsNotNone(s['trials'][index]['guideStartedAt'])
+                    self.assertIsNone(s['trials'][index]['startedAt'])
+                    self.assertIsNone(s['trials'][index]['guideCompletedAt'])
+                    with self.assertRaises(StudyError):
+                        self.update(s, 'start')
+                    s = self.update(s, 'start', {'acknowledged': True})
                     self.assertEqual(s['step'], 'task')
+                    self.assertIsNotNone(s['trials'][index]['guideCompletedAt'])
                     self.assertEqual(s['trials'][index]['versions'], [])
                     self.assertIsNone(s['trials'][index]['deadline'])
                     s = self.update(self.checkpoint(s), 'finish', {'version': 'v1'})
@@ -92,9 +104,20 @@ class StudyStateTests(unittest.TestCase):
         self.assertEqual(s['guide'], {'startedAt': 1000, 'completedAt': 5000})
         self.assertIsNone(s['trials'][0]['startedAt'])
         self.assertIsNone(s['trials'][0]['deadline'])
+        with patch('study.main.storage.time.time', return_value=5500):
+            s = self.update(s, 'condition_guide')
+        for action in ('revision_start', 'checkpoint', 'finish'):
+            with self.assertRaises(StudyError):
+                self.update(s, action)
+        with self.assertRaises(StudyError):
+            self.store.save_audio('P01', 0, 'v1', bytes(25 * 44100 * 4))
+        s = Store(self.tmp.name, PROTOCOL, 'editor-test', True).get('participant', 'P01')
+        self.assertEqual(s['step'], 'condition_guide')
+        self.assertEqual(s['trials'][0]['guideStartedAt'], 5500)
         with patch('study.main.storage.time.time', return_value=6000):
-            s = self.update(s, 'start')
+            s = self.update(s, 'start', {'acknowledged': True})
         t = s['trials'][0]
+        self.assertEqual(t['guideCompletedAt'], 6000)
         self.assertEqual(t['startedAt'], 6000)
         self.assertIsNone(t['revisionStartedAt'])
         self.assertIsNone(t['deadline'])
@@ -305,7 +328,18 @@ class StudyHTTPTests(unittest.TestCase):
                 urllib.request.urlopen(req)
             self.assertEqual(error.exception.code, 409)
         s = store.update_participant('P01', {'revision': s['revision'], 'action': 'guide_done', 'data': {'acknowledged': True}})
-        store.update_participant('P01', {'revision': s['revision'], 'action': 'start'})
+        s = store.update_participant('P01', {'revision': s['revision'], 'action': 'condition_guide'})
+        with self.get('/health', token) as response:
+            self.assertTrue(json.load(response)['studyGuide'])
+        with self.get('/editor/?guide=1', token) as response:
+            self.assertIn(b'editor-bridge.js', response.read())
+        for route in PROXY_POST:
+            req = urllib.request.Request(self.base + route, data=b'{}', headers={
+                'Authorization': 'Bearer ' + token, 'X-Study-Trial': '0', 'X-Study-Phase': 'guide'})
+            with self.subTest(condition_guide_route=route), self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(req)
+            self.assertEqual(error.exception.code, 409)
+        store.update_participant('P01', {'revision': s['revision'], 'action': 'start', 'data': {'acknowledged': True}})
         with self.assertRaises(urllib.error.HTTPError) as error:
             self.get('/editor/?guide=1', token)
         self.assertEqual(error.exception.code, 409)
@@ -322,7 +356,8 @@ class StudyHTTPTests(unittest.TestCase):
             return store.update_participant(ident, {'revision': s['revision'], 'action': action, 'data': data or {}})
         update('consent', {'agree': True})
         update('guide_done', {'acknowledged': True})
-        update('start')
+        update('condition_guide')
+        update('start', {'acknowledged': True})
         store.save_audio(ident, 0, 'v1', bytes(25 * 44100 * 4))
         update('checkpoint', {'versions': [{'id': 'v1', 'parent': None}], 'initialHeard': True, 'snapshot': {'busy': False}})
         return update

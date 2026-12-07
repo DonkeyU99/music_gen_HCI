@@ -111,7 +111,7 @@ class Store:
             trials = []
             for condition, clip in self.protocol['groups'][group - 1]:
                 trials.append({'condition': condition, 'clip': clip, 'versions': [], 'snapshot': {},
-                               'startedAt': None,
+                               'startedAt': None, 'guideStartedAt': None, 'guideCompletedAt': None,
                                'revisionStartedAt': None, 'deadline': None, 'final': None,
                                'intentions': {}, 'ratings': {}, 'draft': {}, 'initialHeard': False})
             s = {'id': ident, 'group': group, 'step': 'consent', 'trialIndex': 0, 'trials': trials,
@@ -164,8 +164,19 @@ class Store:
                 require(step == 'guide' and data.get('acknowledged') is True, '사용법 안내를 확인해 주세요.', 409)
                 s['guide']['completedAt'] = time.time()
                 s['step'] = 'intro'
+            elif action == 'condition_guide':
+                require(step == 'intro' and s['guide']['completedAt'] is not None
+                        and t['condition'] in self.protocol.get('conditionGuides', {}), '과제 안내를 확인해 주세요.', 409)
+                t['guideStartedAt'] = time.time()
+                s['step'] = 'condition_guide'
             elif action == 'start':
-                require(step == 'intro' and s['guide']['completedAt'] is not None, '과제 안내를 확인해 주세요.', 409)
+                guided = bool(self.protocol.get('conditionGuides'))
+                require(step == ('condition_guide' if guided else 'intro') and s['guide']['completedAt'] is not None,
+                        '과제 안내를 확인해 주세요.', 409)
+                if guided:
+                    require(data.get('acknowledged') is True and t.get('guideStartedAt') is not None,
+                            '이번 과제의 사용법을 확인해 주세요.', 409)
+                    t['guideCompletedAt'] = time.time()
                 t['startedAt'] = time.time()
                 s['step'] = 'task'
             elif action == 'checkpoint':

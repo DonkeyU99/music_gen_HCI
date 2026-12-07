@@ -355,8 +355,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == 'GET' and p == '/editor/':
             role, ident = self.auth()
             s = store.get(role, ident)
-            require(role == 'participant' and s['step'] in ('task', 'guide'), '현재 편집기를 열 수 없습니다.', 409)
-            require((self.query.get('guide') == ['1']) == (s['step'] == 'guide'), '현재 안내 또는 과제를 다시 열어 주세요.', 409)
+            require(role == 'participant' and s['step'] in ('task', 'guide', 'condition_guide'), '현재 편집기를 열 수 없습니다.', 409)
+            require((self.query.get('guide') == ['1']) == (s['step'] in ('guide', 'condition_guide')), '현재 안내 또는 과제를 다시 열어 주세요.', 409)
             # Inject only when serving the study route; the shared index.html stays untouched.
             html = app.editor.decode()
             require('</head>' in html and '</body>' in html, '편집기 연결을 점검해야 합니다.', 503)
@@ -373,7 +373,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({'clips': []})
         if method == 'GET' and p == '/health':
             role, ident = self.auth()
-            if role == 'participant' and store.get(role, ident)['step'] == 'guide':
+            if role == 'participant' and store.get(role, ident)['step'] in ('guide', 'condition_guide'):
                 return self.json({'model': None, 'analyze': False, 'suggest': False, 'studyGuide': True})
             if app.preview:
                 if app.preview_templates:
@@ -581,7 +581,7 @@ class Handler(BaseHTTPRequestHandler):
                     z.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2))
                 return self.send(200, out.getvalue(), 'application/zip', headers)
             if path == 'participants.csv':
-                cols = ['participant', 'group', 'order', 'condition', 'clip', 'resultId', 'final', 'startedAt',
+                cols = ['participant', 'group', 'order', 'condition', 'clip', 'resultId', 'final', 'guideStartedAt', 'guideCompletedAt', 'startedAt',
                         'revisionStartedAt', 'deadline', 'endedAt', 'overrunSeconds', 'versions', 'I1', 'I2']
                 cols += [x[0] for x in app.protocol['ratings']] + ['F1', 'F2', 'preview', 'editorVersion', 'protocolVersion']
                 rows = []

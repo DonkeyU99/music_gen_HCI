@@ -128,7 +128,7 @@
       stop=function(){observeListening();listening=null;originalStop();};
       play=function(...args){originalPlay(...args);if(S.playId==='v1')listening={from:args[1]||0,to:args[2]||S.dur,at:actx.currentTime};};
     }
-    if(data.guide){guide=(await import('/assets/editor-guide.js')).setupGuide();guide.show(data.guideStep);}
+    if(data.guide){guide=(await import('/assets/editor-guide.js')).setupGuide({condition:data.guideCondition,onNavigate:step=>send('guide_navigate',{step})});guide.show(data.guideStep);}
     else if(!data.preview){
       recovery=(await import('/assets/editor-recovery.js')).setupRecovery(saveBeforeOperation);
       const originalAdd=addVersion;addVersion=function(v){recovery.added(v);return originalAdd(v);};

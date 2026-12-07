@@ -1,9 +1,9 @@
 import {ctx,$,el,page,button,act,queue,mutate,request,setError,progress,scale,wireForm,draftValues,submit,status,saved,media,timeLeft,now,presence,conditionName,setText} from './common.js';
 import {getLanguage,onLanguageChange} from './i18n.js';
 
-let frame=null, timer=null, autosave=null, ready=false, pending=new Map(), serial=0, state={}, guide=false,guideIndex=0,guideMoving=false;
+let frame=null, timer=null, autosave=null, ready=false, pending=new Map(), serial=0, state={}, guide=false,guideIndex=0,guideMoving=false,guideRendered=-1;
 export function cleanupParticipant() {
-  clearInterval(timer);clearInterval(autosave);frame=null;ready=false;state={};guideIndex=0;guideMoving=false;ctx.editorBusy=false;
+  clearInterval(timer);clearInterval(autosave);frame=null;ready=false;state={};guideIndex=0;guideMoving=false;guideRendered=-1;ctx.editorBusy=false;
   for(const request of pending.values()){clearTimeout(request.timeout);request.reject(new Error('화면이 바뀌었습니다.'));}
   pending.clear();
 }
@@ -16,6 +16,7 @@ function rpc(type,data={}) {
   });
 }
 function currentTrial(){return ctx.session.trials[ctx.session.trialIndex];}
+function guideSteps(){return ctx.session.step==='condition_guide'?ctx.protocol.conditionGuides[currentTrial().condition]:ctx.protocol.guide;}
 function revisionIntro(condition){
   return `“수정 시작”을 누른 뒤 10분 동안 ${condition==='C2'?'음악 전체를 횟수 제한 없이 다시 만들':'원하는 구간을 횟수 제한 없이 수정할'} 수 있어요. 생성 대기도 포함됩니다.`;
 }
@@ -40,9 +41,9 @@ async function finish(version) {
   } catch(e){post('release');setError(e,e.status===409?null:async()=>{await checkpoint();await act('finish',{version});});saved('저장 실패 · 다시 시도해 주세요');}
 }
 async function moveGuide(delta) {
-  const next=guideIndex+delta;if(guideMoving||!ready||next<0||next>=ctx.protocol.guide.length)return;
+  const next=guideIndex+delta;if(guideMoving||!ready||next<0||next>=guideSteps().length)return;
   guideMoving=true;hud();
-  try{await rpc('guide_step',{step:ctx.protocol.guide[next].id});guideIndex=next;}
+  try{await rpc('guide_step',{step:guideSteps()[next].id});guideIndex=next;}
   finally{guideMoving=false;hud();}
 }
 window.addEventListener('message',e=>{
@@ -51,7 +52,8 @@ window.addEventListener('message',e=>{
   if(m.type==='bridge_ready') {
     post('init',{token:ctx.token,trialIndex:ctx.session.trialIndex,trial:currentTrial(),
       clip:guide?'guide.mp4':ctx.protocol.clips[currentTrial().clip].file,
-      guide,guideStep:ctx.protocol.guide[guideIndex].id,language:getLanguage(),preview:ctx.preview,serverOffset:ctx.offset,operation:ctx.operation});
+      guide,guideStep:guide?guideSteps()[guideIndex].id:null,guideCondition:ctx.session.step==='condition_guide'?currentTrial().condition:null,
+      language:getLanguage(),preview:ctx.preview,serverOffset:ctx.offset,operation:ctx.operation});
   } else if(m.type==='ready') {
     ready=true;state=m.state||{};ctx.operation=null;hud();
   } else if(m.type==='state') {
@@ -60,6 +62,9 @@ window.addEventListener('message',e=>{
     else if(!m.state.error&&!m.state.blocked&&ctx.issue==='editor'){ctx.issue=null;setError(null);}
     state=m.state;ctx.editorBusy=state.busy;hud();
     if(!guide&&(newVersion||heard||busyChanged||ratingChanged))checkpoint().catch(saveError);
+  } else if(m.type==='guide_navigate'&&guide) {
+    const next=guideSteps().findIndex(step=>step.id===m.step);
+    if(next>=0)moveGuide(next-guideIndex).catch(setError);
   } else if(m.type==='reply') {
     const p=pending.get(m.id);if(p){clearTimeout(p.timeout);pending.delete(m.id);m.error?p.reject(new Error(m.error)):p.resolve(m.data);}
   } else if(m.type==='checkpoint_request') {
@@ -79,13 +84,17 @@ function editor(isGuide=false) {
 }
 function hud() {
   if(guide) {
-    const step=ctx.protocol.guide[guideIndex],last=guideIndex===ctx.protocol.guide.length-1;
-    setText($('guideCount'),`사용법 안내 ${guideIndex+1} / ${ctx.protocol.guide.length}`);
-    setText($('guideTitle'),step.title);setText($('guideText'),step.description);
+    const steps=guideSteps(),step=steps[guideIndex],last=guideIndex===steps.length-1,conditionGuide=ctx.session.step==='condition_guide';
+    setText($('guideCount'),`${conditionGuide?'과제 사용법':'공통 사용법'} ${guideIndex+1} / ${steps.length}`);
+    setText($('guideTitle'),step.title);
+    setText($('guideHint'),['range','edit'].includes(step.id)?'예시 화면에서 직접 구간을 선택해 볼 수 있습니다. 안내 시간은 본 과제의 10분에 포함되지 않습니다.':
+      ['seed','suggest','script'].includes(step.id)?'아래 버튼을 눌러 준비된 예시를 확인하거나 ‘다음’으로 넘겨 주세요. 실제 음악 생성이나 과제 시간은 시작되지 않습니다.':'지금은 예시 화면입니다. 강조된 위치를 확인하고 다음으로 넘겨 주세요. 안내 시간은 10분에 포함되지 않습니다.');
+    if(guideRendered!==guideIndex){$('guideInstructions').replaceChildren(...(step.instructions||[step.description]).map(text=>el('li',{text})));guideRendered=guideIndex;}
     $('guidePrevious').disabled=!ready||guideMoving||guideIndex===0;
     $('guideNext').disabled=!ready||guideMoving;$('guideNext').hidden=last;
     $('guideDone').disabled=!ready||guideMoving;$('guideDone').hidden=!last;
-    $('guideExampleFinish').hidden=!last;
+    $('guideExampleFinish').hidden=!['finish','once','choose'].includes(step.id);
+    $('guideExampleRevision').hidden=step.id!=='revision';
     $('guideLoading').hidden=ready;
     return;
   }
@@ -141,17 +150,21 @@ export function renderParticipant() {
           el('li',{text:'원하지 않으면 언제든 참여를 중단할 수 있어요. 문의는 초대 메시지를 보낸 연구자에게 해 주세요.'})),
         el('label',{class:'check'},check,'위 내용을 읽었고 연구 참여에 동의합니다.'),el('div',{class:'actions'},start)),
       el('p',{class:'footer-note',text:'세 과제 중 두 과제에는 각각 최대 10분의 수정 시간이 있습니다. 사용법 안내, 최초 음악 생성·청취, 설문 시간이 추가됩니다.'}));
-  } else if(s.step==='guide') {
+  } else if(s.step==='guide'||s.step==='condition_guide') {
     $('app').className='task guide-page';
+    const conditionGuide=s.step==='condition_guide';
     const previous=button('이전',()=>moveGuide(-1),false);previous.id='guidePrevious';
     const next=button('다음',()=>moveGuide(1));next.id='guideNext';
-    const done=button('안내를 마치고 첫 과제로',()=>act('guide_done',{acknowledged:true}));done.id='guideDone';
+    const done=button(conditionGuide?'안내 마치고 과제 시작':'공통 안내 마치기',()=>act(conditionGuide?'start':'guide_done',{acknowledged:true}));done.id='guideDone';
     page(el('section',{class:'guide-bar'},
+      conditionGuide?el('p',{class:'guide-context',text:`과제 ${s.trialIndex+1}/3 · ${conditionName(t.condition)}`}):null,
       el('div',{class:'row between'},el('span',{id:'guideCount',class:'eyebrow'}),
+        el('button',{id:'guideExampleRevision',text:'수정 시작',disabled:true,class:'guide-example-finish'},
+          el('span',{class:'guide-example-label',text:'수정 시작 버튼 예시'})),
         el('button',{id:'guideExampleFinish',text:'이 음악으로 완료',disabled:true,class:'guide-example-finish'},
           el('span',{class:'guide-example-label',text:'완료 버튼 예시'}))),
-      el('h1',{id:'guideTitle'}),el('p',{id:'guideText','aria-live':'polite'}),
-      el('div',{class:'row between'},el('span',{class:'hint',text:'예시 화면의 강조된 위치를 확인해 주세요. 안내 시간은 본 과제의 10분에 포함되지 않습니다.'}),
+      el('h1',{id:'guideTitle'}),el('ol',{id:'guideInstructions',class:'guide-instructions','aria-live':'polite'}),
+      el('div',{class:'row between'},el('span',{id:'guideHint',class:'hint'}),
         el('div',{class:'row'},previous,next,done))),
       el('p',{id:'guideLoading',class:'loading',text:'편집기 안내를 준비하고 있어요…'}),editor(true));hud();
   } else if(s.step==='intro') {
@@ -159,8 +172,8 @@ export function renderParticipant() {
       el('section',{class:'card'},el('span',{class:'pill',text:'25초 영상'}),
         el('video',{class:'media',src:'/clips/'+p.clips[t.clip].file,controls:true,muted:true,preload:'metadata'}),
         el('p',{class:'hint',text:'음악을 만들 영상입니다. 원본 소리가 없는 것이 정상이에요.'}),
-        el('p',{class:'hint',text:t.condition==='C1'?'음악을 한 번만 생성하고 평가합니다. 수정 단계는 없습니다.':`첫 음악을 만든 뒤 ${revisionIntro(t.condition)} ${revisionEndNotice}`}),
-        el('div',{class:'actions'},status(),button('이 과제 시작하기',()=>act('start')))));
+        el('p',{class:'hint',text:p.conditionGuides?'다음 화면에서 이번 방식의 사용법을 확인합니다. 아직 과제는 시작되지 않았어요.':t.condition==='C1'?'음악을 한 번만 생성하고 평가합니다. 수정 단계는 없습니다.':`첫 음악을 만든 뒤 ${revisionIntro(t.condition)} ${revisionEndNotice}`}),
+        el('div',{class:'actions'},status(),button(p.conditionGuides?'이 과제 사용법 보기':'이 과제 시작하기',()=>act(p.conditionGuides?'condition_guide':'start')))));
   } else if(s.step==='task') {
     $('app').className='task';
     const start=button('수정 시작',async()=>{await checkpoint();await act('revision_start',{},false);post('permissions',{trial:currentTrial(),serverOffset:ctx.offset});hud();});start.id='revisionStart';start.disabled=true;

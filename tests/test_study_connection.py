@@ -84,7 +84,8 @@ class StudyConnectionTests(unittest.TestCase):
         self.app.store.create_participant('P01', 2)
         self.app.store.update_participant('P01', {'revision': 0, 'action': 'consent', 'data': {'agree': True}})
         self.app.store.update_participant('P01', {'revision': 1, 'action': 'guide_done', 'data': {'acknowledged': True}})
-        self.app.store.update_participant('P01', {'revision': 2, 'action': 'start'})
+        self.app.store.update_participant('P01', {'revision': 2, 'action': 'condition_guide'})
+        self.app.store.update_participant('P01', {'revision': 3, 'action': 'start', 'data': {'acknowledged': True}})
         self.http = self.start(type('StudyHandler', (Handler,), {'app': self.app}))
         self.base = f'http://127.0.0.1:{self.http.server_port}'
 
