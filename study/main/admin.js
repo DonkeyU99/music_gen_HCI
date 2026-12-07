@@ -1,4 +1,5 @@
-import {ctx,$,el,page,json,button,setError,timeLeft,conditionName} from './common.js';
+import {translate} from './i18n.js';
+import {ctx,$,el,page,json,button,setError,timeLeft,conditionName,setText} from './common.js';
 
 const steps={consent:'입장 전',guide:'사용법 안내',intro:'과제 안내',task:'음악 작업',intent:'의도 기록',ratings:'과제 평가',final:'전체 평가',done:'완료',e1:'어울림 평가',e2:'의도 평가',break:'휴식'};
 let refreshTimer,latest=null;
@@ -20,7 +21,7 @@ export async function renderAdmin(){
   const counts=leastUsed(overview.participants);group.value=String(counts.indexOf(Math.min(...counts))+1);
   const pid=el('input',{type:'text',name:'id',placeholder:'P01',required:true,pattern:'P[0-9]{2,4}',value:nextId(overview.participants,'P')});
   const sequence=el('p',{class:'hint'});
-  group.onchange=()=>sequence.textContent=ctx.protocol.groups[Number(group.value)-1].map(([c,v])=>`${conditionName(c)} · ${ctx.protocol.clips[v].title}`).join(' → ');
+  group.onchange=()=>setText(sequence,ctx.protocol.groups[Number(group.value)-1].map(([c,v])=>`${conditionName(c)} · ${ctx.protocol.clips[v].title}`).join(' → '));
   group.onchange();
   const invite=el('form',{class:'admin-form'},el('label',{},'참가자 번호',pid),el('label',{},'배정 그룹',group),el('button',{type:'submit',class:'primary',text:'참가자 링크 만들기'}));
   invite.onsubmit=async e=>{
@@ -109,15 +110,15 @@ async function detail(id){
   const s={...data.session,monitor:data.monitor,operations:data.operations},box=$('participantDetail');
   const note=el('textarea',{value:s.monitor?.note||'',maxLength:2000,placeholder:'중단 이유, 특이 사항, 참가자 문의 등을 기록해 주세요.','aria-label':'연구자 메모'});
   const stamp=el('span',{class:'hint'});
-  const save=button('메모 저장',async()=>{await json(`/study/api/admin/participants/${id}/note`,{method:'POST',body:{note:note.value}});stamp.textContent='메모 저장 완료';await refresh();});
-  const clear=button('도움 요청 확인 완료',async()=>{await json(`/study/api/admin/participants/${id}/help-resolved`,{method:'POST',body:{}});await refresh();stamp.textContent='도움 요청을 확인한 것으로 기록했어요.';},false);
+  const save=button('메모 저장',async()=>{await json(`/study/api/admin/participants/${id}/note`,{method:'POST',body:{note:note.value}});setText(stamp,'메모 저장 완료');await refresh();});
+  const clear=button('도움 요청 확인 완료',async()=>{await json(`/study/api/admin/participants/${id}/help-resolved`,{method:'POST',body:{}});await refresh();setText(stamp,'도움 요청을 확인한 것으로 기록했어요.');},false);
   box.hidden=false;
   box.replaceChildren(el('div',{class:'row between'},el('h2',{text:`${id} · 그룹 ${s.group}`}),button('닫기',()=>{box.hidden=true;},false)),
     el('p',{},participantStatus(s)),el('div',{class:'row'},el('a',{href:`/study/api/admin/participants/${id}.json`,download:`${id}.json`,text:'이 참가자의 응답·로그 받기'}),clear),
     ...s.trials.map((t,i)=>el('details',{class:'trial-detail',open:i===s.trialIndex},
       el('summary',{text:`과제 ${i+1} · ${conditionName(t.condition)} · ${ctx.protocol.clips[t.clip].title} · ${t.final?'최종 '+t.final:'진행 전 / 진행 중'}`}),
       el('p',{class:'hint',text:`저장 버전 ${t.versions.length}개 · 의도 ${Object.keys(t.intentions).length}/2 · 평가 ${Object.keys(t.ratings).length}/6 · 대기 ${Math.round((t.snapshot.waitingMs||0)/1000)}초`}),
-      ...ctx.protocol.intentions.map(([k,title])=>el('p',{},el('strong',{text:title+' '}),t.intentions[k]||'아직 응답하지 않음')),
+      ...ctx.protocol.intentions.map(([k,title])=>el('p',{},el('strong',{text:title+' '}),t.intentions[k]?el('span',{text:t.intentions[k],translate:'no'}):'아직 응답하지 않음')),
       table(['평가 문항','응답'],ctx.protocol.ratings.map(([k,q])=>[q,String(t.ratings[k]??'—')])),
       Object.keys(t.snapshot.versionRatings||{}).length?table(['수정 버전','선택 평가 (1–5)'],Object.entries(t.snapshot.versionRatings).map(([version,rating])=>[version,String(rating)])):null,
       t.resultId?el('a',{href:`/study/media/${t.resultId}.mp4`,target:'_blank',rel:'noopener',text:'최종 영상·음악 재생'}):null,
@@ -135,7 +136,7 @@ async function detail(id){
 async function copyInvitation(){
   const url=$('inviteOutput').value;if(!url)throw Error('먼저 개인 링크를 발급하거나 링크 복사를 눌러 주세요.');
   const listener=url.includes('/listen/');
-  const message=`${listener?'영상과 음악을 듣고 어울림을 평가하는 연구':'짧은 영상 세 개에 음악을 만드는 연구'} 참여를 부탁드립니다.\n\n${url}\n\n소리가 나는 PC 브라우저와 이어폰·헤드폰을 준비해 주세요. 화면 안내에 따라 진행하면 결과와 응답은 자동 저장됩니다. 중간에 창을 닫았다면 같은 개인 링크로 이어갈 수 있습니다. 문제가 생기면 이 메시지에 답장해 주세요.`;
-  try{await navigator.clipboard.writeText(message);$('inviteCopyStatus').textContent='안내문을 복사했어요. 예약 시간과 연락 방법을 덧붙여 보내 주세요.';}
+  const message=translate(`${listener?'영상과 음악을 듣고 어울림을 평가하는 연구':'짧은 영상 세 개에 음악을 만드는 연구'} 참여를 부탁드립니다.\n\n${url}\n\n소리가 나는 PC 브라우저와 이어폰·헤드폰을 준비해 주세요. 화면 안내에 따라 진행하면 결과와 응답은 자동 저장됩니다. 중간에 창을 닫았다면 같은 개인 링크로 이어갈 수 있습니다. 문제가 생기면 이 메시지에 답장해 주세요.`);
+  try{await navigator.clipboard.writeText(message);setText($('inviteCopyStatus'),'안내문을 복사했어요. 예약 시간과 연락 방법을 덧붙여 보내 주세요.');}
   catch{const box=$('inviteCopyFallback');box.hidden=false;box.value=message;box.focus();box.select();}
 }

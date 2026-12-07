@@ -1,4 +1,4 @@
-import {ctx,el,page,button,act,scale,media,formValues,status,setError,submit} from './common.js';
+import {ctx,el,page,button,act,scale,media,formValues,status,setError,submit,setText} from './common.js';
 
 export function renderListener(){
   const s=ctx.session,p=ctx.protocol;
@@ -24,7 +24,7 @@ export function renderListener(){
   const question=scale(first?'E1':'E2',p.listenerRatings[first?'E1':'E2'],undefined,{na:!first,disabled:first});
   const hint=el('p',{class:'hint',text:first?'영상과 음악을 끝까지 시청하면 점수를 선택할 수 있어요.':'필요하면 영상을 다시 재생할 수 있어요.'});
   const next=submit(first?'어울림 평가 확정하고 의도 보기':'저장하고 다음 결과물로');next.disabled=first;
-  const unlock=()=>{heard=true;question.querySelectorAll('input').forEach(x=>x.disabled=false);next.disabled=false;hint.textContent='전체 시청 완료 · 점수를 선택해 주세요.';};
+  const unlock=()=>{heard=true;question.querySelectorAll('input').forEach(x=>x.disabled=false);next.disabled=false;setText(hint,'전체 시청 완료 · 점수를 선택해 주세요.');};
   const checkWatched=()=>{
     // Native played ranges count unique viewed intervals, including the last frame;
     // seeking to the end or replaying one short section cannot satisfy this check.
@@ -35,7 +35,7 @@ export function renderListener(){
   video.ontimeupdate=checkWatched;
   video.onended=checkWatched;
   video.onerror=()=>{
-    playbackError=true;hint.textContent='영상을 불러오지 못했습니다. 다시 시도하거나 ‘판단 불가’를 선택하고 연구자에게 알려 주세요.';
+    playbackError=true;setText(hint,'영상을 불러오지 못했습니다. 다시 시도하거나 ‘판단 불가’를 선택하고 연구자에게 알려 주세요.');
     question.querySelectorAll('input').forEach(x=>x.disabled=first&&x.value!=='unknown');next.disabled=false;
   };
   const form=el('form',{class:'card'},question,
@@ -49,6 +49,6 @@ export function renderListener(){
   page(el('div',{class:'eyebrow',text:`결과물 ${s.index+1} / ${s.count} · ${first?'1단계':'2단계'}`}),
     el('h1',{text:first?'영상과 음악의 어울림':'제작자가 원했던 변화'}),
     el('p',{class:'lead',text:first?'음악이 영상의 전체적인 분위기와 목적에 얼마나 어울리는지 평가해 주세요.':'확정한 전체 어울림 응답은 유지됩니다. 이제 제작자의 최종 의도를 읽고 답해 주세요.'}),
-    ...(!first?[el('div',{class:'intent-box'},el('h3',{text:'표현하려던 전체 분위기'}),el('p',{text:s.intentions.I1}),
-      el('h3',{text:'표현하려던 장면별 음악 변화'}),el('p',{text:s.intentions.I2}))]:[]),video,hint,form);
+    ...(!first?[el('div',{class:'intent-box'},el('h3',{text:'표현하려던 전체 분위기'}),el('p',{text:s.intentions.I1,translate:'no'}),
+      el('h3',{text:'표현하려던 장면별 음악 변화'}),el('p',{text:s.intentions.I2,translate:'no'}))]:[]),video,hint,form);
 }

@@ -212,7 +212,7 @@ class Store:
                     t.setdefault('draftSavedAt', {})[step] = time.time()
             elif action == 'intent':
                 require(step == 'intent' and all(short_text(data.get(k)) for k in ('I1', 'I2')),
-                        '두 문항에 한 문장씩 적어 주세요.')
+                        '두 문항에 간략히 적어 주세요.')
                 t['intentions'] = {k: data[k].strip() for k in ('I1', 'I2')}
                 s['step'] = 'ratings'
             elif action == 'ratings':

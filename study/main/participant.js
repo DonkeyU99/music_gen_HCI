@@ -1,4 +1,5 @@
-import {ctx,$,el,page,button,act,queue,mutate,request,setError,progress,scale,wireForm,draftValues,submit,status,saved,media,timeLeft,now,presence,conditionName} from './common.js';
+import {ctx,$,el,page,button,act,queue,mutate,request,setError,progress,scale,wireForm,draftValues,submit,status,saved,media,timeLeft,now,presence,conditionName,setText} from './common.js';
+import {getLanguage,onLanguageChange} from './i18n.js';
 
 let frame=null, timer=null, autosave=null, ready=false, pending=new Map(), serial=0, state={}, guide=false,guideIndex=0,guideMoving=false;
 export function cleanupParticipant() {
@@ -7,6 +8,7 @@ export function cleanupParticipant() {
   pending.clear();
 }
 function post(type,data={}) { frame?.contentWindow?.postMessage({channel:'music-study-v1',type,...data},location.origin); }
+onLanguageChange(language=>post('language',{language}));
 function rpc(type,data={}) {
   return new Promise((resolve,reject)=>{
     const id=++serial,timeout=setTimeout(()=>{pending.delete(id);reject(new Error('편집기 응답을 기다리고 있습니다. 다시 시도해 주세요.'));},20000);
@@ -49,7 +51,7 @@ window.addEventListener('message',e=>{
   if(m.type==='bridge_ready') {
     post('init',{token:ctx.token,trialIndex:ctx.session.trialIndex,trial:currentTrial(),
       clip:guide?'guide.mp4':ctx.protocol.clips[currentTrial().clip].file,
-      guide,guideStep:ctx.protocol.guide[guideIndex].id,preview:ctx.preview,serverOffset:ctx.offset,operation:ctx.operation});
+      guide,guideStep:ctx.protocol.guide[guideIndex].id,language:getLanguage(),preview:ctx.preview,serverOffset:ctx.offset,operation:ctx.operation});
   } else if(m.type==='ready') {
     ready=true;state=m.state||{};ctx.operation=null;hud();
   } else if(m.type==='state') {
@@ -78,8 +80,8 @@ function editor(isGuide=false) {
 function hud() {
   if(guide) {
     const step=ctx.protocol.guide[guideIndex],last=guideIndex===ctx.protocol.guide.length-1;
-    $('guideCount').textContent=`사용법 안내 ${guideIndex+1} / ${ctx.protocol.guide.length}`;
-    $('guideTitle').textContent=step.title;$('guideText').textContent=step.description;
+    setText($('guideCount'),`사용법 안내 ${guideIndex+1} / ${ctx.protocol.guide.length}`);
+    setText($('guideTitle'),step.title);setText($('guideText'),step.description);
     $('guidePrevious').disabled=!ready||guideMoving||guideIndex===0;
     $('guideNext').disabled=!ready||guideMoving;$('guideNext').hidden=last;
     $('guideDone').disabled=!ready||guideMoving;$('guideDone').hidden=!last;
@@ -90,11 +92,11 @@ function hud() {
   if(ctx.session?.step!=='task')return;
   const t=currentTrial(),deadline=t.deadline,expired=deadline&&now()>=deadline*1000;
   const clock=$('clock'),note=$('taskNote'),start=$('revisionStart'),finish=$('finishTask');
-  if(clock){clock.hidden=!deadline;clock.textContent=deadline?timeLeft(deadline):'';clock.classList.toggle('low',!!expired);}
+  if(clock){clock.hidden=!deadline;setText(clock,deadline?timeLeft(deadline):'');clock.classList.toggle('low',!!expired);}
   if(start){start.hidden=t.condition==='C1'||!!deadline;start.disabled=!ready||!state.versions||state.busy||state.blocked;}
   if(finish){finish.disabled=!ready||!state.versions||state.busy||state.blocked;
-    finish.textContent=state.view?`${state.view} 음악으로 완료`:'이 음악으로 완료';}
-  if(note)note.textContent=!ready?'편집기를 준비하고 있어요…':
+    setText(finish,state.view?`${state.view} 음악으로 완료`:'이 음악으로 완료');}
+  if(note)setText(note,!ready?'편집기를 준비하고 있어요…':
     ctx.connectOnly?'서버 연결 확인 중입니다. 음악 생성은 아직 사용할 수 없습니다.':
     state.blocked?'이전 생성 상태를 연구자가 확인해야 합니다. 초대 메시지로 연구자에게 연락해 주세요.':
     expired?(state.busy?'수정 시간이 끝났습니다. 진행 중인 작업을 마치면 최종 버전을 선택해 주세요.':'수정 시간이 끝났습니다. 버전을 비교해 듣고 최종 음악을 선택해 주세요.'):
@@ -102,7 +104,7 @@ function hud() {
     !state.versions?(t.condition==='C1'?'이번 과제는 음악을 한 번만 생성합니다. 원하는 느낌을 적고 첫 음악을 만들어 주세요.':'먼저 원하는 느낌을 적고 첫 음악을 만들어 주세요. 이후 “수정 시작”을 누르면 수정할 수 있어요.'):
     t.condition==='C1'?'음악을 들어보고 오른쪽 위의 완료 버튼을 눌러 주세요. 이번 과제에는 수정 단계가 없습니다.':
     !deadline?`${revisionIntro(t.condition)} ${revisionEndNotice}`:
-    `남은 시간 동안 ${t.condition==='C2'?'음악 전체를 횟수 제한 없이 다시 만들':'원하는 구간을 횟수 제한 없이 수정할'} 수 있어요. 생성 대기도 포함되며, 만족하면 언제든 완료할 수 있어요.`;
+    `남은 시간 동안 ${t.condition==='C2'?'음악 전체를 횟수 제한 없이 다시 만들':'원하는 구간을 횟수 제한 없이 수정할'} 수 있어요. 생성 대기도 포함되며, 만족하면 언제든 완료할 수 있어요.`);
 }
 function top(title,description) {
   return [progress(ctx.session.trialIndex),el('div',{class:'eyebrow',text:`과제 ${ctx.session.trialIndex+1} / 3`}),

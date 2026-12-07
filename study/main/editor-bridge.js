@@ -4,7 +4,7 @@
 (() => {
   const CHANNEL='music-study-v1';
   let config=null,initializing=false,initialized=false,committing=false,heard=false,listening=null,heardRanges=[];
-  let known=new Set(),lastState='',originalUI,originalRun,offset=0,guide=null,recovery=null;
+  let known=new Set(),lastState='',originalUI,originalRun,offset=0,guide=null,recovery=null,locale=null;
   const parentSaves=new Map();let saveSerial=0;
   function saveBeforeOperation(){
     return new Promise((resolve,reject)=>{const id=++saveSerial;
@@ -45,7 +45,7 @@
     }
     if(guide){guide.enforce();return;}
     if($('projName'))$('projName').hidden=true;
-    if($('clipName'))$('clipName').textContent=S.clipName?`${Math.round(S.dur)}초 영상`:'';
+    if($('clipName'))locale.setText($('clipName'),S.clipName?`${Math.round(S.dur)}초 영상`:'');
     if(!canModify()){
       for(const id of ['gen','edit','editSuggestBtn','toSeed','wholeBtn','instr','abrupt','change'])if($(id))$(id).disabled=true;
     }
@@ -78,6 +78,14 @@
   }
   async function init(data){
     if(initializing||initialized)return;initializing=true;config=data;offset=data.serverOffset||0;
+    locale=await import('/assets/i18n.js');locale.setLanguage(data.language||'ko',{persist:false});
+    const originalToast=toast;
+    toast=function(){
+      const message=S.err,label=S.busyLabel;
+      try{S.err=locale.translate(message);S.busyLabel=locale.translate(label);originalToast();}
+      finally{S.err=message;S.busyLabel=label;}
+    };
+    locale.onLanguageChange(()=>{toast();enforce();});
     if(typeof S!=='object'||typeof ui!=='function'||typeof addVersion!=='function'||!$('videoFile')?.onchange)throw Error('편집기 연결 규격이 바뀌었습니다. 연구자에게 알려 주세요.');
     for(let i=0;i<100&&!window.__studyHealth;i++)await new Promise(r=>setTimeout(r,100));
     if(!window.__studyHealth||window.__studyHealth.error||(!data.guide&&!data.preview&&!window.__studyHealth.model))throw Error('음악 서버를 확인하지 못했습니다. 연구자에게 알려 주세요.');
@@ -134,6 +142,7 @@
     const m=e.data;
     try{
       if(m.type==='init')await init(m);
+      else if(m.type==='language'&&locale)locale.setLanguage(m.language,{persist:false});
       else if(m.type==='checkpoint_complete'){
         const p=parentSaves.get(m.id);if(p){clearTimeout(p.timer);parentSaves.delete(m.id);m.error?p.reject(Error(m.error)):p.resolve();}
       }

@@ -1,3 +1,5 @@
+import {localizedText,setText,setTextAttribute,pruneTranslations} from './i18n.js';
+export {setText} from './i18n.js';
 export const ctx = {protocol:null, session:null, token:'', preview:false, offset:0, render:null, renderId:0};
 export const $ = id => document.getElementById(id);
 export const conditionName = id => id==='C1'?'한 번만 생성':ctx.protocol.conditions[id].name;
@@ -5,14 +7,16 @@ export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
   for (const [key,value] of Object.entries(attrs)) {
     if (key === 'class') n.className = value;
-    else if (key === 'text') n.textContent = value;
+    else if (key === 'text') n.append(attrs.translate==='no'?document.createTextNode(String(value)):localizedText(value));
+    else if (key === 'translate') n.setAttribute(key,value);
+    else if (['title','placeholder','aria-label'].includes(key)) setTextAttribute(n,key,value);
     else if (key.startsWith('aria-')) n.setAttribute(key,value);
     else n[key] = value;
   }
-  for (const child of children.flat(Infinity)) if (child != null) n.append(child);
+  for (const child of children.flat(Infinity)) if (child != null) n.append(typeof child==='string'&&attrs.translate!=='no'?localizedText(child):child);
   return n;
 }
-export function page(...nodes) { $('app').replaceChildren(...nodes.filter(n=>n!=null)); }
+export function page(...nodes) { $('app').replaceChildren(...nodes.filter(n=>n!=null));pruneTranslations(); }
 export function setError(e,retry=null) {
   const box = $('error');
   box.hidden = !e;
@@ -60,7 +64,7 @@ export function act(action,data={},render=true) {
   return queue(async()=>{ saved('저장 중…'); await mutate(action,data); saved('저장 완료'); if(render) ctx.render(); });
 }
 export function saved(text) {
-  const node=$('saveStatus');if(node)node.textContent=text;
+  const node=$('saveStatus');if(node)setText(node,text);
   ctx.dirty=text!=='저장 완료';
   if(text==='저장 완료'&&ctx.issue==='save'){ctx.issue=null;setError(null);}
 }

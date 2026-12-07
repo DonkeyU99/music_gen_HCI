@@ -1,3 +1,4 @@
+import {setText,translate,onLanguageChange} from './i18n.js';
 // A guided example inside the shared editor. No model requests or study results.
 export function setupGuide() {
   const targets={seed:['#seedView .card','#gen'],play:['#verView .vcol'],
@@ -8,8 +9,8 @@ export function setupGuide() {
   document.head.append(style);
   function note(id,title,text){
     const box=document.createElement('div');box.id=id;box.className='study-guide-note';
-    const heading=document.createElement('strong');heading.textContent=title;
-    const body=document.createElement('span');body.textContent=text;box.append(heading,body);return box;
+    const heading=document.createElement('strong');setText(heading,title);
+    const body=document.createElement('span');setText(body,text);box.append(heading,body);return box;
   }
   $('suggestBtn').closest('.row').after(note('studyGuideSuggest','Turn into prompts for my clip 버튼 · 추천 받기 (선택)',
     '바로 위 버튼을 누르면 입력한 느낌에 맞는 음악 설명 후보를 추천합니다. 추천 없이 다음 단계로 넘어가도 됩니다.'));
@@ -33,16 +34,22 @@ export function setupGuide() {
   addVersion({parent:null,kind:'generate',prompt:'차분하고 따뜻한 음악',desc:'안내용 예시',score:null,buffer:first,label:'example'});
   addVersion({parent:0,kind:'edit',prompt:'이 부분을 조금 더 밝게',range:[1,3],desc:'구간 수정 예시',score:null,buffer:second,label:'example edit'});
   const versions=S.versions.slice();
+  function exampleCopy(){
+    $('intent').value=translate('차분하고 따뜻한 음악');$('instr').value=translate('이 부분을 조금 더 밝게');
+    versions[0].prompt=translate('차분하고 따뜻한 음악');versions[0].desc=translate('안내용 예시');
+    versions[1].prompt=translate('이 부분을 조금 더 밝게');versions[1].desc=translate('구간 수정 예시');
+  }
+  onLanguageChange(()=>{exampleCopy();ui();enforce();});
   function enforce(){
     for(const node of document.querySelectorAll('button,input,select,textarea')){
       const playback=['playBtn','listenA','listenB'].includes(node.id);
       const version=step==='choose'&&node.parentElement?.id==='steps'&&/^v[12]$/.test(node.textContent);
       node.disabled=!(playback||version);
     }
-    $('projName').textContent='· 사용법 안내 예시';
-    $('analysis').textContent='';
+    setText($('projName'),'· 사용법 안내 예시');
+    setText($('analysis'),'');
     $('seedNext').hidden=true;
-    if(step==='seed')$('gen').textContent='Write the script →';
+    if(step==='seed')setText($('gen'),'Write the script →');
     // Timeline selection is shown by the guide, not used as a practice task.
     $('tl').style.pointerEvents='none';
   }
@@ -52,7 +59,7 @@ export function setupGuide() {
     S.versions=step==='seed'?[]:step==='choose'?versions.slice():versions.slice(0,1);
     S.view=step==='choose'?1:0;S.screen=step==='seed'?'seed':'version';S.pos=0;
     S.sel=step==='range'?[1,3]:null;
-    $('intent').value='차분하고 따뜻한 음악';$('instr').value='이 부분을 조금 더 밝게';
+    exampleCopy();
     ui();enforce();
     document.querySelectorAll('.study-guide-target').forEach(n=>n.classList.remove('study-guide-target'));
     const nodes=targets[step].map(selector=>document.querySelector(selector));
