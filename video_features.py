@@ -78,7 +78,7 @@ CUES = {"happy": "high register, detached staccato playing",
 # ------------------------------------------------------------------------------------------------------
 MORE_ENERGY = ("energetic", "intense", "busy", "dynamic", "exciting", "excited", "driving", "loud", "powerful", "epic",
                "upbeat", "hype", "lively", "bouncy", "big", "strong", "wild", "crazy", "killing",
-               "louder", "bigger", "stronger", "busier", "fuller", "lift it up", "build up")
+               "louder", "bigger", "stronger", "busier", "fuller", "lift it up", "build up", "tension builds")
 LESS_ENERGY = ("calm", "soft", "gentle", "relaxed", "quiet", "chill", "peaceful", "mellow", "sleepy", "tender", "subtle",
                "low-key", "light", "calmer", "softer", "quieter", "gentler", "lighter", "fade out")
 FASTER = ("fast", "faster", "quick", "quicker", "speedy", "rapid", "upbeat")
@@ -96,11 +96,15 @@ GENRES = ("bossa nova", "lo-fi", "hip hop", "jazz", "folk", "rock", "funk", "blu
           "afrobeat", "samba", "flamenco", "celtic", "bluegrass", "ragtime", "electronic", "edm", "metal", "punk", "trap")
 MOOD_FAMILIES = {   # a family picks the three arrangements when the text names no instrument or genre; first match wins
     "playful": ("funny", "playful", "silly", "quirky", "goofy", "cute", "cartoon", "bouncy", "cheeky", "comic", "whimsical"),
-    "tense": ("tense", "dark", "scary", "suspense", "suspenseful", "angry", "ominous", "creepy", "threatening", "anxious"),
-    "dreamy": ("dreamy", "magical", "ethereal", "floating", "wonder", "fairy", "nostalgic", "hazy"),
-    "cinematic": ("cinematic", "epic", "heroic", "grand", "majestic", "triumphant", "emotional"),
+    "tense": ("tense", "dark", "scary", "suspense", "suspenseful", "angry", "ominous", "creepy", "threatening", "anxious",
+              "apprehensive", "startled", "menacing", "nervous", "spooky", "thriller"),
+    "dreamy": ("dreamy", "magical", "ethereal", "floating", "wonder", "fairy", "nostalgic", "hazy", "mysterious", "atmospheric",
+               "misty"),
+    "cinematic": ("cinematic", "epic", "heroic", "grand", "majestic", "triumphant", "emotional", "awe", "adventurous",
+                  "dramatic", "determined", "brave", "movie", "trailer"),
     "energetic": ("energetic", "upbeat", "exciting", "happy", "joyful", "party", "fun", "hype", "lively"),
-    "calm": ("calm", "warm", "soft", "peaceful", "gentle", "relaxed", "sad", "hopeful", "chill", "mellow", "tender")}
+    "calm": ("calm", "warm", "soft", "peaceful", "gentle", "relaxed", "sad", "hopeful", "chill", "mellow", "tender",
+             "desolate", "lonely", "melancholy", "serene", "lullaby")}
 FAMILY_CUES = {"playful": "happy", "tense": "tense", "dreamy": "peaceful", "energetic": "active", "calm": "calm"}
 
 
@@ -542,6 +546,238 @@ def words_first_edit_suggestions(facts, text):
                   (f"staying {LEVEL_WORDS[lin]}", "the video's energy holds steady here"))
     follow = {"instruction": f"{text}, {shape}", "why": f"{mine}" + (" (its energy words move the level)" if pref["energy"] else "") + f"; from the video: {why}"}
     return [dict(accent, role="accent"), dict(contrast, role="contrast"), dict(follow, role="follow")]
+
+
+# ------------------------------------------------------------------------------------------------------
+# Keyword chips: tap-to-add words chosen from this clip (seed) and from the selected range (edit). Rules only, so
+# they come back in milliseconds and can follow every change of the selection.
+# ------------------------------------------------------------------------------------------------------
+# Chips are for non-musicians and speak about the clip, not about music: how it feels (its mood in plain words and a
+# kind of story it is like), what is seen (who, where), and what happens (the story, the key moments). The music
+# model gets them as the creator's words; the script step and the grounding add the music. Each "like a ..." routes
+# back to its mood family in read_preference. No chip says "big": read_preference would take it as more energy.
+LIKE_A = {"playful": "like a cartoon", "tense": "like a thriller", "dreamy": "like a fairy tale",
+          "cinematic": "like a movie trailer", "energetic": "like a party", "calm": "like a lullaby"}
+PLAIN_MOOD = {"apprehensive": "nervous", "ominous": "spooky", "desolate": "lonely", "whimsical": "quirky", "comic": "funny",
+              "awe": "grand", "atmospheric": "misty", "determined": "brave", "ethereal": "floating", "melancholy": "sad"}
+# Mood words a scene description may use (the vision model writes them: "wide-eyed and anxious", "frightened,
+# grimacing face"), for the feeling of a selected part; plain forms through PLAIN_MOOD and SCENE_MOOD.
+SCENE_MOODS = ("anxious", "worried", "wary", "frightened", "scared", "startled", "shock", "shocked", "angry", "fierce",
+               "eerie", "mysterious", "ominous", "menacing", "playful", "joyful", "happy", "excited", "curious", "calm",
+               "peaceful", "serene", "sad", "lonely", "desolate", "hopeful", "relieved", "tense", "gloomy", "dramatic")
+SCENE_MOOD = {"shock": "shocked", "wary": "worried", "eerie": "spooky"}
+PART_MOOD = {"happy": "cheerful", "tense": "tense", "sad": "gloomy", "peaceful": "peaceful", "active": "lively", "calm": "quiet"}
+PLAIN_LEVEL = {1: "very quiet", 2: "soft", 3: "steady", 4: "lively", 5: "biggest"}   # LEVEL_WORDS for people
+CUE_FAMILY = {"happy": "playful", "tense": "tense", "sad": "calm", "peaceful": "dreamy", "active": "energetic", "calm": "calm"}
+CHIP_MAX = 14     # four groups: feeling (up to 4), you see (3), story (3), music (4)
+# Sounds a non-musician can still read, per mood family, each marked for a bright or a dark picture (or either): the
+# Music line of the chips takes the ones that fit the clip's colour first, so two clips of one mood get other sounds
+MUSIC_SOUNDS = {
+    "playful": [("plucky strings", "bright"), ("whistling", "bright"), ("xylophone", "bright"), ("bouncy bass", "dark"),
+                ("muted trumpet", "dark"), ("ukulele", "any")],
+    "tense": [("tremolo strings", "bright"), ("ticking plucks", "bright"), ("deep drums", "dark"), ("low strings", "dark"),
+              ("dark brass", "dark"), ("heartbeat drum", "any")],
+    "dreamy": [("twinkly bells", "bright"), ("airy flute", "bright"), ("soft harp", "any"), ("music box", "any"),
+               ("swelling strings", "dark")],
+    "cinematic": [("soaring strings", "bright"), ("french horns", "bright"), ("full orchestra", "any"), ("big drums", "dark"),
+                  ("choir", "dark")],
+    "energetic": [("hand claps", "bright"), ("brass hits", "bright"), ("driving beat", "any"), ("funky bass", "dark"),
+                  ("punchy drums", "dark")],
+    "calm": [("acoustic guitar", "bright"), ("gentle flute", "bright"), ("soft piano", "any"), ("warm cello", "dark"),
+             ("soft brushes", "dark")]}
+CHIP_STOP = {"to", "of", "the", "a", "an", "with", "beside", "and", "from", "at", "in", "on", "into", "by", "while",
+             "through", "over", "across", "toward", "towards", "near", "after", "before", "for", "as"}
+
+
+def phases(text):
+    """A description's parts in order: a heading before ': ' is dropped, then it is split at '; ', ', then',
+    ' then' and ', later' ("looks out over ruins, reacts with alarm then determination, then runs; ends ...")."""
+    t = (text or "").split(": ", 1)[-1]
+    return [p.strip() for p in re.split(r";\s*|,\s*(?:then|later)\s+|\s+then\s+", t) if p.strip()]
+
+
+def music_sounds(fam, brightness, skip=()):
+    """The family's sounds, those for the picture's brightness first, then either, then the rest."""
+    pool = MUSIC_SOUNDS[fam]
+    ranked = [w for w, tag in pool if tag == brightness] + [w for w, tag in pool if tag == "any"] + [w for w, tag in pool if tag not in (brightness, "any")]
+    return [w for w in ranked if w not in skip]
+
+
+def clip_music(spec):
+    """The Music line of the seed chips, each from another part of the analysis: a sound for the clip's mood and
+    colour, the shape of its energy, its tempo, its main moment as a hit, a second sound, and how busy it is."""
+    fam, bpm, dur = clip_family(spec), spec["bpm"], spec["arc"][-1][1]
+    sounds = music_sounds(fam, spec["brightness"])
+    levels = [l for _, _, l in arc_shape(spec["arc"], dur)]
+    shape = (("steady all the way", "the clip's energy stays about the same") if len(levels) == 1 else
+             ("big in the middle", "the clip's energy peaks in the middle") if max(levels[1:-1] or [0]) > max(levels[0], levels[-1]) else
+             ("build to the end", "the clip's energy rises toward the end") if levels[-1] > levels[0] else
+             ("big start and soft end", "the clip's energy drops toward the end") if levels[-1] < levels[0] else
+             ("ups and downs", "the clip's energy goes up and down"))
+    # the pace as a walk or a run: "fast" or "slow" would move the tempo (read_preference), these only name it
+    pace = ("running pace" if bpm >= 125 else "brisk walking pace" if bpm >= 110 else "resting pace" if bpm <= 72 else
+            "strolling pace" if bpm <= 88 else "walking pace")
+    real = [h for h in spec["hits"] if h["event"] != "motion peak" and not h["event"].lower().startswith("cut ")]
+    level = lambda t: next((l for a, b, l in spec["arc"] if a <= t < b), spec["arc"][-1][2])
+    music = [(sounds[0], f"fits a {fam}, {spec['brightness']} clip"), shape, (pace, f"the clip moves at about {bpm} bpm")]
+    if real:
+        h = max(real, key=lambda h: (level(h["t"]), -h["t"]))
+        music.append((f"a hit at {tfmt(round(h['t']))}", f"the clip's main moment, at {tfmt(h['t'])}: {h['event']}"))
+    music.append((sounds[1], f"fits a {fam}, {spec['brightness']} clip"))
+    cuts = len(spec.get("sections") or []) - 1
+    music.append(("punchy rhythm", f"{cuts} scene changes keep the picture busy") if cuts >= dur / 5 else
+                 ("just a few instruments", "the picture stays simple") if spec["density"] == "sparse" else
+                 ("full band", "the picture is full of movement") if spec["density"] == "full" else
+                 ("long smooth notes", "few scene changes"))
+    return music
+
+
+def range_music(spec, f):
+    """The Music line of a selected part: its energy shape, a sound for its own mood (not one the seed line offers;
+    each scene of the clip gets another), a hit on its key moment or a switch on its scene change, how it sits in the
+    clip, and its rhythm."""
+    start, end, lin, lout = f["start"], f["end"], f["level_in"], f["level_out"]
+    emotion = f["cues"]["emotion"]   # active/calm: valence unclear, so the clip's own mood family
+    fam = CUE_FAMILY[emotion] if emotion in ("happy", "tense", "sad", "peaceful") else clip_family(spec)
+    sounds = music_sounds(fam, spec["brightness"], {w for w, _ in clip_music(spec)})
+    scene = sum(1 for b in spec["sections"][1:] if b[0] <= start)
+    music = [("build up" if lout > lin else "calm down" if lout < lin else "keep it big" if lin >= 4 else
+              "keep it soft" if lin <= 2 else "lift it up",
+              f"the video goes from {LEVEL_WORDS[lin]} to {LEVEL_WORDS[lout]} here" if lout != lin else f"the video stays {LEVEL_WORDS[lin]} here"),
+             (sounds[scene % len(sounds)], f"fits a {fam} part")]
+    real = [h for h in f["hits"] if h["event"] != "motion peak" and not h["event"].lower().startswith("cut ")]
+    if real:
+        music.append(("a hit on the moment", f"key moment {real[0]['at']:.1f} s into this part: {real[0]['event']}"))
+    elif f["cuts"]:
+        music.append(("switch on the cut", f"scene change {f['cuts'][0] - start:.1f} s into this part"))
+    music.append(("fade out", "this part ends the clip") if end >= spec["arc"][-1][1] - 0.5 else
+                 ("soft intro", "this part starts the clip") if start <= 0.5 else
+                 ("drop the drums", f"the video is {LEVEL_WORDS[lin]} here") if max(lin, lout) <= 2 else
+                 ("add hand claps" if fam in ("playful", "energetic") else "more drums", f"the video is {LEVEL_WORDS[max(lin, lout)]} here"))
+    music.append(("busier rhythm", "the picture moves a lot here") if max(lin, lout) >= 4 else
+                 ("long soft notes", "the picture is calm here") if max(lin, lout) <= 2 else
+                 ("lighter rhythm", "the picture moves at an easy pace here"))
+    return music
+
+
+def clip_family(spec):
+    """The mood family of the clip itself: its first mood tag that has one, else its expressive-cue emotion."""
+    return family_of(spec.get("mood_tags") or []) or CUE_FAMILY.get((spec.get("cues") or {}).get("emotion"), "calm")
+
+
+def scene_at(spec, a, b):
+    """The label of the scene that overlaps [a, b] most ('' without scenes). follow_steps asks for the first 2 s of
+    an energy run: the scene on screen when the music changes."""
+    best = max(spec.get("scenes") or [], key=lambda s: min(b, s["end"]) - max(a, s["start"]), default=None)
+    return (best.get("label") or "").strip() if best and min(b, best["end"]) > max(a, best["start"]) else ""
+
+
+def follow_steps(spec):
+    """What the music will do and when, in plain words: the main energy changes (arc_shape) with the scene on screen,
+    and the key moments, sorted by time. Shown above the suggestions so a non-musician sees how they follow the clip."""
+    runs = arc_shape(spec["arc"], spec["arc"][-1][1])
+    steps = [(a, PLAIN_LEVEL[l] + (f" · {sc}" if (sc := scene_at(spec, a, min(b, a + 2))) else "")) for a, b, l in runs]
+    steps += [(h["t"], f"hit: {short_event(h['event'])}") for h in spec["hits"] if h["event"] != "motion peak"]
+    return [{"t": round(t, 1), "text": x} for t, x in sorted(steps)]
+
+
+def family_of(words):
+    """The mood family of the first word that has one (words in their own order of importance)."""
+    for w in words:
+        for fam, ws in MOOD_FAMILIES.items():
+            if w.lower() in ws:
+                return fam
+    return None
+
+
+def tfmt(t):
+    """0:22 for whole seconds, 0:00.4 otherwise (as the page writes times)."""
+    return f"{int(t // 60)}:{int(t % 60):02d}" if abs(t - round(t)) < 0.05 else f"{int(t // 60)}:{t % 60:04.1f}"
+
+
+def short_event(event, n=6):
+    """A description (key moment, scene, subject, setting) cut to its first clause and a few words for a chip, with no
+    comma (the page uses commas to tell chips apart), no 'animated', no leading article and no 'big':
+    'Woman gasps, startled by something' -> 'woman gasps'."""
+    text = re.sub(r"\banimated\s+", "", event.strip().rstrip("."), flags=re.I)
+    text = re.sub(r"^(?:cut (?:to|from)\s+|(?:a|an|the)\s+)", "", text, flags=re.I)
+    clause = text.split(",")[0] if len(text.split(",")[0].split()) >= 2 else text.replace(",", "")   # 'dark, still ...' keeps going
+    words = clause.split()[:n]
+    while words and words[-1].lower() in CHIP_STOP:
+        words.pop()
+    text = re.sub(r"\bbig\b", "large", " ".join(words), flags=re.I)
+    return text[:1].lower() + text[1:]
+
+
+def _chips(groups):
+    """[(group, cap, [(text, why), ...]), ...] -> [{text, why, group}], each text once, at most cap per group."""
+    out, seen = [], set()
+    for group, cap, items in groups:
+        n = 0
+        for text, why in items:
+            if text and text.lower() not in seen and n < cap:
+                seen.add(text.lower()); out.append({"text": text, "why": why, "group": group}); n += 1
+    return out[:CHIP_MAX]
+
+
+def clip_chips(spec):
+    """Seed chips from the description of the whole clip, in four groups. Feeling: its mood tags in plain words and
+    the kind of story it is like. You see: who and where (subject, setting). Story: how it starts, its main moment,
+    how it ends. Music (clip_music): sounds, energy shape, tempo, main hit and texture from the analysis. Without a
+    vision-model description: the colour and mood, and where the energy goes."""
+    tags = [t for t in (spec.get("mood_tags") or []) if t]
+    emotion = (spec.get("cues") or {}).get("emotion", "calm")
+    fam = clip_family(spec)
+    feel = [(PLAIN_MOOD.get(t.lower(), t), f"the clip looks {t}") for t in tags[:3]]
+    if not tags:
+        feel += [(f"{spec['brightness']} and {spec['warmth']}", "the clip's colour"), (emotion, "the clip's overall mood")]
+    feel.append((LIKE_A[fam], f"the clip feels {fam}"))
+    who, where = phases(spec.get("subject")), phases(spec.get("setting"))
+    seen = [(short_event(p), f"on screen: {spec['subject']}") for p in who[:1]]
+    seen += [(short_event(p), f"the setting: {spec['setting']}") for p in where[:1] + where[1:][-1:]]
+    seen += [(short_event(p), f"on screen: {spec['subject']}") for p in who[1:2]]   # a second who only if room is left
+    level = lambda t: next((l for a, b, l in spec["arc"] if a <= t < b), spec["arc"][-1][2])
+    real = [h for h in spec["hits"] if h["event"] != "motion peak" and not h["event"].lower().startswith("cut ")]
+    steps = phases(spec.get("activity"))
+    story = [(short_event(steps[0]), f"what happens: {spec['activity']}")] if steps else []
+    if real:
+        h = max(real, key=lambda h: (level(h["t"]), -h["t"]))
+        story.append((short_event(h["event"]), f"the clip's main moment, at {tfmt(h['t'])}: {h['event']}"))
+    if len(steps) > 1:
+        story.append((short_event(steps[-1]), f"what happens: {spec['activity']}"))
+    if not steps:
+        first, last = spec["arc"][0][2], spec["arc"][-1][2]
+        if last > first: story.append(("builds to the end", "the clip's energy rises toward the end"))
+        elif last < first: story.append(("calm ending", "the clip's energy drops at the end"))
+    return _chips([("Feeling", 4, feel), ("You see", 3, seen), ("Story", 3, story), ("Music", 4, clip_music(spec))])
+
+
+def range_chips(spec, start, end):
+    """Edit chips for the selected range only, in the same four groups. Feeling: how its mood differs from the whole
+    clip and the mood words of its scene descriptions (else a plain word for its own valence and arousal). You see:
+    the scenes on screen in it. Story: its key moments and whether things build, calm down, keep going or stay quiet
+    in it. Music (range_music): its energy shape, a sound for its own mood, a hit or switch, where it sits and its
+    rhythm. A different selection gives different chips."""
+    start, end = float(start), float(end)
+    f = facts_for_range(spec, start, end)
+    lin, lout = f["level_in"], f["level_out"]
+    feel = [(w.replace("more agitated", "more tense"), f"this part reads {w} than the whole clip") for w in f["mood_shift"].split(" and ") if w]
+    over = [(min(end, x["end"]) - max(start, x["start"]), x) for x in spec.get("scenes") or [] if x.get("label")]
+    over = sorted([o for o in over if o[0] >= min(0.5, (end - start) / 4)], key=lambda o: -o[0])[:2]
+    said = [(m.start(), m.group(1).lower(), x["description"]) for _, x in sorted(over, key=lambda o: o[1]["start"])
+            for m in re.finditer(r"\b(" + "|".join(SCENE_MOODS) + r")\b", x.get("description") or "", re.I)]
+    feel += [(PLAIN_MOOD.get(w, SCENE_MOOD.get(w, w)), f"on screen here: {d}") for _, w, d in said]
+    if not said:   # the description names no mood: the part's own valence and arousal, in a plain word
+        feel.append((PART_MOOD[f["cues"]["emotion"]], f"this part reads {f['cues']['emotion']} (valence and arousal of its scenes)"))
+    seen = [(short_event(x["label"]), f"on screen {tfmt(max(start, x['start']))}–{tfmt(min(end, x['end']))}: {x.get('description') or x['label']}")
+            for _, x in sorted(over, key=lambda o: o[1]["start"])]
+    story = [(short_event(h["event"]), f"key moment {h['at']:.1f} s into this part: {h['event']}")
+             for h in f["hits"] if h["event"] != "motion peak" and not h["event"].lower().startswith("cut ")][:2]
+    if lout > lin: story.append(("tension builds", f"the video's energy rises here, {LEVEL_WORDS[lin]} to {LEVEL_WORDS[lout]}"))
+    elif lout < lin: story.append(("things calm down", f"the video's energy drops here, {LEVEL_WORDS[lin]} to {LEVEL_WORDS[lout]}"))
+    elif lin >= 4: story.append(("the action keeps going", f"the video stays {LEVEL_WORDS[lin]} here"))
+    elif lin <= 2: story.append(("a quiet moment", f"the video stays {LEVEL_WORDS[lin]} here"))
+    return _chips([("Feeling", 3, feel), ("You see", 2, seen), ("Story", 3, story), ("Music", 4, range_music(spec, f))])
 
 
 def template_edit_suggestions(facts, words=""):

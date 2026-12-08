@@ -17,7 +17,7 @@ function landing() {
   const update=()=>{setText(sequence,ctx.protocol.groups[Number(group.value)-1].map(([c,v])=>`${conditionName(c)} · ${ctx.protocol.clips[v].title}`).join(' → '));};
   group.onchange=update;update();
   page(hero,el('div',{class:'grid'},
-    el('section',{class:'card'},el('span',{class:'pill',text:'참가자'}),el('h2',{text:'세 가지 방식으로 음악 만들기'}),
+    el('section',{class:'card'},el('span',{class:'pill',text:'참가자'}),el('h2',{text:'네 가지 방식으로 음악 만들기'}),
       el('p',{class:'hint',text:'선택한 그룹의 영상·조건 순서대로 진행합니다. 새 미리보기 기록이 만들어집니다.'}),
       el('label',{class:'field'},'배정 그룹',group),sequence,
       button('참가자 흐름 열기',async()=>{const r=await json('/study/api/preview',{method:'POST',body:{group:Number(group.value)}});location.href=r.url;})),

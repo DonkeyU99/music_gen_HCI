@@ -27,6 +27,8 @@
         the range fit them (from the facts alone without words).
     POST /classify_edit {instruction} -> {cannot, whole, korean}   rule-based, no model (edit_requests.py): requests
         the model cannot do (voice, sound effects, beat sync, silence, mixing) and requests about the whole track
+    POST /chips {analysis, range?:[s, e]} -> {chips:[{text, why}], range}   keyword chips, rules only: from the whole
+        clip's summary (seed) or from the selected range (edit); fast enough to follow every change of the selection
     POST /analyze_hum (body: WAV of the hum) -> {bpm, bpm_conf, key, mode, mode_conf, ...}   numbers only, local
     POST /spec {spec, hum} -> {spec, summary}   the video spec with the hum's tempo and key applied where confident
 
@@ -474,7 +476,9 @@ this kind of video; "organic" = a smaller, more intimate arrangement (one to thr
 feeling; "contrast" = a bolder, less obvious genre or production that still keeps the creator's feeling and follows
 the arc. Give each a 2-4 word "style" label, its 2 to 6 main instruments in "instruments", and a "why" of at most 20
 words that says which part of the creator's words it keeps and what in the video (cite a time) it fits; do not
-repeat the tempo or the key moments in "why", they are the same for all three. If the feeling names a genre, all
+repeat the tempo or the key moments in "why", they are the same for all three. The creator is not a musician and
+reads "style", "instruments" and "why": write those in everyday words ("Cartoon brass band"; "plucked violins", not
+"pizzicato strings"; "big drums", not "taiko"); musical terms belong only in the prompt. If the feeling names a genre, all
 three follow it and differ in instrumentation and production. All three also carry the spec's expressive cues
 (register, dynamics, articulation, timbre) in their own words, after the rule above. If the
 tempo or key comes from the creator's own hum, every prompt states both (e.g. "100 bpm, A minor"): the track will
@@ -675,7 +679,7 @@ TEMPLATE_INSTRUMENTS = {"typical": ["fingerpicked guitar", "upright bass", "brus
                         "contrast": ["Rhodes", "clarinet", "upright bass", "brushes"]}
 TEMPLATE_STYLES = [  # (role, style label, instrumentation) for the no-language-model path; mood and pace pick the row
     ("typical", "Soft acoustic folk", "soft acoustic folk with fingerpicked guitar, upright bass and brushed drums, loose human timing, warm room"),
-    ("organic", "Intimate felt piano", "intimate felt piano with a quiet cello, close and gentle, warm room"),
+    ("organic", "Quiet piano and cello", "intimate felt piano with a quiet cello, close and gentle, warm room"),
     ("contrast", "Mellow jazz trio", "mellow jazz trio with Rhodes, clarinet and upright bass, light brushes, warm room")]
 
 
@@ -689,21 +693,41 @@ def style_part(prompt):
 
 
 FAMILY_STYLES = {   # (style label, arrangement, instruments) for typical / organic / contrast, chosen by the text's mood
-    "playful": [("Bouncy pizzicato", "bouncy pizzicato strings with clarinet, bassoon and glockenspiel, light hand percussion", ["pizzicato strings", "clarinet", "bassoon", "glockenspiel"]),
+    # (or, when the text names none, the clip's); labels in everyday words, the arrangement in the model's terms
+    "playful": [("Cartoon bounce", "bouncy pizzicato strings with clarinet, bassoon and glockenspiel, light hand percussion", ["pizzicato strings", "clarinet", "bassoon", "glockenspiel"]),
                 ("Ukulele and whistle", "ukulele and whistling with hand claps, close and dry", ["ukulele", "whistling", "hand claps"]),
-                ("Oompah brass", "tuba, trombone and muted trumpet with snare, a cartoon brass band", ["tuba", "trombone", "muted trumpet", "snare"])],
-    "energetic": [("Live funk band", "upbeat live funk band with slap bass, horns, guitar and drums", ["slap bass", "horns", "guitar", "drums"]),
-                  ("Hand percussion groove", "hand percussion groove with congas, shaker and acoustic guitar", ["congas", "shaker", "acoustic guitar"]),
+                ("Cartoon brass band", "tuba, trombone and muted trumpet with snare, a cartoon brass band", ["tuba", "trombone", "muted trumpet", "snare"])],
+    "energetic": [("Funky band", "upbeat live funk band with slap bass, horns, guitar and drums", ["slap bass", "horns", "guitar", "drums"]),
+                  ("Hand drums and guitar", "hand percussion groove with congas, shaker and acoustic guitar", ["congas", "shaker", "acoustic guitar"]),
                   ("Street brass band", "street brass band with snare, tuba and trumpets", ["snare", "tuba", "trumpets"])],
-    "tense": [("Low string ostinato", "low string ostinato with cellos and basses, taiko hits", ["cellos", "basses", "taiko"]),
+    "tense": [("Thriller strings", "low string ostinato with cellos and basses, taiko hits", ["cellos", "basses", "taiko"]),
               ("Solo cello", "solo cello with sparse low piano", ["cello", "piano"]),
-              ("Dark brass", "dark brass and timpani with muted horns", ["brass", "timpani", "muted horns"])],
+              ("Dark horns and drums", "dark brass and timpani with muted horns", ["brass", "timpani", "muted horns"])],
     "dreamy": [("Harp and strings", "harp with soft strings and celesta", ["harp", "strings", "celesta"]),
                ("Music box piano", "music box and felt piano, close and gentle", ["music box", "felt piano"]),
-               ("Ambient guitar", "slow ambient guitar with swelling bowed strings", ["guitar", "bowed strings"])],
-    "cinematic": [("Orchestral", "orchestral strings, horns and timpani", ["strings", "horns", "timpani"]),
-                  ("Piano and quartet", "solo piano with a string quartet", ["piano", "string quartet"]),
-                  ("Epic percussion", "ensemble percussion with choir and low brass", ["percussion", "choir", "low brass"])]}
+               ("Floating guitar", "slow ambient guitar with swelling bowed strings", ["guitar", "bowed strings"])],
+    "cinematic": [("Movie orchestra", "orchestral strings, horns and timpani", ["strings", "horns", "timpani"]),
+                  ("Piano and strings", "solo piano with a string quartet", ["piano", "string quartet"]),
+                  ("Drums and choir", "ensemble percussion with choir and low brass", ["percussion", "choir", "low brass"])]}
+
+
+# Everyday names for the instruments on the suggestion cards (the prompt keeps the model's terms)
+PLAIN_INSTRUMENT = {"pizzicato strings": "plucked violins", "glockenspiel": "little bells", "celesta": "twinkly bells",
+                    "taiko": "big drums", "timpani": "big drums", "felt piano": "soft piano", "rhodes": "electric piano",
+                    "upright bass": "double bass", "brushed drums": "soft drums", "brushes": "soft drums",
+                    "slap bass": "funky bass", "congas": "hand drums", "basses": "double basses", "muted horns": "soft horns",
+                    "muted trumpet": "trumpet", "fingerpicked guitar": "acoustic guitar", "snare": "snare drum",
+                    "bowed strings": "violins", "low brass": "low horns", "music box": "music box"}
+
+
+def plain_instruments(names):
+    return [PLAIN_INSTRUMENT.get(n.lower(), n) for n in names]
+
+
+def follow_for(spec, intent):
+    """What the music will do and when, in plain words (rules: vf.follow_steps), after the creator's energy words."""
+    text = er.gloss(intent) if er.has_korean(intent) else intent
+    return vf.follow_steps(vf.apply_preference(spec, vf.read_preference(text)))
 
 
 def template_styles(pref, words=""):
@@ -724,9 +748,11 @@ def template_styles(pref, words=""):
 
 
 def spec_tail(spec):
-    """The video's part of a rule-based prompt: tempo, mode, density, energy arc, first key moment, scene."""
+    """The video's part of a rule-based prompt: tempo, mode, density, energy arc (its main changes, each with the
+    scene on screen as it starts), first key moment, scene."""
     mode = f", {spec['key']}" if spec.get("key") else "" if spec["mode"] == "open" else f", {spec['mode']} key"
-    arc = ", then ".join(vf.LEVEL_WORDS[l] for _, _, l in spec["arc"])
+    arc = ", then ".join(vf.LEVEL_WORDS[l] + (f" ({sc.replace(',', '')})" if (sc := vf.scene_at(spec, a, min(b, a + 2))) else "")
+                         for a, b, l in vf.arc_shape(spec["arc"], spec["arc"][-1][1]))   # the main changes, with what is on screen
     hit = f", accent at {spec['hits'][0]['t']:.0f} s" if spec["hits"] else ""
     scene = f", for a scene of {spec['activity'][0].lower()}{spec['activity'][1:].rstrip('.')}" if spec.get("activity") else ""
     return f"{spec['bpm']} bpm{mode}, {vf.DENSITY_WORDS[spec['density']]}, {arc}{hit}{scene}"
@@ -740,7 +766,8 @@ def template_prompt(spec, intent=""):
     """Three rule-based prompts (typical, organic, contrast). The creator's text comes first and decides them: its
     instruments, genre or mood pick the arrangements, its energy and tempo words adjust the spec; the video then only
     fits them (tempo base, arc timing, key moment, scene). When the text names instruments or a genre it opens each
-    prompt as the arrangement; otherwise it follows the chosen arrangement as the mood. It is never dropped."""
+    prompt as the arrangement; otherwise it follows the chosen arrangement as the mood. It is never dropped. When the
+    text names no mood, instrument or genre, the clip's own mood picks the arrangements."""
     pref = vf.read_preference(intent)
     s = vf.apply_preference(spec, pref)
     words = intent.strip().rstrip(".") if intent else ""
@@ -748,19 +775,21 @@ def template_prompt(spec, intent=""):
     mood = words or ", ".join(spec.get("mood_tags") or [spec["brightness"], spec["warmth"]])
     cues = f", {s['cues']['words']}" if s.get("cues") else ""
     took = (pref["genres"] + pref["instruments"] or ([f"{pref['family']} mood"] if pref["family"] else [])) + s["applied"]
-    return [{"role": role, "style": style, "style_text": instr, "instruments": inst,
+    fam = pref["family"] or vf.clip_family(spec)
+    source = (f"from your words: {', '.join(took)}" if took else
+              f"the clip looks {', '.join([vf.PLAIN_MOOD.get(t.lower(), t) for t in (spec.get('mood_tags') or [])][:3]) or fam}")
+    return [{"role": role, "style": style, "style_text": instr, "instruments": plain_instruments(inst),
              "prompt": f"{instr}{'' if named else ', ' + mood}, instrumental{cues}, {spec_tail(s)}",
-             "why": (f"Rule-based: from your words: {', '.join(took)}; " if took else "Rule-based: ")
-                    + f"{TEMPLATE_ROLE_WHY[role]}; from the video: tempo base, energy over time, key moments, scene."}
-            for role, style, instr, inst in template_styles(pref, words)]
+             "why": f"Rule-based: {source}; {TEMPLATE_ROLE_WHY[role]}."}
+            for role, style, instr, inst in template_styles(dict(pref, family=fam), words)]
 
 
 def write_prompts(analysis, intent, duration):
     """Stage D for v1: the creator's feeling first, refined into three prompts with the music spec (rules) and the
     clip's contact sheets (if the server still has them for analysis["clip_id"]); validated for tempo."""
-    spec = analysis["spec"]
+    spec, follow = analysis["spec"], follow_for(analysis["spec"], intent)
     if not has_llm():
-        return {"suggestions": template_prompt(spec, to_english(intent)), "source": "template"}
+        return {"suggestions": template_prompt(spec, to_english(intent)), "source": "template", "follow": follow}
     sheets = SHEETS.get(analysis.get("clip_id") or "")
     content = [{"type": "text", "text": f"THE CREATOR'S FEELING: {intent or '(none given: choose from the video)'}\n"
                                         f"Clip length: {duration:.0f} s.\nMUSIC SPEC:\n{spec_text(spec)}"}]
@@ -774,11 +803,11 @@ def write_prompts(analysis, intent, duration):
             content.append({"type": "text", "text": f"Rejected: the tempo must be {spec['bpm']} bpm. Try again."})
         for s, role in zip(out["suggestions"], ROLES):   # labels the page shows; filled in if the model left them out
             s.setdefault("role", role); s.setdefault("style", " ".join(s["prompt"].split(",")[0].split()[:4]).capitalize())
-            s["style_text"] = style_part(s["prompt"])
-        out.update(source="llm:" + llm_mode(), sheets=len(sheets[1]) if sheets else 0); return out
+            s["style_text"] = style_part(s["prompt"]); s["instruments"] = plain_instruments(s.get("instruments") or [])
+        out.update(source="llm:" + llm_mode(), sheets=len(sheets[1]) if sheets else 0, follow=follow); return out
     except Exception as e:  # the model failed (not logged in, network): the rule-based prompts still work
         t = template_prompt(spec, er.gloss(intent) if er.has_korean(intent) else intent); t[0]["why"] += f" (language model unavailable: {str(e)[:120]})"
-        return {"suggestions": t, "source": "template", "error": str(e)[:300]}
+        return {"suggestions": t, "source": "template", "error": str(e)[:300], "follow": follow}
 
 
 def template_script(spec, words, feeling="", previous=""):
@@ -807,7 +836,9 @@ def compose(req):
     previous = (req.get("previous") or "").strip()
     if not has_llm():   # the rule-based path reads English only
         words, feeling = to_english(words), to_english(feeling)
-    applied = vf.apply_preference(spec, vf.read_preference(f"{words} {feeling}"))["applied"]
+    # a picked prompt is kept as it is; its scene words ("upside-down fast fall") are not requests, so nothing is "applied"
+    picked = not previous and re.search(r"\d{2,3}\s*bpm", words, re.I)
+    applied = [] if picked else vf.apply_preference(spec, vf.read_preference(f"{words} {feeling}"))["applied"]
     fallback = {"script": template_script(spec, words, feeling, previous), "source": "template",
                 "why": ("Rule-based: your new words, applied to the previous script" if previous else
                         "Rule-based: your picked prompt, already fitted to the video" if re.search(r"\d{2,3}\s*bpm", words, re.I) else
@@ -1012,6 +1043,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(merged_spec(json.loads(body))).encode(), "application/json")
             if url.path == "/classify_edit":   # requests the model cannot do, requests about the whole track
                 return self.send(200, json.dumps(er.classify(json.loads(body).get("instruction", ""))).encode(), "application/json")
+            if url.path == "/chips":   # keyword chips: from the whole clip, or from the selected range (rules, milliseconds)
+                req = json.loads(body); spec, rng = req["analysis"]["spec"], req.get("range")
+                chips = vf.range_chips(spec, *rng) if rng else vf.clip_chips(spec)
+                return self.send(200, json.dumps({"chips": chips, "range": rng}).encode(), "application/json")
             if self.model is None:
                 return self.send(404, b"no music model loaded (started with --no-music)", "text/plain")
             with LOCK:

@@ -108,9 +108,11 @@ class Store:
             require(re.fullmatch(r'P[0-9]{2,4}', ident), 'P01과 같은 번호를 입력해 주세요.')
             require(type(group) is int and 1 <= group <= len(self.protocol['groups']), '그룹을 확인해 주세요.')
             require(not self.path('participant', ident).exists(), '이미 발급된 번호입니다.', 409)
+            if not self.preview:
+                require(not any(p['group'] == group for p in self.all('participant')), '이미 사용한 배정 칸입니다. 빈 배정 칸을 선택해 주세요.', 409)
             trials = []
             for condition, clip in self.protocol['groups'][group - 1]:
-                trials.append({'condition': condition, 'clip': clip, 'versions': [], 'snapshot': {},
+                trials.append({'condition': condition, 'clip': clip, 'features': copy.deepcopy(self.protocol['conditions'][condition]['features']), 'upstreamCondition': self.protocol['conditions'][condition]['upstreamCondition'], 'versions': [], 'snapshot': {},
                                'startedAt': None, 'guideStartedAt': None, 'guideCompletedAt': None,
                                'revisionStartedAt': None, 'deadline': None, 'final': None,
                                'intentions': {}, 'ratings': {}, 'draft': {}, 'initialHeard': False})
@@ -123,7 +125,7 @@ class Store:
             return s
 
     def artifact(self, ident, trial, version):
-        require(re.fullmatch(r'P[0-9]{2,4}', ident) and type(trial) is int and 0 <= trial < 3
+        require(re.fullmatch(r'P[0-9]{2,4}', ident) and type(trial) is int and 0 <= trial < len(self.protocol['conditions'])
                 and re.fullmatch(r'v[1-9][0-9]{0,3}', version), '잘못된 결과물입니다.')
         return self.root / 'audio' / ident / str(trial) / (version + '.f32')
 
@@ -177,8 +179,14 @@ class Store:
                     require(data.get('acknowledged') is True and t.get('guideStartedAt') is not None,
                             '이번 과제의 사용법을 확인해 주세요.', 409)
                     t['guideCompletedAt'] = time.time()
-                t['startedAt'] = time.time()
                 s['step'] = 'task'
+            elif action == 'task_ready':
+                require(step == 'task', '현재 과제를 확인해 주세요.', 409)
+                if t['startedAt'] is None:
+                    t['startedAt'] = time.time()
+                    if t['condition'] != 'C1':
+                        t['revisionStartedAt'] = t['startedAt']
+                        t['deadline'] = t['startedAt'] + self.protocol['revisionSeconds']
             elif action == 'checkpoint':
                 require(step == 'task', '진행 중인 과제가 아닙니다.', 409)
                 versions = data.get('versions', [])
@@ -198,13 +206,6 @@ class Store:
                 t['snapshot'] = data.get('snapshot', {})
                 t['initialHeard'] = t['initialHeard'] or bool(data.get('initialHeard'))
                 t['lastSavedAt'] = time.time()
-            elif action == 'revision_start':
-                require(step == 'task' and t['condition'] in ('C2', 'C3') and t['versions'],
-                        '최초 음악을 생성한 뒤 수정 시간을 시작해 주세요.')
-                require(not t['snapshot'].get('busy'), '진행 중인 작업이 끝난 뒤 수정 시간을 시작해 주세요.')
-                require(t['deadline'] is None, '수정 시간이 이미 시작되었습니다.', 409)
-                t['revisionStartedAt'] = time.time()
-                t['deadline'] = time.time() + self.protocol['revisionSeconds']
             elif action == 'finish':
                 require(step == 'task', '진행 중인 과제가 아닙니다.', 409)
                 chosen = data.get('version')
@@ -212,6 +213,12 @@ class Store:
                 require(not t['snapshot'].get('busy'), '진행 중인 작업이 끝난 뒤 선택해 주세요.')
                 t.update(final=chosen, endedAt=time.time(), resultId=uuid.uuid4().hex,
                          overrunSeconds=max(0, time.time() - t['deadline']) if t['deadline'] else 0)
+                s['step'] = 'intent'
+            elif action == 'finish_empty':
+                require(step == 'task' and t['deadline'] and time.time() >= t['deadline']
+                        and not t['versions'] and not t['snapshot'].get('busy'),
+                        '생성 중인 작업과 저장된 음악을 먼저 확인해 주세요.', 409)
+                t.update(noOutput=True, noOutputReason='no_completed_music_by_deadline', endedAt=time.time())
                 s['step'] = 'intent'
             elif action == 'draft':
                 require(step in ('intent', 'ratings', 'final'), '현재 화면에서는 응답을 저장할 수 없습니다.')
@@ -225,12 +232,14 @@ class Store:
                 require(step == 'intent' and all(short_text(data.get(k)) for k in ('I1', 'I2')),
                         '두 문항에 간략히 적어 주세요.')
                 t['intentions'] = {k: data[k].strip() for k in ('I1', 'I2')}
+                require(type(data.get('hasTimingIntent')) is bool, '특정 장면·순간 의도 여부를 확인해 주세요.')
+                t['hasTimingIntent'] = data['hasTimingIntent']
                 s['step'] = 'ratings'
             elif action == 'ratings':
                 require(step == 'ratings' and all(rating(data.get('P' + str(i)), i == 2) for i in range(1, 7)),
                         '여섯 문항에 응답해 주세요.')
                 t['ratings'] = {k: data[k] for k, _ in self.protocol['ratings']}
-                if s['trialIndex'] < 2:
+                if s['trialIndex'] < len(s['trials']) - 1:
                     s['trialIndex'] += 1
                     s['step'] = 'intro'
                 else:
@@ -238,7 +247,8 @@ class Store:
             elif action == 'final':
                 require(step == 'final' and data.get('F1') in dict(self.protocol['preference'])
                         and short_text(data.get('F2')), '선호 방식과 이유를 적어 주세요.')
-                s.update(finalSurvey={'F1': data['F1'], 'F2': data['F2'].strip()}, step='done', completedAt=time.time())
+                require(all(rating(data.get(k)) or data.get(k) == 'unused' for k, _ in self.protocol['featureRatings']), '두 기능의 경험에 응답해 주세요.')
+                s.update(finalSurvey={'F1': data['F1'], 'F2': data['F2'].strip(), **{k: data[k] for k, _ in self.protocol['featureRatings']}}, step='done', completedAt=time.time())
             else:
                 raise StudyError('지원하지 않는 동작입니다.')
             s.update(revision=s['revision'] + 1, updatedAt=time.time())
@@ -266,6 +276,11 @@ class Store:
         with self.lock:
             require(re.fullmatch(r'L[0-9]{2,4}', ident), 'L01과 같은 번호를 입력해 주세요.')
             require(not self.path('listener', ident).exists(), '이미 발급된 번호입니다.', 409)
+            if not self.preview:
+                require(len([p for p in self.all('participant') if p['step'] == 'done']) == self.protocol['creatorCount'], '제작 참가자 12명이 완료한 뒤 청취자 링크를 발급해 주세요.')
+                require(len(self.results(complete_only=True)) == self.protocol['creatorCount'] * len(self.protocol['conditions']),
+                        '음악이 없는 과제가 있습니다. 누락 사유와 청취 평가 대상을 먼저 확인해 주세요.')
+                require(len(self.all('listener')) < self.protocol['listenerCount'], '계획한 청취자 4명의 링크가 이미 발급되었습니다.')
             order = [r['resultId'] for r in self.results(complete_only=True)]
             require(order, '제작을 모두 마친 참가자의 결과물이 필요합니다.')
             random.SystemRandom().shuffle(order)
@@ -283,7 +298,9 @@ class Store:
             result_id = s['order'][s['index']]
             out['resultId'] = result_id
             if s['step'] == 'e2':
-                out['intentions'] = self.result(result_id)['intentions']
+                result = self.result(result_id)
+                out['intentions'] = result['intentions']
+                out['hasTimingIntent'] = result['hasTimingIntent']
         return out
 
     def update_listener(self, ident, body):
@@ -297,7 +314,7 @@ class Store:
                 require(s['step'] == 'consent' and data.get('agree') is True, '참여 동의를 확인해 주세요.')
                 s.update(step='e1', consentAt=time.time())
             elif action in ('e1', 'e2'):
-                require(s['step'] == action and rating(data.get('value'), action == 'e2'), '응답 순서와 점수를 확인해 주세요.', 409)
+                require(s['step'] == action and rating(data.get('value')), '응답 순서와 점수를 확인해 주세요.', 409)
                 result_id = s['order'][s['index']]
                 entry = s['ratings'].setdefault(result_id, {})
                 if action == 'e1':
@@ -307,7 +324,9 @@ class Store:
                     entry.update(E1=data['value'], E1At=time.time(), playbackError=bool(data.get('playbackError')))
                     s['step'] = 'e2'
                 else:
-                    entry.update(E2=data['value'], E2At=time.time())
+                    has_timing = self.result(result_id)['hasTimingIntent']
+                    require(not has_timing or rating(data.get('E3')), '장면·순간의 타이밍 일치를 평가해 주세요.')
+                    entry.update(E2=data['value'], E2At=time.time(), E3=data['E3'] if has_timing else 'na', E3At=time.time() if has_timing else None)
                     s['index'] += 1
                     s['step'] = ('done' if s['index'] == len(s['order']) else
                                  'break' if s['index'] % self.protocol['listenerBlockSize'] == 0 else 'e1')

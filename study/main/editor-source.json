@@ -1,0 +1,10 @@
+{
+  "branch": "20261208_dk_update",
+  "commit": "537da315749b2655dae9e0246ac8abd93df32dc7",
+  "studyConditionMap": {
+    "C1": "C1 (suggestions disabled)",
+    "C2": "C3",
+    "C3": "C2",
+    "C4": "C4"
+  }
+}

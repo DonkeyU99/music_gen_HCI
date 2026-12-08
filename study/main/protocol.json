@@ -1,68 +1,850 @@
 {
-  "version": "main-study-draft-7",
+  "version": "main-study-guide-clarity-15",
   "title": "영상에 맞는 음악 만들기",
-  "revisionSeconds": 600,
+  "revisionSeconds": 420,
   "listenerBlockSize": 12,
   "guide": [
-    {"id":"seed","title":"원하는 음악 느낌 정하기 (선택)","instructions":["How should the music feel?에 느낌을 직접 적거나 키워드를 고를 수 있습니다. 비워 두어도 진행할 수 있습니다.","추천을 받으려면 먼저 느낌을 입력합니다. 추천이 필요 없으면 Write the script로 넘어갑니다."]},
-    {"id":"suggest","title":"추천을 받아 고르기 (선택)","instructions":["Turn into prompts for my clip을 누르면 아래처럼 음악 설명 후보가 나옵니다. 아래는 준비된 예시이며, 실제 추천은 영상과 입력에 따라 달라집니다.","예시 후보를 눌러 보세요. 고른 설명이 Prompt for v1에 들어갑니다. 본 과제에서는 이 내용을 고칠 수 있고, 추천 자체를 건너뛰어도 됩니다."]},
-    {"id":"script","title":"최종 설명을 확인하고 음악 만들기","instructions":["Write the script를 누르면 영상과 입력을 바탕으로 최종 설명이 자동으로 채워집니다. 아래는 그 결과 예시입니다. 설명을 직접 고치는 것은 선택입니다.","Generate v1을 눌러야 음악이 만들어집니다. Write the script 없이 Generate v1이 바로 보이면 그 버튼을 누르면 됩니다."]},
-    {"id":"play","title":"영상과 음악 함께 듣기","instructions":["Play를 누르면 영상과 음악이 함께 재생됩니다. 지금은 준비된 짧은 예시를 들어볼 수 있습니다.","본 과제에서는 결과를 들어보고 원하는 음악인지 확인해 주세요."]},
-    {"id":"finish","title":"음악을 선택하고 과제 마치기","instructions":["본 과제에서 사용할 음악을 정하면 오른쪽 위 ‘이 음악으로 완료’를 누릅니다.","그다음 최종적으로 원했던 음악을 간략히 적고, 짧은 설문에 답합니다. 수정 방법은 각 과제 직전에 안내합니다."]}
+    {
+      "id": "overview",
+      "title": "네 과제를 이렇게 진행해요.",
+      "description": "과제마다 영상과 음악을 만드는 방식이 달라집니다. 아래 순서로 진행해 주세요.",
+      "steps": [
+        {
+          "title": "영상 확인",
+          "text": "음악을 만들 짧은 영상을 봅니다."
+        },
+        {
+          "title": "사용법 확인",
+          "text": "이번 과제에서 사용할 기능을 예시 화면으로 확인합니다."
+        },
+        {
+          "title": "음악 만들기",
+          "text": "안내받은 방식으로 음악을 만들고 최종 음악을 선택합니다."
+        },
+        {
+          "title": "의도와 경험 응답",
+          "text": "원했던 음악을 간략히 적고 짧은 설문에 답합니다."
+        }
+      ],
+      "footer": "네 과제 후에는 전체 경험을 비교하는 짧은 설문으로 마칩니다."
+    }
   ],
   "conditionGuides": {
     "C1": [
-      {"id":"once","title":"이번 과제는 한 번만 생성합니다","instructions":["원하는 느낌을 적고 첫 음악을 한 번 생성합니다.","생성한 음악을 영상과 함께 들어봅니다. 이번 과제에는 재생성이나 구간 수정이 없습니다.","오른쪽 위 ‘이 음악으로 완료’를 눌러 의도 기록과 설문으로 넘어갑니다."]}
+      {
+        "id": "seed",
+        "title": "원하는 느낌이나 요청 입력하기",
+        "instructions": [
+          "How should the music feel?에 원하는 느낌이나 요청을 한국어나 영어로 자유롭게 적어 주세요. 음악 용어를 몰라도 괜찮습니다.",
+          "입력을 마쳤으면 Write the script를 눌러 주세요."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#seedView .card"
+          },
+          {
+            "number": 2,
+            "target": "#gen"
+          }
+        ]
+      },
+      {
+        "id": "script",
+        "title": "설명을 확인하고 첫 음악 만들기",
+        "instructions": [
+          "Write the script를 누르면 입력한 설명을 음악 생성용 문장으로 정리해 줍니다. 아래는 준비된 결과 예시입니다. 내용을 확인하고 필요하면 고쳐도 됩니다.",
+          "Generate v1을 눌러야 첫 음악이 만들어집니다. 본 과제에서는 생성이 끝나면 자동 저장됩니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#scriptBox"
+          },
+          {
+            "number": 2,
+            "target": "#gen"
+          }
+        ]
+      },
+      {
+        "id": "once",
+        "title": "한 번 만든 음악으로 마치기",
+        "instructions": [
+          "Play를 눌러 영상과 음악을 함께 확인합니다.",
+          "오른쪽 위 ‘이 음악으로 완료’를 누르면 과제를 마치고 응답으로 넘어갑니다."
+        ],
+        "notes": [
+          "이번 과제는 한 번만 생성하며, 시간 제한은 없습니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#playBtn"
+          },
+          {
+            "number": 2,
+            "target": "#guideExampleFinish",
+            "frame": "parent"
+          }
+        ]
+      }
     ],
     "C2": [
-      {"id":"revision","title":"첫 음악을 만든 뒤 수정 시작하기","instructions":["본 과제에서 첫 음악을 만들고 들어봅니다.","오른쪽 위 ‘수정 시작’을 누르면 10분 동안 음악 전체를 횟수 제한 없이 다시 만들 수 있습니다. 생성 대기도 포함됩니다."]},
-      {"id":"whole","title":"음악 설명 바꾸기","instructions":["다른 음악을 만들고 싶으면 오른쪽 Change the description을 누릅니다.","다음 화면에서 원하는 느낌이나 음악 설명을 바꿀 수 있습니다."]},
-      {"id":"regenerate","title":"음악 전체 다시 만들기","instructions":["느낌을 바꾸고 Write the script를 눌러 새 설명을 확인합니다.","Regenerate를 누르면 음악 전체가 새 버전으로 만들어집니다. 이전 버전도 남아 있습니다."]},
-      {"id":"choose","title":"버전 비교하고 최종 음악 선택하기","instructions":["위쪽 v1, v2 버튼이나 Compare로 버전을 비교해 들어봅니다. 지금도 예시 버전을 골라 들어볼 수 있습니다.","본 과제에서는 사용할 버전을 연 뒤 오른쪽 위 완료 버튼을 누릅니다. 시간이 끝나면 새 수정은 멈추지만, 생성 중인 음악은 완성 후 저장됩니다."]}
+      {
+        "id": "seed",
+        "title": "원하는 느낌이나 요청 입력하기",
+        "instructions": [
+          "How should the music feel?에 원하는 느낌이나 요청을 한국어나 영어로 자유롭게 적어 주세요. 음악 용어를 몰라도 괜찮습니다.",
+          "입력을 마쳤으면 Write the script를 눌러 주세요."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#seedView .card"
+          },
+          {
+            "number": 2,
+            "target": "#gen"
+          }
+        ]
+      },
+      {
+        "id": "script",
+        "title": "설명을 확인하고 첫 음악 만들기",
+        "instructions": [
+          "Write the script를 누르면 입력한 설명을 음악 생성용 문장으로 정리해 줍니다. 아래는 준비된 결과 예시입니다. 내용을 확인하고 필요하면 고쳐도 됩니다.",
+          "Generate v1을 눌러야 첫 음악이 만들어집니다. 본 과제에서는 생성이 끝나면 자동 저장됩니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#scriptBox"
+          },
+          {
+            "number": 2,
+            "target": "#gen"
+          }
+        ]
+      },
+      {
+        "id": "range",
+        "title": "마우스로 바꿀 구간 선택하기",
+        "instructions": [
+          "파형에서 시작점부터 끝점까지 드래그해 바꿀 구간을 고릅니다. 파란 손잡이로 길이를 조절하고, 선택 영역 안쪽을 드래그해 옮길 수 있습니다.",
+          "오른쪽 시간 표시는 현재 선택 범위입니다. Whole clip은 전체를 선택하고, Clear는 선택을 해제합니다.",
+          "Loop selection으로 선택한 구간을 반복해 들어보세요. 다음 화면에서도 이 구간을 사용합니다."
+        ],
+        "notes": [
+          "빨간색 ▼는 영상의 주요 순간을 가리킵니다. 이 예시의 ‘점프’처럼 음악을 맞추고 싶은 시점을 참고해 구간을 골라 보세요."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#tl"
+          },
+          {
+            "number": 2,
+            "target": "#studyGuideRangeControls"
+          },
+          {
+            "number": 3,
+            "target": "#rangeBtn"
+          }
+        ]
+      },
+      {
+        "id": "edit_request",
+        "title": "변화 정도와 수정 요청 정하기",
+        "instructions": [
+          "How much to change를 움직여 변화 정도를 정합니다. A little은 작게, A lot은 크게 바꾸도록 요청합니다.",
+          "아래 입력칸에 선택한 구간에서 바꾸고 싶은 느낌이나 요청을 적어 주세요."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#studyGuideChange"
+          },
+          {
+            "number": 2,
+            "target": "#instr"
+          }
+        ]
+      },
+      {
+        "id": "edit",
+        "title": "연결 방식 확인하고 구간 수정하기",
+        "instructions": [
+          "Edges로 수정한 부분과 주변 음악의 연결 방식을 정합니다. Smooth join은 부드럽게 잇고, Sharp switch는 전환을 더 뚜렷하게 합니다.",
+          "Regenerate를 누르면 선택 구간만 바뀐 새 버전이 생깁니다. 이전 버전은 그대로 남습니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#studyGuideEdges"
+          },
+          {
+            "number": 2,
+            "target": "#edit"
+          }
+        ]
+      },
+      {
+        "id": "choose",
+        "title": "버전 비교하고 최종 음악 선택하기",
+        "instructions": [
+          "위쪽 v1, v2에서 버전을 고른 뒤 Play로 들어보세요.",
+          "원하는 버전을 연 뒤 오른쪽 위 ‘이 음악으로 완료’를 누르면 그 음악으로 과제를 마칩니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#steps"
+          },
+          {
+            "number": 2,
+            "target": "#guideExampleFinish",
+            "frame": "parent"
+          }
+        ],
+        "startNotice": {
+          "title": "과제 시간은 최대 7분입니다.",
+          "body": "‘안내 마치고 과제 시작’을 누른 뒤 편집기가 준비되면 시작됩니다. 첫 입력·생성 대기·수정 시간이 모두 포함됩니다.",
+          "end": "7분이 지나면 새 요청은 멈춥니다. 이미 생성 중인 음악은 완성 후 최종 후보에서 고를 수 있습니다."
+        }
+      }
     ],
     "C3": [
-      {"id":"revision","title":"첫 음악을 만든 뒤 수정 시작하기","instructions":["본 과제에서 첫 음악을 만들고 들어봅니다.","오른쪽 위 ‘수정 시작’을 누르면 10분 동안 원하는 구간을 횟수 제한 없이 수정할 수 있습니다. 생성 대기도 포함됩니다."]},
-      {"id":"range","title":"마우스로 바꿀 구간 선택하기","instructions":["아래 검은 음악 파형에서 시작점을 누른 채 끝점까지 마우스를 드래그합니다. 파란색으로 표시된 부분이 수정할 구간입니다.","양쪽 파란 손잡이를 드래그하면 시작·끝을 조절하고, 선택 영역 안쪽을 드래그하면 구간 전체를 옮길 수 있습니다.","직접 선택해 본 뒤 ‘다음’을 눌러 원하는 변화를 입력해 보세요. 선택한 구간만 바뀌고 나머지 음악은 유지됩니다."]},
-      {"id":"edit","title":"원하는 변화를 적고 구간 수정하기","instructions":["오른쪽 입력 칸에 선택한 구간을 어떻게 바꾸고 싶은지 적습니다.","Regenerate를 누르면 해당 구간을 바꾼 새 버전이 만들어집니다. 나머지 구간과 이전 버전은 유지됩니다."]},
-      {"id":"choose","title":"버전 비교하고 최종 음악 선택하기","instructions":["위쪽 v1, v2 버튼이나 Compare로 버전을 비교해 들어봅니다. 지금도 예시 버전을 골라 들어볼 수 있습니다.","본 과제에서는 사용할 버전을 연 뒤 오른쪽 위 완료 버튼을 누릅니다. 시간이 끝나면 새 수정은 멈추지만, 생성 중인 음악은 완성 후 저장됩니다."]}
+      {
+        "id": "seed",
+        "title": "직접 입력하거나 추천 키워드로 시작하기",
+        "instructions": [
+          "How should the music feel?는 직접 적거나 아래에서 고른 키워드로 채울 수 있습니다. 원하는 느낌이나 요청을 자유롭게 표현해 주세요.",
+          "(선택) Suggest keywords from my clip을 눌러 키워드를 추천받을 수 있습니다. 마음에 드는 키워드를 누르면 위 입력칸에 들어갑니다.",
+          "(선택) Turn into prompts for my clip을 누르면 설명 후보가 나옵니다. 하나를 고르면 Prompt for v1에 들어갑니다.",
+          "Write the script를 누르면 입력한 느낌과 Prompt for v1의 내용, 영상 정보를 함께 반영해 음악 생성용 설명을 정리해 줍니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#intent"
+          },
+          {
+            "number": 2,
+            "target": "#studyGuideKeywordBlock"
+          },
+          {
+            "number": 3,
+            "target": "#studyGuideSuggestBlock"
+          },
+          {
+            "number": 4,
+            "target": "#gen"
+          }
+        ],
+        "notes": [
+          "추천 버튼을 눌러 준비된 예시를 확인해 보세요. 직접 입력과 추천은 함께 사용하거나, 추천을 생략할 수 있습니다."
+        ]
+      },
+      {
+        "id": "script",
+        "title": "설명을 확인하고 첫 음악 만들기",
+        "instructions": [
+          "Write the script를 누르면 입력한 설명을 음악 생성용 문장으로 정리해 줍니다. 아래는 준비된 결과 예시입니다. 내용을 확인하고 필요하면 고쳐도 됩니다.",
+          "Generate v1을 눌러야 첫 음악이 만들어집니다. 본 과제에서는 생성이 끝나면 자동 저장됩니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#scriptBox"
+          },
+          {
+            "number": 2,
+            "target": "#gen"
+          }
+        ]
+      },
+      {
+        "id": "whole",
+        "title": "음악 전체를 다시 만들기",
+        "instructions": [
+          "첫 음악을 만든 뒤 Change the description을 누르면 입력 화면으로 돌아갑니다. 원하는 느낌이나 설명을 바꾸고 추천도 다시 받을 수 있습니다."
+        ],
+        "notes": [
+          "이번 방식은 구간을 고르지 않고 매번 음악 전체를 다시 만듭니다. 아래 버튼을 눌러 다음 화면 예시를 보세요."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#toSeed"
+          }
+        ]
+      },
+      {
+        "id": "regenerate",
+        "title": "설명 확인 후 전체 재생성",
+        "instructions": [
+          "Write the script가 정리해 준 새 설명을 확인합니다. 필요하면 고쳐도 됩니다.",
+          "Regenerate를 누르면 음악 전체를 새 버전으로 만듭니다. 이전 버전은 남습니다."
+        ],
+        "notes": [
+          "7분 안에서는 횟수 제한 없이 다시 만들 수 있습니다. 입력·추천·생성 대기 시간도 모두 포함됩니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#scriptBox"
+          },
+          {
+            "number": 2,
+            "target": "#gen"
+          }
+        ]
+      },
+      {
+        "id": "choose",
+        "title": "버전 비교하고 최종 음악 선택하기",
+        "instructions": [
+          "위쪽 v1, v2에서 버전을 고른 뒤 Play로 들어보세요.",
+          "원하는 버전을 연 뒤 오른쪽 위 ‘이 음악으로 완료’를 누르면 그 음악으로 과제를 마칩니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#steps"
+          },
+          {
+            "number": 2,
+            "target": "#guideExampleFinish",
+            "frame": "parent"
+          }
+        ],
+        "startNotice": {
+          "title": "과제 시간은 최대 7분입니다.",
+          "body": "‘안내 마치고 과제 시작’을 누른 뒤 편집기가 준비되면 시작됩니다. 첫 입력·추천·생성 대기·수정 시간이 모두 포함됩니다.",
+          "end": "7분이 지나면 새 요청은 멈춥니다. 이미 생성 중인 음악은 완성 후 최종 후보에서 고를 수 있습니다."
+        }
+      }
+    ],
+    "C4": [
+      {
+        "id": "seed",
+        "title": "직접 입력하거나 추천 키워드로 시작하기",
+        "instructions": [
+          "How should the music feel?는 직접 적거나 아래에서 고른 키워드로 채울 수 있습니다. 원하는 느낌이나 요청을 자유롭게 표현해 주세요.",
+          "(선택) Suggest keywords from my clip을 눌러 키워드를 추천받을 수 있습니다. 마음에 드는 키워드를 누르면 위 입력칸에 들어갑니다.",
+          "(선택) Turn into prompts for my clip을 누르면 설명 후보가 나옵니다. 하나를 고르면 Prompt for v1에 들어갑니다.",
+          "Write the script를 누르면 입력한 느낌과 Prompt for v1의 내용, 영상 정보를 함께 반영해 음악 생성용 설명을 정리해 줍니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#intent"
+          },
+          {
+            "number": 2,
+            "target": "#studyGuideKeywordBlock"
+          },
+          {
+            "number": 3,
+            "target": "#studyGuideSuggestBlock"
+          },
+          {
+            "number": 4,
+            "target": "#gen"
+          }
+        ],
+        "notes": [
+          "추천 버튼을 눌러 준비된 예시를 확인해 보세요. 직접 입력과 추천은 함께 사용하거나, 추천을 생략할 수 있습니다."
+        ]
+      },
+      {
+        "id": "script",
+        "title": "설명을 확인하고 첫 음악 만들기",
+        "instructions": [
+          "Write the script를 누르면 입력한 설명을 음악 생성용 문장으로 정리해 줍니다. 아래는 준비된 결과 예시입니다. 내용을 확인하고 필요하면 고쳐도 됩니다.",
+          "Generate v1을 눌러야 첫 음악이 만들어집니다. 본 과제에서는 생성이 끝나면 자동 저장됩니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#scriptBox"
+          },
+          {
+            "number": 2,
+            "target": "#gen"
+          }
+        ]
+      },
+      {
+        "id": "range",
+        "title": "마우스로 바꿀 구간 선택하기",
+        "instructions": [
+          "파형에서 시작점부터 끝점까지 드래그해 바꿀 구간을 고릅니다. 파란 손잡이로 길이를 조절하고, 선택 영역 안쪽을 드래그해 옮길 수 있습니다.",
+          "오른쪽 시간 표시는 현재 선택 범위입니다. Whole clip은 전체를 선택하고, Clear는 선택을 해제합니다.",
+          "Loop selection으로 선택한 구간을 반복해 들어보세요. 다음 화면에서도 이 구간을 사용합니다."
+        ],
+        "notes": [
+          "빨간색 ▼는 영상의 주요 순간을 가리킵니다. 이 예시의 ‘점프’처럼 음악을 맞추고 싶은 시점을 참고해 구간을 골라 보세요."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#tl"
+          },
+          {
+            "number": 2,
+            "target": "#studyGuideRangeControls"
+          },
+          {
+            "number": 3,
+            "target": "#rangeBtn"
+          }
+        ]
+      },
+      {
+        "id": "edit_request",
+        "title": "변화 정도와 수정 요청 정하기",
+        "instructions": [
+          "How much to change를 움직여 변화 정도를 정합니다. A little은 작게, A lot은 크게 바꾸도록 요청합니다.",
+          "아래 입력칸에 선택한 구간에서 바꾸고 싶은 느낌이나 요청을 적어 주세요."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#studyGuideChange"
+          },
+          {
+            "number": 2,
+            "target": "#instr"
+          }
+        ]
+      },
+      {
+        "id": "edit_recommendations",
+        "title": "수정 요청에 추천 활용하기 (선택)",
+        "instructions": [
+          "(선택) Suggest new keywords from the timeline을 누르면 선택 구간에 맞는 키워드가 나옵니다. 키워드를 고르면 수정 요청에 추가됩니다.",
+          "(선택) Ideas for this part는 입력한 요청을 바탕으로 문장 후보를 보여 줍니다. 후보를 고르면 수정 요청칸에 들어갑니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#studyGuideRangeKeywords"
+          },
+          {
+            "number": 2,
+            "target": "#studyGuideEditIdeas"
+          }
+        ],
+        "notes": [
+          "추천 없이 직접 쓴 요청으로 다음 단계에 넘어가도 됩니다."
+        ]
+      },
+      {
+        "id": "edit",
+        "title": "연결 방식 확인하고 구간 수정하기",
+        "instructions": [
+          "Edges로 수정한 부분과 주변 음악의 연결 방식을 정합니다. Smooth join은 부드럽게 잇고, Sharp switch는 전환을 더 뚜렷하게 합니다.",
+          "Regenerate를 누르면 선택 구간만 바뀐 새 버전이 생깁니다. 이전 버전은 그대로 남습니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#studyGuideEdges"
+          },
+          {
+            "number": 2,
+            "target": "#edit"
+          }
+        ]
+      },
+      {
+        "id": "choose",
+        "title": "버전 비교하고 최종 음악 선택하기",
+        "instructions": [
+          "위쪽 v1, v2에서 버전을 고른 뒤 Play로 들어보세요.",
+          "원하는 버전을 연 뒤 오른쪽 위 ‘이 음악으로 완료’를 누르면 그 음악으로 과제를 마칩니다."
+        ],
+        "anchors": [
+          {
+            "number": 1,
+            "target": "#steps"
+          },
+          {
+            "number": 2,
+            "target": "#guideExampleFinish",
+            "frame": "parent"
+          }
+        ],
+        "startNotice": {
+          "title": "과제 시간은 최대 7분입니다.",
+          "body": "‘안내 마치고 과제 시작’을 누른 뒤 편집기가 준비되면 시작됩니다. 첫 입력·추천·생성 대기·수정 시간이 모두 포함됩니다.",
+          "end": "7분이 지나면 새 요청은 멈춥니다. 이미 생성 중인 음악은 완성 후 최종 후보에서 고를 수 있습니다."
+        }
+      }
     ]
   },
   "conditions": {
-    "C1": {"name": "한 번 생성", "description": "음악을 한 번 생성하고, 결과를 들어본 뒤 선택합니다."},
-    "C2": {"name": "전체 재생성", "description": "설명을 바꾸며 음악 전체를 다시 생성할 수 있습니다."},
-    "C3": {"name": "구간 편집", "description": "원하는 구간을 골라 해당 부분의 음악을 수정할 수 있습니다."}
+    "C1": {
+      "name": "한 번에 생성",
+      "description": "직접 설명을 입력하고 음악을 한 번 생성합니다.",
+      "features": {
+        "range": false,
+        "regen": false,
+        "suggest": false
+      },
+      "upstreamCondition": "C1"
+    },
+    "C2": {
+      "name": "직접 입력 · 구간 수정",
+      "description": "추천 없이 직접 설명하며 원하는 구간의 음악을 수정합니다.",
+      "features": {
+        "range": true,
+        "regen": false,
+        "suggest": false
+      },
+      "upstreamCondition": "C3"
+    },
+    "C3": {
+      "name": "추천 · 전체 재생성",
+      "description": "키워드·프롬프트 추천을 사용할 수 있고, 음악 전체를 다시 만들 수 있습니다.",
+      "features": {
+        "range": false,
+        "regen": true,
+        "suggest": true
+      },
+      "upstreamCondition": "C2"
+    },
+    "C4": {
+      "name": "추천 · 구간 수정",
+      "description": "키워드·프롬프트 추천을 사용할 수 있고, 타임라인에서 원하는 구간의 음악만 수정할 수 있습니다.",
+      "features": {
+        "range": true,
+        "regen": false,
+        "suggest": true
+      },
+      "upstreamCondition": "C4"
+    }
   },
   "clips": {
-    "A": {"file": "spring_forest_to_dawn.mp4", "title": "Spring", "seconds": 25},
-    "B": {"file": "sintel_sunset_to_anger.mp4", "title": "Sintel", "seconds": 25},
-    "C": {"file": "bbb_glide_to_trap.mp4", "title": "Big Buck Bunny", "seconds": 25}
+    "A": {
+      "file": "spring_forest_to_dawn.mp4",
+      "title": "Spring",
+      "seconds": 25
+    },
+    "B": {
+      "file": "sintel_sunset_to_anger.mp4",
+      "title": "Sintel",
+      "seconds": 25
+    },
+    "C": {
+      "file": "bbb_glide_to_trap.mp4",
+      "title": "Big Buck Bunny",
+      "seconds": 25
+    },
+    "D": {
+      "file": "workshop_person_and_robot.mp4",
+      "title": "Workshop — person and robot",
+      "seconds": 25
+    }
   },
   "groups": [
-    [["C1", "A"], ["C2", "B"], ["C3", "C"]],
-    [["C3", "C"], ["C2", "B"], ["C1", "A"]],
-    [["C2", "C"], ["C3", "A"], ["C1", "B"]],
-    [["C1", "B"], ["C3", "A"], ["C2", "C"]],
-    [["C3", "B"], ["C1", "C"], ["C2", "A"]],
-    [["C2", "A"], ["C1", "C"], ["C3", "B"]]
+    [
+      [
+        "C1",
+        "B"
+      ],
+      [
+        "C4",
+        "C"
+      ],
+      [
+        "C2",
+        "D"
+      ],
+      [
+        "C3",
+        "A"
+      ]
+    ],
+    [
+      [
+        "C1",
+        "C"
+      ],
+      [
+        "C4",
+        "D"
+      ],
+      [
+        "C2",
+        "A"
+      ],
+      [
+        "C3",
+        "B"
+      ]
+    ],
+    [
+      [
+        "C1",
+        "D"
+      ],
+      [
+        "C4",
+        "A"
+      ],
+      [
+        "C2",
+        "B"
+      ],
+      [
+        "C3",
+        "C"
+      ]
+    ],
+    [
+      [
+        "C4",
+        "A"
+      ],
+      [
+        "C3",
+        "B"
+      ],
+      [
+        "C1",
+        "C"
+      ],
+      [
+        "C2",
+        "D"
+      ]
+    ],
+    [
+      [
+        "C4",
+        "A"
+      ],
+      [
+        "C3",
+        "C"
+      ],
+      [
+        "C1",
+        "B"
+      ],
+      [
+        "C2",
+        "D"
+      ]
+    ],
+    [
+      [
+        "C4",
+        "B"
+      ],
+      [
+        "C3",
+        "D"
+      ],
+      [
+        "C1",
+        "A"
+      ],
+      [
+        "C2",
+        "C"
+      ]
+    ],
+    [
+      [
+        "C3",
+        "A"
+      ],
+      [
+        "C2",
+        "B"
+      ],
+      [
+        "C4",
+        "C"
+      ],
+      [
+        "C1",
+        "D"
+      ]
+    ],
+    [
+      [
+        "C3",
+        "B"
+      ],
+      [
+        "C2",
+        "C"
+      ],
+      [
+        "C4",
+        "D"
+      ],
+      [
+        "C1",
+        "A"
+      ]
+    ],
+    [
+      [
+        "C3",
+        "D"
+      ],
+      [
+        "C2",
+        "A"
+      ],
+      [
+        "C4",
+        "B"
+      ],
+      [
+        "C1",
+        "C"
+      ]
+    ],
+    [
+      [
+        "C2",
+        "A"
+      ],
+      [
+        "C1",
+        "B"
+      ],
+      [
+        "C3",
+        "C"
+      ],
+      [
+        "C4",
+        "D"
+      ]
+    ],
+    [
+      [
+        "C2",
+        "B"
+      ],
+      [
+        "C1",
+        "A"
+      ],
+      [
+        "C3",
+        "D"
+      ],
+      [
+        "C4",
+        "C"
+      ]
+    ],
+    [
+      [
+        "C2",
+        "C"
+      ],
+      [
+        "C1",
+        "D"
+      ],
+      [
+        "C3",
+        "A"
+      ],
+      [
+        "C4",
+        "B"
+      ]
+    ]
   ],
   "intentions": [
-    ["I1", "최종적으로 이 영상에 어떤 음악 분위기를 표현하려고 했나요?"],
-    ["I2", "최종적으로 어느 장면에서 음악이 어떻게 달라지길 원했나요?"]
+    [
+      "I1",
+      "최종적으로 이 영상에 어떤 음악을 만들고 싶었나요?"
+    ],
+    [
+      "I2",
+      "음악을 영상의 어느 장면이나 순간에 맞추고 싶었나요? 그때 어떤 소리나 변화가 나오길 원했나요?"
+    ]
   ],
   "ratings": [
-    ["P1", "최종 음악은 영상의 전체적인 분위기와 목적에 잘 어울렸다."],
-    ["P2", "최종적으로 원했던 음악의 변화가 해당 장면이나 구간에서 나타났다."],
-    ["P3", "최종 음악 자체의 전반적인 품질이 좋았다."],
-    ["P4", "음악이 처음부터 끝까지 자연스럽게 이어졌다."],
-    ["P5", "이 방식으로 음악을 내가 원하는 방향으로 만들 수 있다고 느꼈다."],
-    ["P6", "이 방식으로 음악을 만드는 과정에 만족한다."]
+    [
+      "P1",
+      "최종 음악은 영상의 전체적인 분위기와 목적에 잘 어울렸다."
+    ],
+    [
+      "P2",
+      "의도한 음악적 변화나 소리가 원하는 장면·순간에 맞춰 나왔다."
+    ],
+    [
+      "P3",
+      "원하는 음악의 느낌을 표현하기 쉬웠다."
+    ],
+    [
+      "P4",
+      "음악이 처음부터 끝까지 자연스럽게 이어졌다."
+    ],
+    [
+      "P5",
+      "이 방식으로 음악을 내가 원하는 방향으로 만들 수 있다고 느꼈다."
+    ],
+    [
+      "P6",
+      "이 방식으로 음악을 만드는 과정에 만족한다."
+    ]
   ],
   "preference": [
-    ["C1", "한 번 생성"], ["C2", "전체 재생성"], ["C3", "구간 편집"],
-    ["similar", "세 방식이 비슷함"], ["depends", "상황에 따라 다름"]
+    [
+      "C1",
+      "프롬프트 추천 없이 직접 입력하고 한 번만 생성하는 방식"
+    ],
+    [
+      "C2",
+      "프롬프트 추천 없이 구간 수정을 사용할 수 있는 방식"
+    ],
+    [
+      "C3",
+      "프롬프트 추천을 사용하고 음악 전체를 다시 생성하는 방식"
+    ],
+    [
+      "C4",
+      "프롬프트 추천과 구간 수정을 모두 사용할 수 있는 방식"
+    ],
+    [
+      "similar",
+      "네 방식이 비슷함"
+    ],
+    [
+      "depends",
+      "상황에 따라 다름"
+    ]
   ],
   "listenerRatings": {
     "E1": "음악은 영상의 전체적인 분위기와 목적에 잘 어울린다.",
-    "E2": "제작자가 최종적으로 의도한 음악의 변화가 해당 장면이나 구간에서 나타난다."
-  }
+    "E2": "음악은 제작자가 원했던 전체적인 느낌과 음악적 특징을 잘 반영한다.",
+    "E3": "제작자가 원했던 음악적 변화나 소리가 의도한 장면·순간에 맞춰 나온다."
+  },
+  "creatorCount": 12,
+  "listenerCount": 4,
+  "timerPolicy": "initial-input",
+  "featureRatings": [
+    [
+      "F3_prompt",
+      "음악을 만들거나 수정할 때 프롬프트 후보를 추천받는 기능"
+    ],
+    [
+      "F3_timeline",
+      "타임라인에서 구간을 골라 그 부분의 음악만 수정하는 기능"
+    ]
+  ]
 }

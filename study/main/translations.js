@@ -1,3 +1,4 @@
+import {fourConditionEnglish} from './four-condition-translations.js';
 // English study copy. Korean source wording is the stable lookup key.
 export const english = {
   "생성 기록을 확인해 주세요.": "Please check the generation record.",
@@ -503,7 +504,12 @@ Object.assign(english,{
   '기록은 서버에 저장됩니다.':'Records are saved on the server.'
 });
 
+Object.assign(english, fourConditionEnglish);
+
 export const patterns = [
+  [/^배정 칸 (\d+)$/,m=>`Slot ${m[1]}`],
+  [/^배정 칸 (\d+): (\d+)명$/,m=>`Slot ${m[1]}: ${m[2]}`],
+  [/^(\d+)개의 결과물을 보며 각각 2–3문항에 답합니다\. 음악 취향만으로 판단하기보다 영상과의 어울림을 기준으로 평가해 주세요\.$/,m=>`View ${m[1]} results and answer 2–3 questions about each. Rate how well the music fits the video, rather than your musical taste alone.`],
   [/^선택한 구간: ([\d.]+)–([\d.]+)초$/,m=>`Selected segment: ${m[1]}–${m[2]} s`],
   [/^(공통 사용법|과제 사용법) (\d+) \/ (\d+)$/,(m,t)=>`${t(m[1])} ${m[2]} / ${m[3]}`],
   [/^그룹 (\d+)$/,m=>`Group ${m[1]}`],
@@ -534,6 +540,6 @@ export const patterns = [
     m=>`A break is offered after every ${m[1]} results. You can resume using the same link.`],
   [/^(\d+)개 중 (\d+)개를 평가했어요\. 응답은 저장됐고, 준비되면 이어서 진행할 수 있습니다\.$/,
     m=>`You have rated ${m[2]} of ${m[1]} results. Your responses are saved. Continue when you are ready.`],
-  [/^(영상과 음악을 듣고 어울림을 평가하는 연구|짧은 영상 세 개에 음악을 만드는 연구) 참여를 부탁드립니다\.\n\n(\S+)\n\n소리가 나는 PC 브라우저와 이어폰·헤드폰을 준비해 주세요\. 화면 안내에 따라 진행하면 결과와 응답은 자동 저장됩니다\. 중간에 창을 닫았다면 같은 개인 링크로 이어갈 수 있습니다\. 문제가 생기면 이 메시지에 답장해 주세요\.$/,
+  [/^(영상과 음악을 듣고 어울림을 평가하는 연구|짧은 영상 네 개에 음악을 만드는 연구) 참여를 부탁드립니다\.\n\n(\S+)\n\n소리가 나는 PC 브라우저와 이어폰·헤드폰을 준비해 주세요\. 화면 안내에 따라 진행하면 결과와 응답은 자동 저장됩니다\. 중간에 창을 닫았다면 같은 개인 링크로 이어갈 수 있습니다\. 문제가 생기면 이 메시지에 답장해 주세요\.$/,
     (m,t)=>`You are invited to take part in ${t(m[1]).toLowerCase()}.\n\n${m[2]}\n\nPlease use a computer browser with sound and earphones or headphones. Follow the on-screen instructions; your results and responses will be saved automatically. If you close the page, use the same personal link to resume. Reply to this message if you have any problems.`]
 ];

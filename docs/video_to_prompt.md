@@ -329,11 +329,18 @@ and adds only what the video knows (tempo, timing, scene).
 - named instruments or a genre become the arrangement: the creator's sentence opens all three prompts, which only
   vary it (full, stripped back to the first two instruments, bolder production);
 - otherwise a mood word picks the arrangements from a small table (playful, tense, dreamy, cinematic, energetic;
-  calm keeps the house rows) and the creator's words follow as the mood;
+  calm keeps the house rows) and the creator's words follow as the mood; if the words name no mood either, the
+  clip's own mood does (`clip_family`: its first mood tag with a family, else its expressive-cue emotion);
 - the mood also sets the playing cues.
 
-The video then only fits that: tempo base, where the arc rises and falls, the first key moment and the scene.
-Each card's reason says what came from the words. Keyword rules cannot understand a sentence the way the language
+The video then only fits that: tempo base, where the arc rises and falls (its main changes, `arc_shape`, each with
+the scene on screen as it starts: "driving and building (squirrel gliding over forest), then soft and laid back (tiny
+squirrel in sky)"), the first key moment and the scene. Each card's reason says what came from the words, or which
+of the clip's moods picked the arrangement. The cards name the style and instruments in everyday words
+(`PLAIN_INSTRUMENT`); the prompt keeps the model's terms. Above the cards, `follow_steps` lists what the music does
+when, in plain words (`PLAIN_LEVEL`: very quiet, soft, steady, lively, biggest), with the scenes and key moments,
+after the creator's energy words; the language model path shows the same line, since the times and levels are the
+rules'. Keyword rules cannot understand a sentence the way the language
 model does, so they are a fallback, not a replacement. The earlier version glued the words in front of three fixed
 styles, so the video's part ignored them.
 

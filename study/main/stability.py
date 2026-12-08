@@ -36,7 +36,9 @@ def check():
             errors.append(f'{tool}가 필요합니다.')
     protocol = json.loads((HERE / 'protocol.json').read_text())
     paths = [ROOT / 'index.html', ROOT / 'server.py', ROOT / 'samples/tigers_dancing.mp4']
-    paths += [ROOT / 'samples/demo' / c['file'] for c in protocol['clips'].values()]
+    paths += [ROOT / 'samples/demo' / c['file'] for c in protocol['clips'].values() if c.get('file')]
+    if any(not c.get('file') for c in protocol['clips'].values()):
+        print('실제 수집 전 네 번째 영상(D) 지정이 필요합니다. 현재는 연결 확인만 가능합니다.')
     errors += [f'파일이 없습니다: {p}' for p in paths if not p.is_file()]
     if errors:
         raise ValueError('\n'.join(errors))

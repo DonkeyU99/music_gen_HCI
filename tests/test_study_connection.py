@@ -81,11 +81,12 @@ class StudyConnectionTests(unittest.TestCase):
         self.music = self.start(MusicHandler)
         self.app = App(self.temp, upstream=f'http://127.0.0.1:{self.music.server_port}',
                        expected_model=stability.MODEL, connect_only=True, public_url='https://study.example.test')
-        self.app.store.create_participant('P01', 2)
+        self.app.store.create_participant('P01', 4)
         self.app.store.update_participant('P01', {'revision': 0, 'action': 'consent', 'data': {'agree': True}})
         self.app.store.update_participant('P01', {'revision': 1, 'action': 'guide_done', 'data': {'acknowledged': True}})
         self.app.store.update_participant('P01', {'revision': 2, 'action': 'condition_guide'})
         self.app.store.update_participant('P01', {'revision': 3, 'action': 'start', 'data': {'acknowledged': True}})
+        self.app.store.update_participant('P01', {'revision': 4, 'action': 'task_ready'})
         self.http = self.start(type('StudyHandler', (Handler,), {'app': self.app}))
         self.base = f'http://127.0.0.1:{self.http.server_port}'
 
@@ -132,6 +133,33 @@ class StudyConnectionTests(unittest.TestCase):
             self.request('/generate', b'{"prompt":"different","duration":5}', operation=op['id'])
         self.assertEqual(len(self.stub.jobs), 1)
 
+    def test_in_flight_generation_finishes_after_deadline_without_resubmission(self):
+        op = self.create_operation()
+        s = self.app.store.get('participant', 'P01')
+        s['trials'][0]['deadline'] = time.time() - 1
+        self.app.store.write(self.app.store.path('participant', 'P01'), s)
+        with self.request('/generate', b'{"prompt":"warm","duration":5}', operation=op['id']):
+            pass
+        result = self.wait_operation(op['id'])
+        self.assertEqual(result['status'], 'ready')
+        self.assertGreater(result['deadlineOverrunSeconds'], 0)
+        self.assertEqual(len(self.stub.jobs), 1)
+        with self.assertRaises(StudyError):
+            self.app.operations.create('P01', {'id':uuid.uuid4().hex, 'trial':0, 'kind':'generate', 'meta':op['meta']})
+
+    def test_no_suggestion_conditions_block_all_recommendation_routes(self):
+        self.app.connect_only = False
+        for condition in ('C1','C2'):
+            s = self.app.store.get('participant','P01')
+            s['trials'][0]['condition'] = condition
+            self.app.store.write(self.app.store.path('participant','P01'),s)
+            for route in ('/suggest','/suggest_edit','/chips'):
+                with self.subTest(condition=condition,route=route), self.assertRaises(urllib.error.HTTPError) as error:
+                    self.request(route,b'{}')
+                self.assertIn(error.exception.code,(400,403))
+        self.assertEqual(self.calls,[])
+        self.assertEqual(self.stub.jobs,[])
+
     def test_completed_operation_is_acknowledged_only_after_audio_and_version_save(self):
         op = self.create_operation()
         with self.request('/generate', b'{"prompt":"calm","duration":5}', operation=op['id']):
@@ -154,9 +182,6 @@ class StudyConnectionTests(unittest.TestCase):
             'versions': [{'id': 'v1', 'parent': None, 'kind': 'generate'}], 'initialHeard': False, 'snapshot': {}}})
         body = {'id': uuid.uuid4().hex, 'trial': 0, 'kind': 'edit',
                 'meta': {'parent': 0, 'kind': 'edit', 'prompt': 'brighter', 'range': [1, 3]}}
-        with self.assertRaises(StudyError):
-            self.app.operations.create('P01', body)
-        s = store.update_participant('P01', {'revision': s['revision'], 'action': 'revision_start'})
         op = self.app.operations.create('P01', body)
         self.assertEqual(op['status'], 'new')
         self.assertFalse(s['trials'][0]['initialHeard'])

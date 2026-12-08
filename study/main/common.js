@@ -2,7 +2,7 @@ import {localizedText,setText,setTextAttribute,pruneTranslations} from './i18n.j
 export {setText} from './i18n.js';
 export const ctx = {protocol:null, session:null, token:'', preview:false, offset:0, render:null, renderId:0};
 export const $ = id => document.getElementById(id);
-export const conditionName = id => id==='C1'?'한 번만 생성':ctx.protocol.conditions[id].name;
+export const conditionName = id => ctx.protocol.conditions[id].name;
 export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
   for (const [key,value] of Object.entries(attrs)) {
@@ -74,23 +74,24 @@ export function button(text, action, primary=true) {
     try { await action(); } catch(err) { setError(err); saved('저장 실패 · 다시 시도해 주세요'); } finally { b.disabled=false; }
   }});
 }
-export function progress(index, total=3) {
+export function progress(index, total=4) {
   return el('div',{class:'steps','aria-label':`${index+1}/${total} 과제`},Array.from({length:total},(_,i)=>el('span',{class:i<index?'done':i===index?'current':''})));
 }
-export function scale(key,title,value,{na=false,disabled=false,hint=null}={}) {
+export function scale(key,title,value,{na=false,disabled=false,hint=null,feature=false}={}) {
   const choice=v=>el('label',{class:typeof v==='string'?'extra':''},
     el('input',{type:'radio',name:key,value:String(v),checked:value===v,disabled,required:true}),
-    v==='na'?'해당 없음':v==='unknown'?'판단 불가':String(v));
+    v==='na'?'해당 없음':v==='unknown'?'판단 불가':v==='unused'?'사용하지 않음':String(v));
   return el('div',{class:'scale-question'},el('label',{class:'scale-title',text:title}),
-    hint?el('p',{class:'hint',text:hint}):null,
+    hint||feature?el('p',{class:'hint',text:hint||'4는 영향 없음입니다. 쓰지 않았다면 ‘사용하지 않음’을 골라 주세요.'}):null,
     el('div',{class:'scale'},
       el('div',{class:'scale-main'},el('div',{class:'scale-values'},[1,2,3,4,5,6,7].map(choice)),
-        el('div',{class:'scale-ends'},el('span',{text:'1 전혀 그렇지 않다'}),el('span',{text:'7 매우 그렇다'}))),
-      el('div',{class:'scale-extras'},[...(na?['na']:[]),'unknown'].map(choice))));
+        el('div',{class:'scale-ends'},el('span',{text:feature?'1 매우 방해됐다':'1 전혀 그렇지 않다'}),el('span',{text:feature?'7 매우 도움됐다':'7 매우 그렇다'}))),
+      el('div',{class:'scale-extras'},[...(na?['na']:[]),...(feature?['unused']:[]),'unknown'].map(choice))));
 }
 export function formValues(form) {
   const out=Object.fromEntries(new FormData(form));
-  for(const [k,v] of Object.entries(out)) if(/^[PE][1-6]$/.test(k)&&/^[1-7]$/.test(v)) out[k]=Number(v);
+  for(const [k,v] of Object.entries(out)) if(/^(?:[PE][1-6]|F3_prompt|F3_timeline)$/.test(k)&&/^[1-7]$/.test(v)) out[k]=Number(v);
+  if(form.elements.noTiming){out.hasTimingIntent=out.noTiming!=='on';if(!out.hasTimingIntent)out.I2='특정 시점 의도 없음';}
   return out;
 }
 export function localKey() { return `main-study:${ctx.studyId}:${ctx.role}:${ctx.session.id}:${ctx.session.trialIndex}:${ctx.session.step}`; }

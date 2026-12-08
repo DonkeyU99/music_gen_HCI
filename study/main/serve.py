@@ -35,15 +35,17 @@ import zipfile
 if __package__:
     from .storage import Store, StudyError, require
     from .operations import Operations
+    from .policy import features, open_task, validate_live_clips
 else:
     from storage import Store, StudyError, require
     from operations import Operations
+    from policy import features, open_task, validate_live_clips
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 STATIC = {'app.js', 'common.js', 'participant.js', 'listener.js', 'admin.js',
-          'editor-bridge.js', 'editor-bootstrap.js', 'editor-guide.js', 'editor-recovery.js', 'i18n.js', 'translations.js', 'style.css', 'index.html'}
-PROXY_POST = {'/generate', '/edit', '/analyze', '/suggest', '/compose', '/suggest_edit', '/augment', '/classify_edit'}
+          'editor-policy.js', 'four-condition-translations.js', 'editor-bridge.js', 'editor-bootstrap.js', 'editor-guide.js', 'editor-recovery.js', 'i18n.js', 'translations.js', 'style.css', 'index.html'}
+PROXY_POST = {'/generate', '/edit', '/analyze', '/suggest', '/compose', '/suggest_edit', '/augment', '/classify_edit', '/chips'}
 
 
 def wav_bytes(raw):
@@ -64,7 +66,7 @@ def wav_bytes(raw):
 
 
 class App:
-    def __init__(self, out, preview=False, upstream=None, seconds=None, expected_model=None, connect_only=False, public_url=None, preview_templates=False):
+    def __init__(self, out, preview=False, upstream=None, seconds=None, expected_model=None, connect_only=False, public_url=None, preview_templates=False, protocol_path=None):
         self.preview, self.upstream = preview, upstream.rstrip('/') if upstream else None
         self.expected_model, self.connect_only = expected_model, connect_only
         self.preview_templates = preview_templates
@@ -82,7 +84,14 @@ class App:
         require(preview or (len(secret) >= 32 and len(self.password) >= 12 and upstream),
                 '실제 수집에는 STUDY_SECRET(32자 이상), STUDY_ADMIN_PASSWORD(12자 이상), --upstream이 필요합니다.')
         self.secret = secret.encode() if secret else secrets.token_bytes(32)
-        self.protocol = json.loads((HERE / 'protocol.json').read_text())
+        self.protocol = json.loads((Path(protocol_path) if protocol_path else HERE / 'protocol.json').read_text())
+        if not preview and not connect_only:
+            validate_live_clips(self.protocol, ROOT)
+        if preview:
+            for clip in self.protocol['clips'].values():
+                if not clip.get('file'):
+                    clip.update(file=clip['previewFile'], placeholder=True)
+        self.editor_source = json.loads((HERE / 'editor-source.json').read_text())
         if seconds is not None:
             require(preview and seconds > 0, '시간 단축은 미리보기에서만 가능합니다.')
             self.protocol['revisionSeconds'] = seconds
@@ -320,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == 'POST' and p == '/study/api/session':
             role, ident = self.auth()
             data = json.loads(self.body())
-            if role == 'participant' and data.get('action') == 'finish':
+            if role == 'participant' and data.get('action') in ('finish', 'finish_empty'):
                 require(ident not in app.active, '진행 중인 생성이 끝난 뒤 최종 선택해 주세요.', 409)
                 s = store.get(role, ident)
                 require(not app.operations.pending(ident, s['trialIndex']), '새 음악의 복구·저장을 마친 뒤 선택해 주세요.', 409)
@@ -365,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, html.encode(), 'text/html; charset=utf-8')
         if method == 'GET' and p.startswith('/clips/'):
             name = p.removeprefix('/clips/')
-            allowed = {c['file']: ROOT / 'samples' / 'demo' / c['file'] for c in app.protocol['clips'].values()}
+            allowed = {c['file']: ROOT / 'samples' / 'demo' / c['file'] for c in app.protocol['clips'].values() if c.get('file')}
             allowed['guide.mp4'] = ROOT / 'samples' / 'tigers_dancing.mp4'
             require(name in allowed and allowed[name].is_file(), '영상을 찾을 수 없습니다.', 404)
             return self.file(allowed[name], 'video/mp4')
@@ -437,11 +446,15 @@ class Handler(BaseHTTPRequestHandler):
         if method == 'POST':
             require(self.headers.get('X-Study-Trial') == str(s['trialIndex']), '과제가 바뀌었습니다. 새로고침해 주세요.', 409)
             require(self.headers.get('X-Study-Phase') == s['step'], '진행 단계가 바뀌었습니다. 새로고침해 주세요.', 409)
-            require(self.route != '/edit' or t['condition'] == 'C3', '현재 조건에서는 구간 편집을 사용할 수 없습니다.')
+            capability = features(app.protocol, t['condition'])
+            require(self.route not in ('/edit', '/augment', '/suggest_edit') or capability['range'], '현재 조건에서는 구간 편집을 사용할 수 없습니다.')
+            require(self.route not in ('/suggest', '/suggest_edit', '/chips') or capability['suggest'], '현재 조건에서는 프롬프트 추천을 사용할 수 없습니다.', 403)
+            if self.route not in ('/analyze', '/classify_edit') and not operation:
+                require(open_task(t), '과제 준비 상태와 남은 시간을 확인해 주세요.', 409)
             if is_music and not operation:
                 require(not t['deadline'] or time.time() < t['deadline'], '수정 시간이 끝났습니다.', 409)
-                require(not t['versions'] or t['deadline'] is not None, '수정 시간을 먼저 시작해 주세요.', 409)
-                require(self.route != '/generate' or not t['versions'] or t['condition'] == 'C2', '현재 조건에서는 다시 생성할 수 없습니다.')
+                require(not t['versions'] or t['deadline'] is not None, '과제 준비 상태를 확인해 주세요.', 409)
+                require(self.route != '/generate' or not t['versions'] or capability['regen'], '현재 조건에서는 다시 생성할 수 없습니다.')
         body = self.body() if method == 'POST' else None
         if operation:
             op = app.operations.get(operation, ident)
@@ -496,7 +509,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({'participants': participants, 'listeners': listeners,
                               'results': results, 'preview': app.preview,
                               'editorVersion': app.editor_hash, 'protocolVersion': app.protocol['version'],
-                              'wrapperVersion': app.wrapper_version, 'publicUrl': app.public_url, 'connectOnly': app.connect_only})
+                              'editorSource': app.editor_source, 'wrapperVersion': app.wrapper_version, 'publicUrl': app.public_url, 'connectOnly': app.connect_only})
         m = re.fullmatch(r'participants/(P[0-9]{2,4})(\.json|/note|/help-resolved)', path)
         if m:
             s = store.get('participant', m[1])
@@ -582,8 +595,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, out.getvalue(), 'application/zip', headers)
             if path == 'participants.csv':
                 cols = ['participant', 'group', 'order', 'condition', 'clip', 'resultId', 'final', 'guideStartedAt', 'guideCompletedAt', 'startedAt',
-                        'revisionStartedAt', 'deadline', 'endedAt', 'overrunSeconds', 'versions', 'I1', 'I2']
-                cols += [x[0] for x in app.protocol['ratings']] + ['F1', 'F2', 'preview', 'editorVersion', 'protocolVersion']
+                        'revisionStartedAt', 'deadline', 'endedAt', 'overrunSeconds', 'noOutput', 'noOutputReason', 'versions', 'I1', 'I2', 'hasTimingIntent', 'upstreamCondition']
+                cols += [x[0] for x in app.protocol['ratings']] + ['F1', 'F2', 'F3_prompt', 'F3_timeline', 'preview', 'editorVersion', 'protocolVersion']
                 rows = []
                 for s in participants:
                     for i, t in enumerate(s['trials']):
@@ -592,7 +605,7 @@ class Handler(BaseHTTPRequestHandler):
                                      'versions': len(t['versions']), 'preview': s['preview'],
                                      'editorVersion': s['editorVersion'], 'protocolVersion': s['protocolVersion']})
             else:
-                cols = ['listener', 'order', 'resultId', 'participant', 'condition', 'clip', 'E1', 'E2', 'E1At', 'E2At', 'preview']
+                cols = ['listener', 'order', 'resultId', 'participant', 'condition', 'clip', 'E1', 'E2', 'E3', 'E1At', 'E2At', 'E3At', 'preview']
                 rows = []
                 for s in listeners:
                     for i, result_id in enumerate(s['order']):
@@ -615,14 +628,15 @@ def main():
     ap.add_argument('--preview-templates', action='store_true', help='Preview only: use an offline local --no-music server for prompt templates')
     ap.add_argument('--port', type=int, default=8871)
     ap.add_argument('--out', type=Path)
+    ap.add_argument('--protocol', type=Path, help='Study protocol including the final four video files')
     ap.add_argument('--upstream', help='Existing music server, for example http://127.0.0.1:8772')
     ap.add_argument('--expected-model', help='Require the upstream model name, e.g. stable-audio-3/api')
     ap.add_argument('--connect-only', action='store_true', help='Allow health checks but block all model POST requests')
     ap.add_argument('--public-url', help='Public HTTPS origin for invitation links, without a path')
-    ap.add_argument('--revision-seconds', type=int, help='Preview tests only; normal duration is 600 seconds')
+    ap.add_argument('--revision-seconds', type=int, help='Preview tests only; normal duration is 420 seconds')
     args = ap.parse_args()
     out = args.out or HERE / 'results' / ('preview' if args.preview else 'live')
-    Handler.app = App(out, args.preview, args.upstream, args.revision_seconds, args.expected_model, args.connect_only, args.public_url, args.preview_templates)
+    Handler.app = App(out, args.preview, args.upstream, args.revision_seconds, args.expected_model, args.connect_only, args.public_url, args.preview_templates, args.protocol)
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     print(f'Study {"preview (mock music)" if args.preview else "live"}: http://localhost:{args.port}/', flush=True)
     print(f'Results: {out}', flush=True)

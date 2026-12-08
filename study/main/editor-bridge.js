@@ -4,7 +4,7 @@
 (() => {
   const CHANNEL='music-study-v1';
   let config=null,initializing=false,initialized=false,committing=false,heard=false,listening=null,heardRanges=[];
-  let known=new Set(),lastState='',originalUI,originalRun,offset=0,guide=null,recovery=null,locale=null;
+  let known=new Set(),lastState='',originalUI,originalRun,offset=0,guide=null,recovery=null,locale=null,enforcePolicy=()=>{};
   const parentSaves=new Map();let saveSerial=0;
   function saveBeforeOperation(){
     return new Promise((resolve,reject)=>{const id=++saveSerial;
@@ -29,8 +29,9 @@
     if(!initialized||committing||recovery?.locked)return false;
     if(window.__studyHealth?.studyConnectOnly)return false;
     if(config.guide)return false;
-    if(!S.versions.length)return true;
-    return config.trial.condition!=='C1'&&!!config.trial.deadline&&tickNow()<config.trial.deadline*1000;
+    if(!config.trial.startedAt)return false;
+    if(config.trial.condition==='C1')return !S.versions.length;
+    return !!config.trial.deadline&&tickNow()<config.trial.deadline*1000;
   }
   function enforce(){
     if(!config)return;
@@ -43,12 +44,14 @@
         if(button.previousElementSibling?.tagName==='I')button.previousElementSibling.hidden=true;
       }
     }
-    if(guide){guide.enforce();return;}
+    if(guide){guide.enforce();enforcePolicy();return;}
+    enforcePolicy();
     if($('projName'))$('projName').hidden=true;
     if($('clipName'))locale.setText($('clipName'),S.clipName?`${Math.round(S.dur)}초 영상`:'');
     if(!canModify()){
-      for(const id of ['gen','edit','editSuggestBtn','toSeed','wholeBtn','instr','abrupt','change'])if($(id))$(id).disabled=true;
+      for(const id of ['gen','edit','suggestBtn','clipChipsBtn','rangeChipsBtn','editSuggestBtn','toSeed','wholeBtn','instr','intent','prompt','script','abrupt','change'])if($(id))$(id).disabled=true;
     }
+    if(!canModify())for(const button of document.querySelectorAll('#seedChips button,#editChips button,#sugg button,#editSugg button'))button.disabled=true;
     if(window.__studyHealth?.studyConnectOnly&&$('suggestBtn'))$('suggestBtn').disabled=true;
     if($('doneNote'))$('doneNote').hidden=true;
   }
@@ -65,7 +68,8 @@
     return {view:S.view,screen:S.screen,sel:S.sel,script:S.script,analysis:S.analysis,events:S.log.slice(),heardRanges,
       versionRatings:Object.fromEntries(S.versions.filter(v=>v.rating!=null).map(v=>[v.id,v.rating])),
       waitingMs:S.waitMs,sessionMs:Date.now()-S.t0,busy:S.busy,inputs,backend:modelName||'mock',
-      suggestions:S.suggestions,chosen:S.chosen,editSuggestions:S.editSuggestions,editChosen:S.editChosen};
+      suggestions:S.suggestions,suggestFollow:S.suggestFollow,chosen:S.chosen,editSuggestions:S.editSuggestions,editChosen:S.editChosen,
+      clipChips:S.clipChips,rangeChips:S.rangeChips,rangeChipsFor:S.rangeChipsFor,studyCondition:config.trial.condition,features:config.conditions[config.trial.condition].features};
   }
   function checkpoint(){
     return {versions:S.versions.map(versionMeta),initialHeard:heard,snapshot:snapshot(),
@@ -89,10 +93,11 @@
     if(typeof S!=='object'||typeof ui!=='function'||typeof addVersion!=='function'||!$('videoFile')?.onchange)throw Error('편집기 연결 규격이 바뀌었습니다. 연구자에게 알려 주세요.');
     for(let i=0;i<100&&!window.__studyHealth;i++)await new Promise(r=>setTimeout(r,100));
     if(!window.__studyHealth||window.__studyHealth.error||(!data.guide&&!data.preview&&!window.__studyHealth.model))throw Error('음악 서버를 확인하지 못했습니다. 연구자에게 알려 주세요.');
+    enforcePolicy=(await import('/assets/editor-policy.js')).installPolicy(data.conditions);
     S.cond=data.trial.condition;$('pid').value='';
     originalUI=ui;ui=function(){originalUI();enforce();};
     originalRun=run;run=async function(kind,fn,label){
-      if(['generate','edit','compose','suggest_edit'].includes(kind)&&!canModify())throw Error('수정 시작 또는 남은 시간을 확인해 주세요.');
+      if(['generate','edit','compose','suggest','suggest_edit'].includes(kind)&&!canModify())throw Error('과제 준비 상태와 남은 시간을 확인해 주세요.');
       return recovery?recovery.run(kind,fn,label,originalRun):originalRun(kind,fn,label);
     };
     $('finish').onclick=accept;
@@ -120,7 +125,7 @@
         S.view=Number.isInteger(snap.view)?Math.min(Math.max(0,snap.view),S.versions.length-1):S.versions.length-1;
         S.screen=['seed','version','accept'].includes(snap.screen)?snap.screen:'version';
       }
-      for(const key of ['sel','script','analysis','suggestions','chosen','editSuggestions','editChosen'])if(snap[key]!=null)S[key]=snap[key];
+      for(const key of ['sel','script','analysis','suggestions','chosen','editSuggestions','editChosen','suggestFollow','clipChips','rangeChips','rangeChipsFor'])if(snap[key]!=null)S[key]=snap[key];
       for(const [id,value] of Object.entries(snap.inputs||{}))if($(id))$(id).value=value;
       S.log=snap.events||S.log;S.waitMs=snap.waitingMs||0;S.t0=t.startedAt?t.startedAt*1000:Date.now();
       heard=!!t.initialHeard;
@@ -128,12 +133,12 @@
       stop=function(){observeListening();listening=null;originalStop();};
       play=function(...args){originalPlay(...args);if(S.playId==='v1')listening={from:args[1]||0,to:args[2]||S.dur,at:actx.currentTime};};
     }
-    if(data.guide){guide=(await import('/assets/editor-guide.js')).setupGuide({condition:data.guideCondition,onNavigate:step=>send('guide_navigate',{step})});guide.show(data.guideStep);}
+    if(data.guide){guide=(await import('/assets/editor-guide.js')).setupGuide({condition:data.guideCondition||'C1',onNavigate:step=>send('guide_navigate',{step})});guide.show(data.guideStep,data.guideAnchors);}
     else if(!data.preview){
       recovery=(await import('/assets/editor-recovery.js')).setupRecovery(saveBeforeOperation);
       const originalAdd=addVersion;addVersion=function(v){recovery.added(v);return originalAdd(v);};
     }
-    initialized=true;ui();document.getElementById('studyLoadingStyle')?.remove();
+    initialized=true;log('study_policy',{condition:data.trial.condition,features:data.conditions[data.trial.condition].features,upstreamCondition:data.conditions[data.trial.condition].upstreamCondition});ui();document.getElementById('studyLoadingStyle')?.remove();
     send('ready',{state:{versions:S.versions.length,busy:S.busy,initialHeard:heard}});report();
     if(data.operation&&recovery)recovery.resume(data.operation).catch(err=>send('error',{message:err.message}));
   }
@@ -146,7 +151,7 @@
       else if(m.type==='checkpoint_complete'){
         const p=parentSaves.get(m.id);if(p){clearTimeout(p.timer);parentSaves.delete(m.id);m.error?p.reject(Error(m.error)):p.resolve();}
       }
-      else if(m.type==='guide_step'&&initialized&&guide){guide.show(m.step);send('reply',{id:m.id,data:{step:m.step}});}
+      else if(m.type==='guide_step'&&initialized&&guide){guide.show(m.step,m.anchors);send('reply',{id:m.id,data:{step:m.step}});}
       else if(m.type==='checkpoint'&&initialized&&!config.guide)send('reply',{id:m.id,data:checkpoint()});
       else if(m.type==='saved'){known=new Set(m.ids);}
       else if(m.type==='permissions'){config.trial=m.trial;offset=m.serverOffset;ui();}

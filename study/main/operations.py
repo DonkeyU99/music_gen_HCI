@@ -10,8 +10,10 @@ import urllib.request
 
 try:
     from .storage import require, StudyError
+    from .policy import features, open_task
 except ImportError:
     from storage import require, StudyError
+    from policy import features, open_task
 
 
 class Operations:
@@ -68,10 +70,10 @@ class Operations:
             expected_kind = 'edit' if kind == 'edit' else ('regenerate' if t['versions'] else 'generate')
             require(meta.get('kind') == expected_kind, '음악 버전의 종류를 확인해 주세요.')
             require(len(json.dumps(meta)) < 20000, '설명이 너무 깁니다.')
-            if t['versions']:
-                require(t['deadline'] and time.time() < t['deadline'], '수정 시작과 남은 시간을 확인해 주세요.', 409)
-            require(kind != 'edit' or (t['condition'] == 'C3' and t['versions']), '구간 편집 조건을 확인해 주세요.')
-            require(kind != 'generate' or not t['versions'] or t['condition'] == 'C2', '한 번만 생성할 수 있습니다.')
+            require(open_task(t), '과제 준비 상태와 남은 시간을 확인해 주세요.', 409)
+            capability = features(self.app.protocol, t['condition'])
+            require(kind != 'edit' or (capability['range'] and t['versions']), '구간 편집 조건을 확인해 주세요.')
+            require(kind != 'generate' or not t['versions'] or capability['regen'], '한 번만 생성할 수 있습니다.')
             require(meta.get('parent') is None if not t['versions'] else type(meta.get('parent')) is int and 0 <= meta['parent'] < len(t['versions']), '기준 음악을 확인해 주세요.')
             if kind == 'edit':
                 r = meta.get('range', [])
@@ -118,7 +120,9 @@ class Operations:
                     f.write(result); f.flush(); os.fsync(f.fileno())
                 os.replace(tmp, dest)
                 op = self.get(ident)
-                op.update(status='ready', completedAt=time.time(), model=model)
+                trial = self.store.get('participant', participant)['trials'][op['trial']]
+                op.update(status='ready', completedAt=time.time(), model=model,
+                          deadlineOverrunSeconds=max(0, time.time() - trial['deadline']) if trial['deadline'] else 0)
                 self.save(op)
                 self.store.audit('operation_ready', participant, operation=ident, trial=op['trial'])
         except Exception:
