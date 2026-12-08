@@ -56,6 +56,9 @@ section.on{display:flex}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chips button{border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:400}
 .chips button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.chips .from{font-size:11.5px;color:var(--muted);align-self:center;margin-right:2px}
+.chips .grp{min-width:56px}
+.chips .br{flex-basis:100%;height:0}
 .round{width:30px;height:30px;border-radius:50%;padding:0;background:var(--accent);border-color:var(--accent);color:#fff;font-size:11px}
 .slider{margin-top:12px}
 .req{display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:12.5px}
@@ -78,6 +81,8 @@ section.on{display:flex}
 .sugg .inst{display:block;font-size:12.5px;margin-top:2px}
 .sugg details{margin-top:4px;font-size:12px;color:var(--muted)}
 .sugg summary{cursor:pointer;width:max-content}
+.follow{font-size:12.5px;line-height:1.5;margin-top:8px}
+.follow:empty{display:none}
 .note{font-size:12.5px;color:var(--muted);margin-top:8px}
 .note b{color:var(--ok);font-weight:600}
 .foot{display:flex;align-items:center;gap:10px}
@@ -133,8 +138,9 @@ section.on{display:flex}
   <div class="topr">
     <select id="cond" title="Study condition">
       <option value="C1">C1 · one-shot</option>
-      <option value="C2">C2 · iterative, full regenerate</option>
-      <option value="C3" selected>C3 · timeline editing</option>
+      <option value="C2">C2 · ours, no timeline editing</option>
+      <option value="C3">C3 · ours, no prompt suggestions</option>
+      <option value="C4" selected>C4 · ours, full</option>
     </select>
     <input id="pid" placeholder="Participant" style="width:100px;padding:6px 10px">
     <button id="exportWav">Export WAV</button>
@@ -158,9 +164,11 @@ section.on{display:flex}
         <div class="lbl" style="margin-top:0">How should the music feel?</div>
         <textarea id="intent" rows="2" placeholder="e.g. playful and bouncy, then calm at the end"></textarea>
         <div class="chips" id="seedChips"></div>
+        <div class="row" style="margin-top:6px"><button class="link" id="clipChipsBtn">✨ Suggest keywords from my clip</button><span class="muted" id="clipChipsNote"></span></div>
         <div class="row" style="margin-top:10px"><button id="suggestBtn" class="soft">✨ Turn into prompts for my clip</button>
           <span class="muted" id="suggestNote"></span></div>
         <div class="req" id="seedReq"></div>
+        <div class="follow" id="suggFollow"></div>
         <ul id="sugg" class="sugg"></ul>
         <div id="promptBox" class="reveal">
           <div class="lbl">Prompt for v1 <span style="font-weight:400">(edit it if you like)</span></div>
@@ -204,6 +212,7 @@ section.on{display:flex}
         <textarea id="instr" rows="2" style="margin-top:10px" placeholder="What should change here?"></textarea>
         <div class="req" id="reqNote"></div>
         <div class="chips" id="editChips"></div>
+        <div class="row" style="margin-top:6px"><button class="link" id="rangeChipsBtn">✨ Suggest new keywords from the timeline</button></div>
         <div class="row" style="margin-top:8px"><button class="link" id="editSuggestBtn">✨ Ideas for this part</button><span class="muted" id="editSuggestNote"></span></div>
         <ul id="editSugg" class="sugg"></ul>
         <div class="slider">
@@ -460,9 +469,17 @@ if (location.protocol.startsWith('http')) {
 // State, analysis helpers
 // ---------------------------------------------------------------------------
 const $ = id => document.getElementById(id);
-const S = {cond: /^C[123]$/.exec(new URLSearchParams(location.search).get('cond')) ? new URLSearchParams(location.search).get('cond') : 'C3', dur: 30, versions: [], view: -1, sel: null, pos: 0, busy: false, playing: false,
-           thumbs: [], thumbTok: 0, log: [], t0: Date.now(), waitMs: 0, videoUrl: null, suggestions: [], chosen: -1, suggestErr: '',
+// Study conditions (docs/design.md): range = timeline range editing; regen = whole-track takes from the Seed screen;
+// suggest = prompt suggestions (Turn into prompts, Ideas for this part, keyword chips from the video, 'Instead' wording).
+// The refinement of the creator's own words (the script at Generate, grounding of range edits) runs in every condition.
+// C1 one take; C2 ours without timeline editing; C3 ours without prompt suggestions; C4 ours, full.
+const COND = {C1: {range: false, regen: false, suggest: true}, C2: {range: false, regen: true, suggest: true},
+              C3: {range: true, regen: false, suggest: false}, C4: {range: true, regen: false, suggest: true}};
+const can = k => COND[S.cond][k];
+const S = {cond: /^C[1234]$/.exec(new URLSearchParams(location.search).get('cond')) ? new URLSearchParams(location.search).get('cond') : 'C4', dur: 30, versions: [], view: -1, sel: null, pos: 0, busy: false, playing: false,
+           thumbs: [], thumbTok: 0, log: [], t0: Date.now(), waitMs: 0, videoUrl: null, suggestions: [], suggestFollow: [], chosen: -1, suggestErr: '',
            analysis: null, analysisNote: '', editSuggestions: [], editChosen: -1, editSuggestRange: null, editSuggestErr: '',
+           clipChips: [], rangeChips: [], rangeChipsFor: null,   // keyword chips from the clip / the selection, on request
            hum: null, humErr: '', humFeatures: null,
            screen: 'seed', playId: null, busyLabel: '', busyT: 0, err: '', clipName: '', accepted: null};  // screen: 'seed' | 'version' | 'accept'  // hum: {buffer, source: 'mic' | 'file', name, dur}; humFeatures: tempo/key from /analyze_hum
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -671,7 +688,7 @@ new ResizeObserver(() => draw()).observe(cv);
 
 // Pointer: click to jump; in C3 on a version, drag to select, drag an edge to resize, drag inside to move
 let drag = null;
-const canSelect = () => S.cond === 'C3' && S.screen === 'version' && !S.busy && !!cur();
+const canSelect = () => can('range') && S.screen === 'version' && !S.busy && !!cur();
 function hitMode(e) {
   if (!S.sel || !canSelect()) return 'new';
   const px = e.clientX - cv.getBoundingClientRect().left, a = xOf(S.sel[0]), b = xOf(S.sel[1]);
@@ -729,7 +746,7 @@ function seedPrompt() {
 
 // With a clip the server can analyse, Generate takes two clicks: the first fuses the creator's words and feeling with
 // the video (and, for another whole-track take in C2, the previous script) into the script the music model gets
-// (/compose); the creator reads or edits it; the second click makes the music from it. Same in C1, C2 and C3.
+// (/compose); the creator reads or edits it; the second click makes the music from it. Same in all conditions.
 async function composeScript() {
   const words = $('prompt').value.trim(), feeling = $('intent').value.trim(), previous = S.versions.length ? cur().prompt : '';
   try {
@@ -745,7 +762,7 @@ async function composeScript() {
 }
 
 $('gen').onclick = async () => {
-  if (S.cond !== 'C2' && S.versions.length) return go('version', 0);
+  if (!can('regen') && S.versions.length) return go('version', 0);
   if (canAnalyze && hasVideo && !S.script) return composeScript();
   stop(); const sc = S.script, prompt = sc ? $('script').value.trim() || sc.script : seedPrompt(), parent = S.versions.length ? S.view : null;
   const promptAuto = sc ? !sc.words && !sc.feeling : !$('prompt').value.trim() && !$('intent').value.trim();
@@ -834,7 +851,8 @@ $('videoFile').onchange = e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   if (S.versions.length && !S.accepted && !confirm('Load a new clip? This starts a new project and clears the current versions.')) return;
   reset(); const url = S.videoUrl = URL.createObjectURL(f); vid.src = url; hasVideo = false; S.clipName = f.name; S.thumbs = [];
-  S.suggestions = []; S.chosen = -1; S.suggestErr = ''; S.analysis = null; S.analysisNote = '';
+  S.suggestions = []; S.suggestFollow = []; S.chosen = -1; S.suggestErr = ''; S.analysis = null; S.analysisNote = '';
+  S.clipChips = []; S.rangeChips = []; S.rangeChipsFor = null;
   $('prompt').value = ''; $('intent').value = ''; $('instr').value = ''; $('abrupt').value = 0; $('change').value = 50;
   vid.onloadedmetadata = () => {
     hasVideo = true; S.dur = Math.min(90, Math.round(vid.duration * 10) / 10); vid.currentTime = Math.min(.1, S.dur);
@@ -910,7 +928,7 @@ const seedText = () => [$('prompt').value, $('intent').value].map(x => x.trim())
 function renderSeedReq() {
   const box = $('seedReq'), text = seedText(), c = CHECKS[text], ko = KO(text); box.textContent = '';
   if (!$('prompt').disabled) checkText(text, 'seed');
-  for (const n of c ? c.cannot : []) box.append(el('div', 'w', `⚠ ${ko ? n.ko : n.en} ${ko ? '대신' : 'Instead, try'}: ${n.instead}`));
+  for (const n of c ? c.cannot : []) box.append(el('div', 'w', `⚠ ${ko ? n.ko : n.en}` + (can('suggest') ? ` ${ko ? '대신' : 'Instead, try'}: ${n.instead}` : '')));
 }
 // Earlier model edits of (mostly) the same part with (mostly) the same words, on the way to version v
 // Words every request may have (fit, well, make, 잘, 어울리게, 하기): they say nothing about what to change, so they do not count
@@ -932,7 +950,8 @@ function renderReq(canEdit) {
     const cannot = c.cannot.includes(n), line = el('div', cannot ? 'w' : 'i', `${cannot ? '⚠' : 'ℹ'} ${ko ? n.ko : n.en} `);
     const b = el('button', 'link', `${ko ? '대신' : 'Instead'}: ${n.instead}`); b.disabled = !canEdit;
     b.onclick = () => { log('use_instead', {kind: n.kind, from: text, to: n.instead}); $('instr').value = n.instead; checkRequest(); ui(); };
-    line.append(b); box.append(line);
+    if (can('suggest')) line.append(b);   // C3: the warning, without other words to use
+    box.append(line);
   }
   const again = v && S.sel && text ? repeats(v, S.sel, text) : [];
   if (again.length) {
@@ -990,14 +1009,17 @@ $('suggestBtn').onclick = async () => {
       const analysis = S.analysis ? {spec: S.analysis.spec, clip_id: S.analysis.clip_id} : null;
       return (await call('/suggest', {method: 'POST', body: JSON.stringify({intent, duration: S.dur, frames, analysis})})).json();
     }, 'Turning your words into prompts for this clip');
-    S.suggestions = r.suggestions; S.chosen = -1;
-    log('suggest', {intent, suggestions: r.suggestions, source: r.source || 'frames', withAnalysis: !!S.analysis, sheets: r.sheets ?? null});
+    S.suggestions = r.suggestions; S.suggestFollow = r.follow || []; S.chosen = -1;
+    log('suggest', {intent, suggestions: r.suggestions, follow: r.follow || null, source: r.source || 'frames', withAnalysis: !!S.analysis, sheets: r.sheets ?? null});
   } catch (e) { S.suggestErr = e.message; }
   ui();
 };
 const ROLE_NAMES = {typical: 'closest', organic: 'intimate', contrast: 'bolder'};
 function renderSugg() {
-  const ul = $('sugg'); ul.textContent = '';
+  const ul = $('sugg'), f = $('suggFollow'); ul.textContent = f.textContent = '';
+  // what the music will do and when, from the video (rules, the same for all three): a clue for non-musicians
+  if (S.suggestions.length && S.suggestFollow.length)
+    f.append(el('b', '', 'How the music follows your clip: '), S.suggestFollow.map(x => `${shortT(x.t)} ${x.text}`).join(' → '));
   S.suggestions.forEach((s, i) => {
     const li = el('li', i === S.chosen ? 'on' : '');
     const top = el('div'); top.append(el('b', '', s.style || `Option ${i + 1}`)); if (s.role) top.append(el('span', 'role', ROLE_NAMES[s.role] || s.role)); li.append(top);
@@ -1013,15 +1035,39 @@ function renderSugg() {
 // Tap-to-add words: each chip toggles one comma-separated phrase in the text box it belongs to
 const SEED_CHIPS = ['playful', 'calm', 'bouncy', 'warm', 'tense', 'dreamy', 'cinematic', 'not too fast'];
 const EDIT_CHIPS = ['lift it up', 'build up', 'calmer', 'brighter', 'fade out', 'less busy', 'add hand claps', 'drop the drums'];
-function renderChips(box, list, field, where) {
+// list: fixed words, or chips from the video ({text, why, group}: Feeling / You see / Story / Music, one line each);
+// `from` labels where video chips came from
+function renderChips(box, list, field, where, from = '') {
   const el = $(box), ta = $(field), parts = ta.value.split(',').map(s => s.trim()).filter(Boolean); el.textContent = '';
-  for (const w of list) {
-    const on = parts.some(p => p.toLowerCase() === w), b = document.createElement('button');
-    b.textContent = w; b.className = on ? 'on' : ''; b.disabled = ta.disabled;
-    b.onclick = () => { ta.value = (on ? parts.filter(p => p.toLowerCase() !== w) : [...parts, w]).join(', '); log('chip', {where, chip: w, on: !on}); ui(); };
+  const label = (t, cls) => { const s = document.createElement('span'); s.className = cls; s.textContent = t; el.append(s); };
+  if (from) label(from, 'from');
+  let group = null;
+  for (const c of list) {
+    if (c.group && c.group !== group) { if (el.childNodes.length) label('', 'br'); group = c.group; label(`${group}:`, 'from grp'); }
+    const w = (c.text || c).toLowerCase(), on = parts.some(p => p.toLowerCase() === w), b = document.createElement('button');
+    b.textContent = w; b.className = on ? 'on' : ''; b.disabled = ta.disabled; if (c.why) b.title = c.why;
+    b.onclick = () => { ta.value = (on ? parts.filter(p => p.toLowerCase() !== w) : [...parts, w]).join(', '); log('chip', {where, chip: w, on: !on, from: from ? 'video' : 'fixed', group: c.group}); ui(); };
     el.append(b);
   }
 }
+// Chips from the video, only when the creator asks: the whole clip (seed, "Suggest keywords from my clip") and the
+// selected range (edit, "Suggest new keywords from the timeline"; dropped when the selection changes). Until then
+// the fixed chips show, so the creator's own words come first. Rules on the local server, a few milliseconds.
+async function fetchChips(range) {
+  return (await (await call('/chips', {method: 'POST', body: JSON.stringify({analysis: {spec: S.analysis.spec}, range})})).json()).chips;
+}
+$('clipChipsBtn').onclick = async () => {
+  try { S.clipChips = await fetchChips(null); log('chips', {where: 'seed', chips: S.clipChips.map(c => c.text)}); } catch (e) { fail(e); }
+  ui();
+};
+$('rangeChipsBtn').onclick = async () => {
+  const range = [...S.sel];
+  try {
+    const chips = await fetchChips(range);
+    if (S.sel && S.sel.join() === range.join()) { S.rangeChips = chips; S.rangeChipsFor = range; log('chips', {where: 'edit', range, chips: chips.map(c => c.text)}); }
+  } catch (e) { fail(e); }
+  ui();
+};
 $('prompt').oninput = $('intent').oninput = () => ui();
 $('instr').oninput = () => { checkRequest(); ui(); };
 
@@ -1036,7 +1082,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 function ui() {
   const has = S.versions.length > 0, c = S.cond, v = cur(), busy = S.busy;
   if (!has) S.screen = 'seed';
-  const canEdit = c === 'C3' && has && !busy && S.screen === 'version';
+  const canEdit = can('range') && has && !busy && S.screen === 'version';
   for (const [id, s] of [['seedView', 'seed'], ['verView', 'version'], ['accView', 'accept']]) $(id).classList.toggle('on', S.screen === s);
   // the one video element and the one timeline move into whichever screen is showing
   const vslot = $({seed: 'seedVidSlot', version: 'verVidSlot', accept: 'accVidSlot'}[S.screen]);
@@ -1053,26 +1099,31 @@ function ui() {
   renderSteps();
 
   // Seed
-  const canSeed = !busy && (c === 'C2' || !has), a = S.analysis;
+  const canSeed = !busy && (can('regen') || !has), a = S.analysis;
   $('clipName').textContent = hasVideo ? `${S.clipName} · ${shortT(S.dur)}` : '';
-  $('clipBtn').hidden = !S.clipName || (has && c !== 'C2');
+  $('clipBtn').hidden = !S.clipName || (has && !can('regen'));
   $('analysis').textContent = '';
   if (a) { const b = el('b', '', '✓'); $('analysis').append(b, ` Clip analysed · ${a.spec.bpm} bpm · ${a.spec.hits.filter(x => x.event !== 'motion peak').length || a.spec.hits.length} key moments`); $('analysis').title = a.summary; }
   else $('analysis').textContent = S.analysisNote;
   $('prompt').disabled = $('intent').disabled = !canSeed;
-  renderChips('seedChips', SEED_CHIPS, 'intent', 'seed');
+  const videoChips = can('suggest') && S.clipChips.length;   // C3: the fixed chips
+  renderChips('seedChips', videoChips ? S.clipChips : SEED_CHIPS, 'intent', 'seed', videoChips ? 'From this clip:' : '');
+  for (const id of ['suggestBtn', 'suggestNote', 'sugg', 'suggFollow']) $(id).hidden = !can('suggest');
+  $('clipChipsBtn').hidden = $('clipChipsNote').hidden = !can('suggest') || !!videoChips;
+  $('clipChipsBtn').disabled = !canSeed || !S.analysis;
+  $('clipChipsNote').textContent = hasVideo && !S.analysis && S.analysisNote ? 'after the clip analysis' : '';
   $('suggestBtn').disabled = !canSuggest || !canSeed || !hasVideo || !$('intent').value.trim();
   $('suggestNote').textContent = S.suggestErr || (hasVideo && canSuggest && !$('intent').value.trim() ? 'Type a feeling first' : '');
   renderSugg();
   renderSeedReq();
   $('promptBox').hidden = S.chosen < 0 && !$('prompt').value.trim();   // appears once a suggestion is picked
-  const genView = c !== 'C2' && has;
+  const genView = !can('regen') && has;
   // the script stays only while the words it was written from stay; changing them asks for a new one
   if (S.script && (S.script.words !== $('prompt').value.trim() || S.script.feeling !== $('intent').value.trim())) S.script = null;
   const sc = !genView && S.script, needScript = !genView && canAnalyze && hasVideo && !sc;
   $('scriptBox').hidden = !sc; $('script').disabled = !canSeed;
   $('scriptWhy').textContent = sc ? `${sc.why || ''} ${sc.source.startsWith('llm') ? '(written by the language model)' : sc.error ? '(rule-based: the language model failed)' : `(${sc.source === 'template' ? 'rule-based: no language model' : sc.source})`}` : '';
-  $('gen').textContent = genView ? 'Go to v1 →' : needScript ? 'Write the script →' : c === 'C2' && has ? `Regenerate → ${nextId()}` : 'Generate v1 →';
+  $('gen').textContent = genView ? 'Go to v1 →' : needScript ? 'Write the script →' : can('regen') && has ? `Regenerate → ${nextId()}` : 'Generate v1 →';
   $('gen').disabled = busy || (!genView && !hasVideo);
   $('seedNext').textContent = !hasVideo ? 'Choose a clip to start.' : genView ? 'v1 was made from this. Change parts of it from v1.' : sc ? 'Read the script, edit it if you like, then make the music.' : '';
 
@@ -1111,14 +1162,14 @@ function renderVersion(v, canEdit) {
     $('listenA').className = S.playId === par.id ? 'on' : ''; $('listenB').className = S.playId === v.id ? 'on' : '';
   }
   renderChanged(v, par);
-  if (S.cond === 'C3' && v.kind === 'edit') $('changed').append(rateRow(v));
-  // the edit card (C3); C1/C2 get a short card instead: C2 regenerates from the Seed screen, C1 is one take
-  $('editCard').hidden = S.cond !== 'C3'; $('otherCard').hidden = S.cond === 'C3';
-  if (S.cond !== 'C3') {
+  if (can('range') && v.kind === 'edit') $('changed').append(rateRow(v));
+  // the edit card (C3, C4); C1/C2 get a short card instead: C2 regenerates from the Seed screen, C1 is one take
+  $('editCard').hidden = !can('range'); $('otherCard').hidden = can('range');
+  if (!can('range')) {
     $('changed2').replaceChildren(...$('changed').cloneNode(true).childNodes);
     if (v.kind === 'regenerate') $('changed2').append(rateRow(v));
-    $('otherText').textContent = S.cond === 'C2' ? 'To change the music, edit the description and make the whole track again.' : 'This condition makes one take.';
-    $('toSeed').hidden = S.cond !== 'C2'; $('toSeed').disabled = S.busy;
+    $('otherText').textContent = can('regen') ? 'To change the music, edit the description and make the whole track again.' : 'This condition makes one take.';
+    $('toSeed').hidden = !can('regen'); $('toSeed').disabled = S.busy;
   }
   $('editTitle').textContent = par ? 'Change another part' : 'Change a part';
   const sel = S.sel, selOk = !!sel && sel[1] - sel[0] >= .5, whole = sel && sel[0] === 0 && sel[1] === S.dur;
@@ -1127,7 +1178,12 @@ function renderVersion(v, canEdit) {
   $('wholeBtn').className = 'pill' + (whole ? ' on' : '');
   $('clearSel').hidden = !sel;
   for (const id of ['abrupt', 'change', 'wholeBtn', 'clearSel', 'instr']) $(id).disabled = !canEdit;
-  renderChips('editChips', EDIT_CHIPS, 'instr', 'edit');
+  if (S.rangeChipsFor && (!sel || sel.join() !== S.rangeChipsFor.join())) { S.rangeChips = []; S.rangeChipsFor = null; }   // another part: ask again
+  const rangeChips = can('suggest') && S.rangeChips.length;
+  $('rangeChipsBtn').hidden = !can('suggest');
+  $('rangeChipsBtn').disabled = !canEdit || !selOk || !S.analysis || !!rangeChips;
+  renderChips('editChips', rangeChips ? S.rangeChips : EDIT_CHIPS, 'instr', 'edit', rangeChips && S.rangeChipsFor ? `For ${span(S.rangeChipsFor)}:` : '');
+  for (const id of ['editSuggestBtn', 'editSuggestNote', 'editSugg']) $(id).hidden = !can('suggest');
   if (S.editSuggestRange && (!sel || sel[0] !== S.editSuggestRange[0] || sel[1] !== S.editSuggestRange[1])) { S.editSuggestions = []; S.editChosen = -1; S.editSuggestRange = null; }
   $('editSuggestBtn').disabled = !canEdit || !selOk || !S.analysis || !$('instr').value.trim();
   $('editSuggestNote').textContent = S.editSuggestErr || (S.analysisNote && !S.analysis ? 'after the clip analysis' : canEdit && selOk && S.analysis && !$('instr').value.trim() ? 'Type what should change first' : '');

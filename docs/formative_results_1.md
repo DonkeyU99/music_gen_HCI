@@ -143,6 +143,9 @@ keeps the edit method and suggests a stronger setting when a request is repeated
    - forest clip: "신비로운", "웅장한 오케스트라", "새벽처럼 밝아지게", "호른", "팀파니"
    - squirrel clip: "슬랩스틱", "피치카토", "튜바"
    - a range around a key moment: "지팡이 순간에 호른", "구름이 덮칠 때 고조"
+   *Update:* chips now come from the clip's summary (seed) and from the selected range (edit), by rules on the
+   local server (`clip_chips`, `range_chips`, `POST /chips`), when the creator asks (*Suggest keywords from my
+   clip*, *Suggest new keywords from the timeline*); until then the fixed chips show. They are in English; Korean labels are still open.
 4. **Who counts as a non-musician (P24)?** The proposal recruits people with "limited composing, arranging, or
    music production experience" [S p19]. The study grouped P24, who has 4+ years of instrument training, as
    having no music knowledge. Moving P24 changes the SUS gap from 81.3 vs 75.6 to 78.5 vs 78.3 (section 2). Before

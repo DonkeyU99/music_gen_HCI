@@ -60,11 +60,11 @@ Claude Code CLI(`claude`)를, 둘 다 없으면 규칙 기반 템플릿을 씁�
 참고). 키는 코드, 파일, 채팅에 넣지 말고 실행할 때만 입력하세요.
 
 **3. 사용 순서.** 위쪽 단계 표시(Seed → v1 → v2 … → Done)를 눌러 아무 버전으로나 이동할 수 있습니다.
-오른쪽 위에서 조건(C1/C2/C3), 참가자 번호, Export WAV / Export log를 정합니다.
+오른쪽 위에서 조건(C1–C4), 참가자 번호, Export WAV / Export log를 정합니다.
 
 1. **Seed:** 클립을 고르고(필수), **원하는 느낌**을 먼저 쓴 뒤 *✨ Turn into prompts for my clip*을 누르면
    그 느낌을 영상 분석과 콘택트 시트로 다듬은 프롬프트 3개가 나옵니다. 하나를 고르거나 직접 쓰고 **Generate v1 →**.
-2. **구간 바꾸기 (C3):** 영상 아래 파형 위를 드래그해 구간을 고릅니다. 양 끝을 잡아 늘리거나 가운데를 잡아
+2. **구간 바꾸기 (C3, C4):** 영상 아래 파형 위를 드래그해 구간을 고릅니다. 양 끝을 잡아 늘리거나 가운데를 잡아
    옮길 수 있고, *Loop selection*으로 그 순간을 반복해 들을 수 있습니다. *How much to change*(A little ↔ A lot)를
    정하고 바꿀 내용을 쓴 뒤 *Edges*(Smooth join ↔ Sharp switch)를 정하고 **Regenerate … → v2**를 누르면 그 구간만
    다시 만들어집니다. 주황 삼각형은 영상에서 찾은 주요 순간입니다. 쓰는 동안 모델이 못 하는 요청(목소리, 효과음,
@@ -149,7 +149,7 @@ A sample clip is in `samples/tigers_dancing.mp4`: a 5 s cartoon with a clear "pe
 ## Using the interface
 
 Three screens, reached from the step bar at the top (Seed → v1 → v2 … → Done). The top right holds the
-study condition (C1/C2/C3; changing it starts a new project), the participant id, *Export WAV* and *Export log*.
+study condition (C1–C4; changing it starts a new project), the participant id, *Export WAV* and *Export log*.
 
 1. **Seed.** Choose a clip (required; the track length equals the clip length, max 90 s). Type **how the music
    should feel** (or tap words), then press *✨ Turn into prompts for my clip*: three prompts that start from your
@@ -159,7 +159,7 @@ study condition (C1/C2/C3; changing it starts a new project), the participant id
    server's `/hum` and `/analyze_hum` endpoints still exist.
 2. **A version.** The clip plays large; under it the timeline shows the ruler with key moments (orange), the clip
    strip, and the real waveform of the parent version above the current one, the changed part in blue. Click to
-   jump. In C3, drag across the waveform to select a range, drag an edge to resize it, drag the middle to move
+   jump. In C3 and C4, drag across the waveform to select a range, drag an edge to resize it, drag the middle to move
    it; *Loop selection* repeats it. On the right: what this version changed, then **Change a part**: the words,
    **How much to change** (*A little* to *A lot*), the words (checked while typing for requests the model cannot do
    and whole-track requests; see [formative_results_1.md](docs/formative_results_1.md)), quick words,
@@ -178,23 +178,29 @@ Keyboard: `Space` toggles play when no text field is focused.
 
 ## Running the study
 
-The three conditions of the proposal are built in and enforced by the interface (header dropdown):
+Four conditions are built in and enforced by the interface (header dropdown; `?cond=C1`…`C4` in the URL also
+works). They separate the two parts of our system, timeline editing and prompt suggestions:
 
 | Condition | What the participant can do |
 |---|---|
-| **C1 · one-shot** (reference) | Describe the music once and get one generation. No edits. |
-| **C2 · iterative prompting** | Change the description and regenerate. Every turn replaces the **whole** track. |
-| **C3 · timeline editing** | Generate v1, then select a range and describe the change. Only that range changes. |
+| **C1 · one-shot** (reference) | Describe the music once and get one generation. No edits. With prompt suggestions. |
+| **C2 · ours, no timeline editing** | Change the description and regenerate. Every turn replaces the **whole** track. With prompt suggestions. |
+| **C3 · ours, no prompt suggestions** | Generate v1, then select a range and describe the change; only that range changes. **No prompt suggestions**: the creator writes their own words, which are still refined (script at Generate, grounding of range edits). |
+| **C4 · ours, full** | Timeline editing as in C3, with the prompt suggestions. |
 
-All conditions share the same model, the same seed inputs and the same prompt assistant, so C2 vs C3
-isolates the interaction style. Changing the condition starts a new project (after a confirmation).
+Prompt suggestions = *Turn into prompts for my clip*, *Ideas for this part*, keyword chips from the video (C3 shows
+the fixed chips) and the "Instead" wording of the request check (C3 keeps its warnings). The refinement of the
+creator's own words runs in every condition: the script step at Generate (*Write the script*) and the grounding of
+range edits. C2 vs C4 isolates timeline editing; C3 vs C4 isolates the prompt suggestions. All conditions share the
+model, the clip analysis and the refinement. Changing the condition starts a new project (after a confirmation). Logs
+made before the four conditions used C3 for what is now C4.
 
 Type a participant id in the header, run a session, then press **Export log** to get
 `log_<participant>_<clip>_<condition>.json` (top-level fields also include `clip` and `accepted`):
 
 ```jsonc
 {
-  "participant": "P01", "condition": "C3",
+  "participant": "P01", "condition": "C4",
   "sessionMs": 412000,          // wall time from page load to export
   "waitingMs": 38000,           // total time spent waiting on the model (generation, edits, suggestions)
   "backend": "ace-step-1.5/turbo",   // or "mock"
@@ -212,8 +218,8 @@ Type a participant id in the header, run a session, then press **Export log** to
 }
 ```
 
-Event types: `session_start`, `condition`, `reset`, `video`, `analyze`, `suggest`, `use_suggestion`, `hum`,
-`hum_clear`, `compose` (`words`, `feeling`, `previous`, `script`, `why`, `source`, `error`: the script written at Generate), `generate`, `hum_analysis`, `spec`, `suggest_edit` (with the creator's `words` the ideas started from), `use_edit_suggestion`, `select` (`range`, `how`: drag, resize, move, whole), `back` (`from`, `to`), `chip`, `screen`, `clip_play` (`from`: the clip played on its own, without music, on the Seed screen), `accept`, `error`, `export_wav`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
+Event types: `session_start`, `condition`, `reset`, `video`, `analyze`, `suggest` (with `follow`: the plan line shown above the cards), `use_suggestion`, `hum`,
+`hum_clear`, `compose` (`words`, `feeling`, `previous`, `script`, `why`, `source`, `error`: the script written at Generate), `generate`, `hum_analysis`, `spec`, `suggest_edit` (with the creator's `words` the ideas started from), `use_edit_suggestion`, `select` (`range`, `how`: drag, resize, move, whole), `back` (`from`, `to`), `chip` (`from`: `video` for a chip chosen from the clip or the selection, `fixed` otherwise; `group`: Feeling, You see, Story or Music), `chips` (`where`: seed or edit, `range`, `chips`: the chips offered from the video, each time the creator asks for them), `screen`, `clip_play` (`from`: the clip played on its own, without music, on the Seed screen), `accept`, `error`, `export_wav`, `edit`, `revert`, `view`, `play` (`version: "hum"` when
 the hum is played), `wait`. The hum's audio is never put in the log, only its source, file name and length.
 Added after formative study 1 ([formative_results_1.md](docs/formative_results_1.md)): `request_check` (`where`:
 seed or edit, `text`, `cannot`, `whole`), `use_instead`, `edit_rating` (`version`, `rating` 1–5, `kind`),
@@ -322,8 +328,33 @@ card shows a one-line summary. The spec then drives two things:
   (`SOUND` in `server.py`); the creator's own words override that. Every prompt ends with a short
   "for a scene of …" clause naming who is on screen and what they do. The analysis above the cards shows chips (tempo, key,
   playing, look), then the scenes and key moments in time order and the energy over time; each card shows its
-  style, role, instruments and a short reason, with the full prompt folded underneath. Without a language model three rule-based prompts are returned, still text first: energy and tempo words in the creator's text adjust the spec, named instruments or a genre become the arrangement, a mood word picks it, and the video only fits that (see [docs/video_to_prompt.md](docs/video_to_prompt.md#first-track)).
-- **Ideas for this part** (C3) works like the seed: the creator first types what should change in the range (the
+  style, role, instruments and a short reason, with the full prompt folded underneath. The creator is not a musician,
+  so the cards speak everyday words (a style such as *Cartoon brass band*, "plucked violins" rather than "pizzicato
+  strings"; the prompt itself keeps the model's terms), and one line above them, **How the music follows your clip**,
+  says what the music does when, from the video: `0:00 lively · squirrel gliding over forest → 0:09 biggest ·
+  upside-down fast fall → 0:10.7 hit: squirrel swings or falls upside down → …` (rules, `follow_steps`; the creator's
+  energy words move it). Without a language model three rule-based prompts are returned, still text first: energy and tempo words in the creator's text adjust the spec, named instruments or a genre become the arrangement, a mood word picks it (if the words name no mood, the clip's own mood does), and the video only fits that (see [docs/video_to_prompt.md](docs/video_to_prompt.md#first-track)).
+- **Keyword chips from the video, when the creator asks.** The fixed chips show first, so the creator's own words
+  come first. *Suggest keywords from my clip* (after the analysis) replaces them with chips from the description of
+  the whole clip, in four labelled lines. Three speak about the clip: **Feeling** (its mood in plain
+  words, "nervous" for the vision model's "apprehensive", and the kind of story it is like: "like a thriller"),
+  **You see** (who and where: "young woman with short red hair", "ruined stone city at sunset") and **Story** (how it
+  starts, its main moment, how it ends: "looks out over ruins", "woman gasps", "ends in a dark desolate landscape").
+  **Music** takes each chip from another part of the analysis, so they are not four instruments: a sound for the
+  clip's mood and colour (`MUSIC_SOUNDS`: "deep drums" for a dark tense clip, "tremolo strings" for a bright one),
+  the shape of its energy ("big in the middle", "build to the end"), its tempo as a walk or a run ("running pace";
+  words like "fast" would move the tempo), a hit on its main moment ("a hit at 0:11"), then a second sound and how
+  busy the picture is. The script step and the grounding turn all these words into music. In C4, *Suggest new
+  keywords from the timeline* replaces the chips under the edit box with the same four lines for the selected range
+  only (Feeling: how its mood differs from the clip and the mood words of its scene descriptions, "worried",
+  "fierce"; You see: its scenes; Story: its key moments and whether things build, calm down, keep going or stay
+  quiet; Music: its energy shape, a sound for its own mood that the seed line does not offer and that changes from
+  scene to scene, a hit on its key moment or a switch on its scene change, a fade out, soft intro, fewer or more
+  drums by where it sits, and its rhythm), labelled with the range;
+  selecting another part brings the fixed chips back until the creator asks again. Rules on the local server (`clip_chips` / `range_chips` in `video_features.py`, `POST /chips`),
+  a few milliseconds, no language model. Hovering a chip shows why it was offered. Without an analysis the fixed
+  chips are shown.
+- **Ideas for this part** (C4) works like the seed: the creator first types what should change in the range (the
   button waits for words), and the three ideas start from those words. The facts of the selected range (what is
   on screen there, key moments with their offset, scene changes, energy at entry/exit, the range's mood against
   the clip) then fit them, in three roles: *accent* ties the words to a concrete on-screen moment, *contrast*
@@ -338,7 +369,7 @@ card shows a one-line summary. The spec then drives two things:
   a short reason; the second click (*Generate v1* / *Regenerate → vN*) sends it to the music model. Changing the
   words afterwards discards the script. Without a language model (or if it fails) the script is rule-based: the
   words as typed, plus the video's tempo, arc and scene when the words state no tempo.
-- **Apply to range** (C3) grounds the creator's words in the same range facts. The creator's words stay
+- **Apply to range** (C3, C4) grounds the creator's words in the same range facts. The creator's words stay
   verbatim and at most one clause is appended; the Versions panel shows the grounded instruction and why.
 - **A hum** (mic or file) is measured locally too (`hum_features.py`: tempo and key, numbers only). Where the
   measurement is confident, its tempo and key replace the video's guess in the spec, since the track will be
@@ -357,7 +388,7 @@ Needs `ffmpeg`/`ffprobe` on the PATH; the analysis runs in all conditions.
  ┌─────────────────────────────────────────────┐    HTTP    ┌────────────────────────────────┐
  │ video + canvas timeline  (thumbs, waveform) │ ─────────▶ │ GET  /health                   │
  │ versions[]  (immutable, parent pointers)    │            │ POST /generate  → music model  │
- │ study conditions C1/C2/C3  + event log      │ ◀───────── │ POST /edit      → inpainting   │
+ │ study conditions C1–C4  + event log         │ ◀───────── │ POST /edit      → inpainting   │
  │ hum: mic (MediaRecorder) or file, looped    │    WAV     │ POST /hum       → from audio   │
  │ splice(old, new, range)  keeps the rest     │            │ POST /suggest   → Claude vision│
  │ backend = mockBackend | serverBackend       │            └───────────┬────────────────────┘

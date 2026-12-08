@@ -7,6 +7,7 @@ logged-in Claude Code CLI on the machine would be used and billed).
 """
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -163,6 +164,68 @@ class MusicSpecTest(unittest.TestCase):
         self.assertNotIn("keep the energy", vf.template_instruction("sparse and quiet, no drums", f3))
         self.assertNotIn("energy", vf.template_instruction("solo piano only", f3, role="contrast"))   # nor a contrast
         self.assertNotIn("building", vf.template_instruction("solo piano only", f, role="contrast"))
+
+    def test_chips_follow_the_clip_and_the_selection(self):
+        """Seed chips come from the whole clip's description, edit chips from the selected range, so another range gives
+        other chips. Feeling, what is seen and what happens speak about the clip and name no instrument; the Music line
+        takes each chip from another part of the analysis. No chip has a comma (the page splits on commas); only the
+        Music line may say "big" (read as more energy), and none of it moves the tempo."""
+        spec = vf.music_spec(synthetic_low())
+        self.assertTrue(2 <= len(vf.clip_chips(spec)) <= vf.CHIP_MAX)                          # no description: colour, mood, energy
+        clip = dict(spec, mood_tags=["comic", "startled", "playful"], subject="two cartoon tigers, later a big crowd",
+                    setting="a stage: neon club, then a dark alley", activity="two tigers dance, then jump; land in the alley",
+                    scenes=[{"start": 0, "end": 12, "label": "tigers dancing", "description": "Two tigers dance on a stage.", "valence": 0.5, "arousal": 0.5},
+                            {"start": 12, "end": 30, "label": "jump into the alley", "description": "A frightened tiger leaps into a dark alley.",
+                             "valence": -0.4, "arousal": 0.7}],
+                    hits=[{"t": 19.3, "event": "Tiger jumps, landing hard", "build_from": 16.3}, {"t": 12.0, "event": "Cut to the alley", "build_from": 9.0}])
+        seed = vf.clip_chips(clip)
+        groups = {g: [c["text"] for c in seed if c["group"] == g] for g in ("Feeling", "You see", "Story", "Music")}
+        self.assertEqual(groups["Feeling"], ["funny", "startled", "playful", "like a cartoon"])
+        self.assertEqual(groups["You see"], ["two cartoon tigers", "neon club", "dark alley"])
+        self.assertEqual(groups["Story"], ["two tigers dance", "tiger jumps", "land in the alley"])   # a cut is not a story event
+        sound, shape, pace, hit = groups["Music"]                                              # four aspects, not four instruments
+        self.assertIn(sound, [w for w, _ in vf.MUSIC_SOUNDS["playful"]])
+        self.assertIn(shape, ("steady all the way", "big in the middle", "build to the end", "big start and soft end", "ups and downs"))
+        self.assertTrue(pace.endswith(" pace")); self.assertEqual(hit, "a hit at 0:19")
+        dark = vf.clip_chips(dict(clip, brightness="dark" if clip["brightness"] == "bright" else "bright"))
+        self.assertNotEqual(sound, [c["text"] for c in dark if c["group"] == "Music"][0])     # the picture's colour picks the sound
+        for t in ("funny", "like a cartoon"):                                                  # plain words still pick the clip's mood
+            self.assertEqual(vf.read_preference(t)["family"], "playful")
+        early, late = vf.range_chips(clip, 0.0, 6.0), vf.range_chips(clip, 15.0, 22.0)
+        self.assertNotEqual([c["text"] for c in early], [c["text"] for c in late])
+        self.assertEqual([c["text"] for c in early if c["group"] == "You see"], ["tigers dancing"])
+        self.assertEqual([c["text"] for c in late if c["group"] == "You see"], ["jump into the alley"])
+        self.assertIn("frightened", [c["text"] for c in late if c["group"] == "Feeling"])     # the scene description's own mood word
+        self.assertIn("tiger jumps", [c["text"] for c in late if c["group"] == "Story"])      # the key moment inside the range
+        music = lambda chips: [c["text"] for c in chips if c["group"] == "Music"]
+        self.assertNotEqual(music(early), music(late)); self.assertIn("a hit on the moment", music(late))
+        self.assertFalse(set(music(early) + music(late)) & set(groups["Music"]))            # a part offers other sounds than the seed
+        for c in seed + early + late + vf.range_chips(spec, 15.0, 22.0):
+            self.assertNotIn(",", c["text"]); self.assertTrue(c["why"]); self.assertIn(c["group"], groups)
+            self.assertEqual(vf.read_preference(c["text"])["tempo"], 0)
+            if c["group"] != "Music":
+                self.assertNotRegex(c["text"], r"\bbig\b"); self.assertEqual(vf.read_preference(c["text"])["instruments"], [])
+        self.assertEqual(vf.short_event("Woman gasps, startled by something offscreen"), "woman gasps")
+        self.assertEqual(vf.short_event("A big pale rabbit appears"), "large pale rabbit appears")
+        self.assertEqual(vf.phases("a stage: neon club, then a dark alley"), ["neon club", "a dark alley"])
+
+    def test_suggestions_give_plain_clues_from_the_clip(self):
+        """Without mood words the clip's own mood picks the arrangements; the cards name instruments in everyday words;
+        the plan line says what the music does when, with the scene on screen, and the creator's energy words move it."""
+        spec = dict(vf.music_spec(synthetic_low()), mood_tags=["ominous", "tense"],
+                    scenes=[{"start": 0, "end": 12, "label": "empty street"}, {"start": 12, "end": 30, "label": "chase on the bridge"}])
+        cards = server.template_prompt(spec, "for my vlog")
+        self.assertEqual([c["style"] for c in cards], [r[0] for r in server.FAMILY_STYLES["tense"]])
+        self.assertIn("the clip looks spooky, tense", cards[0]["why"])
+        self.assertIn("big drums", cards[0]["instruments"]); self.assertIn("taiko", cards[0]["prompt"])    # the prompt keeps the model's term
+        self.assertIn("(empty street)", cards[0]["prompt"]); self.assertIn("(chase on the bridge)", cards[0]["prompt"])
+        steps = vf.follow_steps(spec)
+        self.assertEqual([x["t"] for x in steps], sorted(x["t"] for x in steps))
+        self.assertTrue(steps[0]["text"].endswith("· empty street")); self.assertTrue(any("chase on the bridge" in x["text"] for x in steps))
+        self.assertTrue(all(x["text"].split(" · ")[0] in vf.PLAIN_LEVEL.values() for x in steps if not x["text"].startswith("hit:")))
+        calm = server.write_prompts({"spec": spec}, "calm and gentle", 30.0)["follow"]
+        self.assertNotIn("biggest", " ".join(x["text"] for x in calm))
+        self.assertEqual(vf.short_event("Cut to dark, still desolate landscape"), "dark still desolate landscape")
 
     def test_range_ideas_start_from_the_creators_words(self):
         """Typed words lead all three ideas; the range facts only fit them, and the words' energy moves the level."""
@@ -323,6 +386,8 @@ class MeasureTest(unittest.TestCase):
         with m.patch.object(server, "claude", broken), m.patch.object(server, "llm_mode", return_value="api"):
             out = server.compose(dict(req, previous=""))
         self.assertTrue(out["script"].startswith("add a cello, ") and f"{spec['bpm']} bpm" in out["script"])
+        picked = server.compose(dict(req, words="cartoon brass, 108 bpm, full and climactic (upside-down fast fall)", previous=""))
+        self.assertNotIn("faster", picked["why"])                                           # scene words in a picked prompt are not requests
 
     @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg not installed")
     def test_range_edits_see_the_frames_of_their_range(self):
@@ -406,6 +471,10 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(len({x["prompt"] for x in s["suggestions"]}), 3)
         self.assertTrue(all(x["prompt"].startswith(x["style_text"]) for x in s["suggestions"]))   # the card shows this part
         self.assertTrue(all(2 <= len(x["instruments"]) <= 6 for x in s["suggestions"]))
+        k = self.post("/chips", json.dumps({"analysis": {"spec": a["spec"]}}).encode())
+        self.assertIsNone(k["range"]); self.assertTrue(k["chips"] and all(x["text"] and x["why"] for x in k["chips"]))
+        k2 = self.post("/chips", json.dumps({"analysis": {"spec": a["spec"]}, "range": [3.5, 5.0]}).encode())
+        self.assertEqual(k2["range"], [3.5, 5.0]); self.assertTrue(k2["chips"] and all(x["group"] in ("Feeling", "You see", "Story", "Music") for x in k2["chips"]))
         c = self.post("/compose", json.dumps({"analysis": {"spec": a["spec"]}, "words": "playful ukulele", "feeling": "", "duration": 5}).encode())
         self.assertEqual(c["source"], "template"); self.assertTrue(c["script"].startswith("playful ukulele, 120 bpm"))
         picked = s["suggestions"][0]["prompt"]                                               # a picked suggestion already has its tempo
