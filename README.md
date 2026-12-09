@@ -1,5 +1,9 @@
 # music_gen_HCI: timeline music editing for short-form video
 
+**참가자 안내·설문·관리 화면까지 포함한 스터디를 실행하려면:**
+`study/user-study-plan` 브랜치의 [스터디 로컬 실행 안내](study/main/README.md#다른-컴퓨터에서-로컬-실행)를 먼저 읽으세요.
+모의 실행과 실제 API 실행의 준비·인증·시작 순서가 있습니다. 아래 설명은 원본 음악 편집기 중심입니다.
+
 A browser prototype for a human-computer-interaction study: **can a timeline-based, iterative editing
 interface help non-musician video creators fit generated music to the key moments of their video, with
 more control and satisfaction than re-prompting the whole track?**

@@ -49,7 +49,7 @@ else:
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-STATIC = {'team-testing.js', 'app.js', 'common.js', 'participant.js', 'listener.js', 'admin.js', 'recruit.js', 'admin-recruitment.js',
+STATIC = {'team-testing.js', 'app.js', 'common.js', 'participant.js', 'listener.js', 'admin.js', 'recruit.js', 'admin-recruitment.js', 'admin-results.js',
           'editor-policy.js', 'four-condition-translations.js', 'editor-bridge.js', 'editor-bootstrap.js', 'editor-guide.js', 'editor-recovery.js', 'i18n.js', 'translations.js', 'style.css', 'index.html'}
 PROXY_POST = {'/generate', '/edit', '/analyze', '/suggest', '/compose', '/suggest_edit', '/augment', '/classify_edit', '/chips'}
 

@@ -80,7 +80,7 @@ class ParallelStudyTests(unittest.TestCase):
         self.provider.jobs = {}
         self.provider.active = self.provider.peak = 0
         engine = server.StabilityAPI('local-test-key', f'http://127.0.0.1:{self.provider.server_port}')
-        self.music = self.start(configure(engine, 4))
+        self.music = self.start(configure(engine, 8))
         upstream = f'http://127.0.0.1:{self.music.server_port}'
         self.main = App(Path(self.temp)/'main', upstream=upstream)
         self.test = App(Path(self.temp)/'test', upstream=upstream, testing=True)
@@ -134,31 +134,31 @@ class ParallelStudyTests(unittest.TestCase):
         self.fail('Timed out waiting for local jobs.')
 
     def test_parallel_jobs_across_spaces_are_bounded_isolated_and_idempotent(self):
-        jobs = [self.participant(self.main, 'P01', 1), self.participant(self.main, 'P02', 2, 'edit'),
-                self.participant(self.test, 'P01', 1), self.participant(self.test, 'P02', 1, 'edit')]
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        jobs = [self.participant(app, f'P{i:02}', i, 'edit' if i % 2 == 0 else 'generate')
+                for app in (self.main, self.test) for i in range(1, 5)]
+        with ThreadPoolExecutor(max_workers=16) as pool:
             list(pool.map(self.submit, jobs + jobs))
-        self.until(lambda: self.provider.active == 4)
-        self.assertEqual(len(self.provider.jobs), 4)  # Concurrent retries never purchase a second job.
-        fifth = self.participant(self.test, 'P03', 1)
-        self.submit(fifth)
+        self.until(lambda: self.provider.active == 8)
+        self.assertEqual(len(self.provider.jobs), 8)  # Concurrent retries never purchase a second job.
+        ninth = self.participant(self.test, 'P05', 1)
+        self.submit(ninth)
         time.sleep(.15)
-        self.assertEqual(len(self.provider.jobs), 4)
-        self.assertEqual(self.test.operations.get(fifth[2]['id'])['status'], 'running')
+        self.assertEqual(len(self.provider.jobs), 8)
+        self.assertEqual(self.test.operations.get(ninth[2]['id'])['status'], 'running')
         # An accepted request may finish after the deadline, including its queue wait.
-        s = self.test.store.get('participant', 'P03')
+        s = self.test.store.get('participant', 'P05')
         s['trials'][0]['deadline'] = time.time()-1
-        self.test.store.write(self.test.store.path('participant', 'P03'), s)
+        self.test.store.write(self.test.store.path('participant', 'P05'), s)
         with self.assertRaises(StudyError):
-            self.test.operations.create('P03', {**fifth[2], 'id': uuid.uuid4().hex})
+            self.test.operations.create('P05', {**ninth[2], 'id': uuid.uuid4().hex})
         with self.assertRaises(urllib.error.HTTPError) as error:
             self.request(self.main, 'P02', '/study/api/operations/'+jobs[0][2]['id']+'/result')
         self.assertEqual(error.exception.code, 403)
         self.provider.release.set()
-        jobs.append(fifth)
+        jobs.append(ninth)
         self.until(lambda: all(a.operations.get(o['id'])['status'] == 'ready' for a, _, o in jobs))
-        self.assertEqual(self.provider.peak, 4)
-        self.assertEqual(len(self.provider.jobs), 5)
+        self.assertEqual(self.provider.peak, 8)
+        self.assertEqual(len(self.provider.jobs), 9)
         outputs = []
         for app, ident, op in jobs:
             with self.request(app, ident, '/study/api/operations/'+op['id']+'/result') as r:
@@ -173,31 +173,35 @@ class ParallelStudyTests(unittest.TestCase):
             app.operations.acknowledge(ident)
             self.assertEqual(app.operations.get(op['id'])['status'], 'saved')
             self.assertEqual(app.store.artifact(ident, 0, op['version']).read_bytes(), audio[0].astype('<f4').tobytes())
+            events = [json.loads(line) for line in (app.store.root/'events.jsonl').read_text().splitlines()]
+            events = [e for e in events if e.get('operation') == op['id']]
+            self.assertEqual({e['event'] for e in events}, {'operation_created', 'operation_ready'})
+            self.assertTrue(all(e['participant'] == ident and e['trial'] == 0 for e in events))
             self.submit((app, ident, op))
-        self.assertEqual(len(set(outputs)), 5)
-        self.assertEqual(len(self.provider.jobs), 5)
-        last = self.test.operations.get(fifth[2]['id'])
+        self.assertEqual(len(set(outputs)), 9)
+        self.assertEqual(len(self.provider.jobs), 9)
+        last = self.test.operations.get(ninth[2]['id'])
         self.assertGreater(last['queueWaitSeconds'], .05)
         self.assertGreater(last['deadlineOverrunSeconds'], 0)
         self.assertFalse(self.main.active | self.test.active)
 
     def test_provider_failure_releases_capacity_without_retries_or_blocking_others(self):
         jobs = [self.participant(self.test, 'P01', 1, prompt='fail')]
-        jobs += [self.participant(self.test, 'P'+str(i).zfill(2), 1) for i in range(2, 7)]
-        with ThreadPoolExecutor(max_workers=6) as pool:
+        jobs += [self.participant(self.test, 'P'+str(i).zfill(2), 1) for i in range(2, 11)]
+        with ThreadPoolExecutor(max_workers=10) as pool:
             list(pool.map(self.submit, jobs))
-        self.until(lambda: self.provider.active == 4)
+        self.until(lambda: self.provider.active == 8)
         self.provider.release.set()
         self.until(lambda: all(a.operations.get(o['id'])['status'] != 'running' for a, _, o in jobs))
         self.assertEqual(self.test.operations.get(jobs[0][2]['id'])['status'], 'failed')
         self.assertTrue(all(a.operations.get(o['id'])['status'] == 'ready' for a, _, o in jobs[1:]))
-        self.assertEqual(len(self.provider.jobs), 6)
-        self.assertEqual(self.provider.peak, 4)
+        self.assertEqual(len(self.provider.jobs), 10)
+        self.assertEqual(self.provider.peak, 8)
         self.assertFalse(self.test.active)
 
     def test_launcher_reports_capacity_and_refuses_local_gpu_engines(self):
         with urllib.request.urlopen(f'http://127.0.0.1:{self.music.server_port}/health') as r:
-            self.assertEqual(json.load(r)['musicConcurrency'], 4)
+            self.assertEqual(json.load(r)['musicConcurrency'], 8)
         with self.assertRaises(ValueError):
             configure(server.Fake(), 4)
 

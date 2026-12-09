@@ -2,6 +2,8 @@
 
 [계획서](../../docs/user_study_plan(KOR).md)와 [질문지](../../docs/user_study_questionnaire(KOR).md)에 따라 개인 링크에서 네 과제를 진행합니다. 참가자·청취자·연구자 화면은 한국어와 영어를 지원합니다. 언어를 바꿔도 입력 내용, 음악과 진행 상태는 유지됩니다.
 
+다른 팀원이 에이전트와 실행할 때는 [로컬 준비](#다른-컴퓨터에서-로컬-실행) → [모의 실행](#a-모의-실행-api-호출-없음) 또는 [실제 API 실행](#b-실제-api로-로컬-실행) 순서로 진행합니다. 기존 공개 사이트를 이용하기만 한다면 설치 없이 공유받은 링크를 사용하면 됩니다.
+
 ## 실제 운영 상태 — 2026-12-09
 
 공개 주소는 `https://hci-music-study.ngrok.app`이며 Finn의 8871 스터디 서버에 연결됩니다. 팀원 피드백을 받는 동안 본실험 신규 접수는 대기 상태입니다. 음악은 내부 8772 서버의 Stability API, 추천·설명 정리는 로그인된 Claude Code CLI를 사용합니다. 현재 CLI 계정 유형은 Team으로 확인했습니다. 계정 정보·API 키는 코드에 넣지 않았습니다.
@@ -10,6 +12,7 @@
 - 공개 HTTPS 참가자 화면에서 생성 중 새로고침 → 재구매 없는 복구 → v2 선택 → 의도 2개 → 설문 6개 저장 → 다음 과제 이동을 확인했습니다. 연구자 조회, WAV·MP4·CSV·전체 백업 다운로드와 백업 복구도 통과했습니다.
 - 네 조건 전체 흐름은 모의 음악 브라우저 검사와 자동 검사로 확인했습니다. 자동 검사 총 129개 중 1개는 환경 의존 검사로 건너뛰었고 나머지는 통과했습니다.
 - 병렬 처리 추가 검증: 실제 생성 **2건**을 동시에 요청해 각각 약 7.6초에 완료·저장했습니다. 별도 로컬 검증에서는 네 브라우저 동시 생성, 생성 중 새로고침 복구, 서로 다른 음원·로그 저장을 확인했습니다. 다섯 번째 요청의 대기, 동일 요청 재전송 시 중복 생성 방지, 한 요청 실패 후 나머지 요청 처리도 통과했습니다.
+- 동시 8건 확장 검증: 모의 제공자로 8개 브라우저의 동시 생성·참가자별 음원 저장·새로고침 복구를 확인했고, 자동 검사에서 9번째 요청 대기·중복 방지·실패 시 자리 반환·참가자별 로그도 확인했습니다. 실제 API는 이번 확장 검증에 총 4건을 사용했으며, 최종 재검증의 동시 2건은 약 7.6초·6.9초에 완료됐습니다. 음원 업로드·다시 읽기·최종 선택·로그 연결·다른 참가자 접근 차단을 확인한 뒤 메모리 임시 공간을 삭제했습니다. 본실험·팀원 테스트 폴더에는 검증 기록을 남기지 않았습니다. 실제 API 8건을 동시에 보내는 부하 검사는 수행하지 않았습니다.
 - 네 영상 모두 영상 해시와 분석 버전이 맞는 고정 분석 파일을 준비했습니다. 예비 진행과 실제 수집 기록은 아래처럼 분리합니다.
 
 | 용도 | Finn 저장 위치 |
@@ -22,7 +25,9 @@
 
 팀원별 모집 링크는 **연구자 전용 링크로 관리 화면에 들어가 복사**합니다. 각 팀원은 자기 링크로 3명을 모집합니다. 관리 링크는 연구자끼리만 공유하고 참가자에게는 모집 링크만 보냅니다. 여러 참가자가 동시에 진행할 수 있습니다.
 
-음악 서버는 `python study/main/music_server.py --port 8772 --music-concurrency 4`로 실행합니다. 팀의 원본 `server.py`를 재사용하면서 Stability 요청만 최대 4건 병렬 처리하며, 본실험·팀원 테스트를 합쳐 이 한도를 적용합니다. 초과 요청은 자동 대기하고 대기 시간도 7분에 포함됩니다. 접수한 요청은 시간이 지나도 끝까지 처리하며, 요청별 `queueWaitSeconds`에 음악 서버 대기 시간을 기록합니다. 참가자당 한 요청만 진행하고 같은 요청의 재전송은 다시 생성하지 않습니다. 로컬 GPU 모델에는 이 실행부를 사용하지 않습니다.
+관리 화면의 모집 표에서 담당자별 배정 칸 번호를 확인할 수 있습니다. 최종 결과는 참가자별로 과제 1–4를 묶어 최종 버전·의도·평가 응답 상태와 재생·다운로드를 표시합니다. **관리자 공유 링크 복사**는 팀원에게 보낼 인증 포함 링크를 복사합니다. **Version 1 팀원 테스트**는 결과 내려받기 아래에 있으며, 본실험과 분리된 테스트 링크·관리 화면을 엽니다.
+
+음악 서버는 `python study/main/music_server.py --port 8772 --music-concurrency 8`로 실행합니다. 팀의 원본 `server.py`를 재사용하면서 Stability 요청만 최대 8건 병렬 처리하며, 본실험·팀원 테스트를 합쳐 이 한도를 적용합니다. 초과 요청은 자동 대기하고 대기 시간도 7분에 포함됩니다. 접수한 요청은 시간이 지나도 끝까지 처리하며, 요청별 `queueWaitSeconds`에 음악 서버 대기 시간을 기록합니다. 참가자당 한 요청만 진행하고 같은 요청의 재전송은 다시 생성하지 않습니다. 로컬 GPU 모델에는 이 실행부를 사용하지 않습니다.
 
 ngrok은 Hobbyist로 운영하며 기존 서비스도 유지합니다. 스터디 터널만 미국 연결 경로를 사용합니다. 사용량은 같은 ngrok 계정의 다른 서비스와 함께 집계되므로 대시보드에서 확인합니다. Finn의 tmux 세션으로 실행하므로 이 채팅이나 터미널 창을 닫아도 계속 동작합니다. **Finn 자체 재부팅은 별도 복구가 필요합니다.** 복구 방법은 아래 운영 절차에 있습니다.
 
@@ -69,23 +74,163 @@ C4의 `Suggest new keywords from the timeline`은 현재 선택 구간의 키워
 - 청취자 4명이 각각 최종 결과 48개를 독립적으로 평가합니다. E1 확정 전에는 의도·조건·제작자 정보가 전달되지 않습니다. 의도를 공개한 뒤 E2, 특정 시점 의도가 있을 때만 E3를 묻습니다. 12개마다 휴식하며 발급된 결과물 목록·무작위 순서는 고정됩니다.
 - 청취자는 재생 완료를 기다리지 않고 점수를 선택·저장할 수 있습니다. 시청 구간의 누적 길이는 참고 기록으로만 저장하며 E1 확정 후 의도를 공개하는 순서는 유지합니다.
 
-## 비용 없는 체험
+## 다른 컴퓨터에서 로컬 실행
 
-두 터미널에서 실행합니다. Finn의 Python은 `/data/gyubin/envs/gram/bin/python`을 사용할 수 있습니다.
+이 절차는 **본인 컴퓨터에 별도 사본을 실행**합니다. 기존 Finn의 계정·공개 링크·수집 데이터는 따라오지 않으며, 여기서 만든 결과도 Finn으로 전송되지 않습니다. 로컬 실행에는 GPU나 ngrok이 필요 없습니다.
 
-```sh
+| 준비 항목 | A. 모의 실행 | B. 실제 API 실행 |
+|---|---|---|
+| Git, Python, numpy, ffmpeg·ffprobe | 필요 | 필요 |
+| Stability API 키·사용 가능한 크레딧 | 불필요 | 필요 |
+| Claude Code 로그인 또는 Anthropic API 키 | 불필요 | 둘 중 하나 |
+| 연구자 링크 서명키 `STUDY_SECRET` | 불필요 | 로컬용으로 별도 준비 |
+| 공개 HTTPS 주소·ngrok | 불필요 | 로컬에서만 쓰면 불필요 |
+
+에이전트는 이 문서를 기준으로 **모의 실행부터 확인**합니다. 실제 모델을 사용할지는 실행자가 결정합니다. 인증은 실행자의 일반 터미널·공식 로그인 화면에서 진행하며, 키·인증된 링크를 에이전트 대화, 명령 인자, `.env`, 로그, 커밋에 넣지 않습니다. 아래 명령에는 개인 계정이나 실제 키가 없습니다.
+
+### 공통 준비
+
+macOS·Linux·Windows의 WSL2에서 **Bash**를 사용합니다. 스터디 서버가 `fcntl`을 사용하므로 Windows 네이티브 Python 대신 WSL2에서 실행하세요. Git, Python 3.11 이상, `ffmpeg`와 `ffprobe`를 먼저 준비합니다. ffmpeg는 macOS의 Homebrew에서는 `brew install ffmpeg`, Ubuntu/WSL에서는 `sudo apt install ffmpeg`로 설치할 수 있습니다.
+
+1. 저장소 접근 권한을 받은 뒤 별도 폴더에 스터디 브랜치를 받습니다. 기존 작업 폴더가 있으면 덮어쓰지 말고 다른 폴더 이름을 사용합니다.
+
+```bash
+git clone --branch study/user-study-plan https://github.com/DonkeyU99/music_gen_HCI.git music_gen_HCI-study
+cd music_gen_HCI-study
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install numpy
+python --version
+ffmpeg -version
+ffprobe -version
+python study/main/stability.py check
+```
+
+`check`는 파일·의존성만 확인하며 API를 호출하지 않습니다. 모의 실행에서는 `STABILITY_API_KEY`, `STUDY_SECRET`이 ‘설정 필요’로 나와도 정상입니다. 네 과제 영상과 분석 파일은 `samples/demo/`, 안내 예시는 `samples/tigers_dancing.mp4`에 포함되어 있습니다.
+
+2. 아래에서 새 터미널을 열 때마다 **저장소 루트로 이동하고 `source .venv/bin/activate`**를 실행합니다. 환경 변수는 터미널마다 별도이므로 B의 키 설정은 지시된 터미널에서 진행합니다. 포트가 사용 중이면 기존 프로세스를 종료하지 말고, 서버 포트와 연결 주소를 함께 다른 번호로 바꿉니다.
+
+### A. 모의 실행 (API 호출 없음)
+
+**터미널 A: 모의 추천 서버**
+
+```bash
 MUSIC_GEN_LLM=none python server.py --no-music --port 8775
 ```
 
-```sh
-python study/main/serve.py --preview --preview-templates --upstream http://127.0.0.1:8775 --port 8874 --out study/main/results/preview-four
+`--no-music`만으로는 Claude 호출까지 꺼지지 않습니다. `MUSIC_GEN_LLM=none`을 함께 지정해야 합니다.
+
+**터미널 B: 스터디 화면**
+
+```bash
+python study/main/serve.py --preview --preview-templates \
+  --upstream http://127.0.0.1:8775 --port 8874 \
+  --out study/main/results/local-preview
 ```
 
-`http://localhost:8874/`에서 새 참가자 체험을 만들고 `/admin/`에서 결과를 확인합니다. 음악은 브라우저의 모의 생성이며 영상 분석·추천은 로컬 템플릿입니다. 미리보기 서버는 연결된 음악·언어 모델이 모두 꺼져 있는지 확인합니다. 실제 API 호출은 없습니다.
+1. [로컬 시작 화면](http://127.0.0.1:8874/)에서 배정 그룹을 고르고 **참가자 흐름 열기**를 누릅니다.
+2. 안내 → 과제 → 최종 음악 선택 → 의도·설문을 진행합니다. 음악은 브라우저 모의 합성, 추천은 로컬 템플릿입니다. 실제 생성 품질을 평가하는 용도로 쓰지 않습니다.
+3. [로컬 관리자 화면](http://127.0.0.1:8874/admin/)에서 진행 상태·결과를 확인합니다. 미리보기에는 연구자 인증이 없습니다.
 
-A·B·C와 함께 사용자 제공 25초 무음 영상 `workshop_person_and_robot.mp4`를 D로 사용합니다. 대체 영상은 표시되지 않습니다. 영상 배정은 `protocol.json`에 있으며 다른 확정 설정은 `serve.py --protocol <설정 파일>`로 지정할 수 있습니다. 실제 수집 모드는 영상 미지정·중복 파일을 허용하지 않습니다.
+결과는 이 사본의 `study/main/results/local-preview/`에 저장됩니다. 종료할 때 각 터미널에서 `Ctrl+C`를 누릅니다. 미리보기는 로컬 확인용이며 공개 터널로 외부 참가자를 모집하지 않습니다.
 
-설정이나 편집기가 바뀌면 `--out`으로 새 폴더를 지정합니다. 기존 참가자·음원·링크는 삭제하지 않습니다. 같은 설정과 저장 폴더로 미리보기를 재시작하면 링크도 유지됩니다. `--revision-seconds`는 자동 검사 등 미리보기 전용입니다.
+### B. 실제 API로 로컬 실행
+
+서버 시작·연결 확인만으로 음악을 생성하지는 않습니다. 본 과제에서 추천·설명 정리·생성·수정을 요청하면 해당 계정의 모델 사용량이 발생합니다. 사용법 안내 예시는 API를 호출하지 않습니다.
+
+**1. 터미널 A에서 언어 모델 연결을 하나 선택합니다.**
+
+- **Claude Code 로그인:** [공식 설치 안내](https://code.claude.com/docs/en/quickstart)에 따라 CLI를 설치한 뒤, 음악 서버를 실행할 동일한 OS 사용자로 로그인합니다. 데스크톱 앱에 로그인한 것만으로 이 CLI가 연결되는 것은 아닙니다.
+
+```bash
+unset ANTHROPIC_API_KEY ANTHROPIC_BASE_URL
+claude --version
+claude auth login
+claude auth status
+export MUSIC_GEN_LLM=cli
+```
+
+- **Anthropic API 키:** Claude Code CLI 설치·로그인 없이 API로 사용할 때 선택합니다. 아래 숨김 입력은 Bash 기준이며 실제 키를 명령에 직접 적지 않습니다.
+
+```bash
+unset ANTHROPIC_BASE_URL
+read -r -s -p 'Anthropic API key: ' ANTHROPIC_API_KEY
+printf '\n'
+export ANTHROPIC_API_KEY
+export MUSIC_GEN_LLM=api
+```
+
+**2. 같은 터미널 A에서 Stability 키를 입력하고 음악 서버를 켭니다.**
+
+```bash
+read -r -s -p 'Stability API key: ' STABILITY_API_KEY
+printf '\n'
+export STABILITY_API_KEY
+python study/main/music_server.py --port 8776 --music-concurrency 8
+```
+
+이 터미널은 계속 켜둡니다. 원본 `server.py` 대신 이 실행부를 사용해야 최대 8건 병렬 처리가 적용됩니다.
+
+**3. 터미널 B에서 연결을 확인합니다.**
+
+```bash
+python study/main/stability.py probe --music-port 8776
+curl --fail --silent --show-error http://127.0.0.1:8776/health
+```
+
+`model`은 `stable-audio-3/api`, `llm`은 선택한 `cli` 또는 `api`, `musicConcurrency`는 `8`여야 합니다. 이 검사는 API 키의 유효성·크레딧·Claude 모델 접근 권한까지 검증하지는 않습니다.
+
+**4. 터미널 B에서 스터디 서버를 켭니다.**
+
+처음 만드는 로컬 실험이라면 비밀번호 관리자 등에서 **32자 이상의 무작위 서명키**를 만들고 보관한 뒤 숨김 입력합니다. 이는 연구자·참가자 링크를 만드는 값이며 Stability·Anthropic 키와는 별개입니다. 같은 기록을 이어 쓰려면 다음 실행에도 같은 값을 입력합니다.
+
+```bash
+read -r -s -p 'Local study signing key (32+ characters): ' STUDY_SECRET
+printf '\n'
+export STUDY_SECRET
+python study/main/serve.py \
+  --upstream http://127.0.0.1:8776 --expected-model stable-audio-3/api \
+  --port 8876 --out study/main/results/local-api \
+  --test-out study/main/results/local-api-tests --recruitment-closed &
+study_local_pid=$!
+```
+
+`Study live: http://localhost:8876/`가 출력되면 **같은 터미널 B**에서 아래 명령을 실행합니다. `--public-url`은 로컬 HTTP 실행에서 생략합니다. 마지막 `&`는 같은 터미널에서 다음 명령을 실행하기 위한 것입니다.
+
+```bash
+python study/main/admin_access.py \
+  --out study/main/results/local-api --url http://127.0.0.1:8876
+```
+
+이 명령은 비공개 대화형 터미널에서만 링크를 표시합니다. 에이전트의 출력 캡처나 로그 파일로 실행하지 마세요. 출력된 `#access=...`까지 포함한 전체 링크를 브라우저에서 엽니다. `/admin/` 주소만으로는 인증되지 않습니다.
+
+**5. 관리자 화면에서 실제 API 테스트를 시작합니다.**
+
+1. **Version 1 팀원 테스트**의 테스트 시작 링크를 복사해 엽니다. 담당자·배정 칸을 고르고 **새 테스트 시작하기**를 누르면 개인 링크가 만들어집니다. `/try/` 주소만 입력하면 먼저 인증 링크를 요구합니다.
+2. 본 과제에서 요청을 입력하고 **Write the script → Generate v1**으로 첫 음악을 만듭니다. 연결 확인 목적이면 한 번 생성하고 최종 선택·의도·설문 저장까지 확인합니다. 필요할 때만 추가 생성·수정을 진행합니다.
+3. **테스트 연구자 관리 열기**에서 해당 참가자의 음악·응답·진행 로그를 확인합니다. 일반 관리자 화면의 본실험 결과와 테스트 결과는 구분됩니다.
+
+| 데이터 | 로컬 저장 폴더 |
+|---|---|
+| 본실험 설정·배정(위 명령에서는 신규 접수 닫힘) | `study/main/results/local-api/` |
+| 실제 API 반복 테스트·음원·설문 | `study/main/results/local-api-tests/` |
+
+실제 테스트에서는 `preview:false`, 음원 버전·생성 기록에서는 `stable-audio-3/api`인지 확인합니다. Claude 추천·설명 응답의 `source`는 `llm:cli` 또는 `llm:api`여야 합니다. `template`이면 로그인·모델 권한·한도를 확인하세요. 준비된 사용법 예시나 규칙 기반 키워드는 이 검증 대상이 아닙니다.
+
+중단할 때는 생성이 끝난 뒤 터미널 B에서 `kill "$study_local_pid"`로 이 스터디 서버만 종료하고, 터미널 A에서 `Ctrl+C`를 누릅니다. 결과 파일은 남습니다. 다시 실행할 때 같은 폴더·코드·서명키를 사용하면 기존 개인 링크로 이어갈 수 있습니다.
+
+### 문제 확인과 외부 공개
+
+- **페이지가 안 열림:** 두 터미널의 시작 메시지와 포트를 확인합니다. 위 주소는 실행한 컴퓨터에서 여는 주소입니다. 원격 컴퓨터에서 실행했다면 포트 전달이나 별도 HTTPS 공개 연결이 필요합니다.
+- **`No module named numpy` / ffmpeg 없음:** 새 터미널에서도 가상환경을 활성화했는지, `ffmpeg`·`ffprobe`가 PATH에 있는지 확인합니다. 의존성 확인은 `python study/main/stability.py check`입니다.
+- **Claude CLI 중첩 실행 오류:** Claude Code 에이전트 세션 내부가 아닌 일반 터미널에서 음악 서버를 실행합니다. 로그인은 그 서버를 실행하는 동일한 OS 사용자에게 연결되어 있어야 합니다.
+- **기존 실험 설정과 다르다는 오류:** 편집기나 `protocol.json`이 바뀌면 새 `--out`과 `--test-out` 폴더를 지정합니다. 기존 기록을 삭제하거나 설정 파일을 억지로 맞추지 않습니다. 화면 코드 변경은 스터디 서버 재시작 후 새로고침해야 반영됩니다.
+- **모집 링크에서 접수 전이라고 표시:** 위 실제 실행 예시는 반복 테스트를 위해 `--recruitment-closed`를 사용합니다. `/try/` 인증 링크로 테스트하세요. 실제 모집을 시작하기로 결정했을 때만 이 옵션을 제거합니다.
+- **외부 공개:** 본인 서버·공개 HTTPS 주소·인증으로 별도 운영할 때만 ngrok 등을 준비하고, 스터디 포트(위 예시는 8876)에 연결합니다. 스터디 실행에 `--public-url https://본인의-도메인`을 추가하고 관리자 링크의 `--url`도 같은 주소로 바꿉니다. 기존 Finn의 주소·키는 재사용하지 않습니다.
+
+로컬 결과는 Git에서 제외되며 기존 Finn 결과와 자동 동기화되지 않습니다. 아래 **Finn 운영·복구**의 `control.py`는 Finn에만 설치된 관리 도구이고 저장소에 포함되지 않습니다. 다른 컴퓨터에서는 위의 Python 실행 명령을 사용합니다.
+
+영상 배정은 `protocol.json`에 있으며 다른 설정은 `serve.py --protocol <설정 파일>`로 지정합니다. `--revision-seconds`는 모의 실행의 흐름 검사 전용이며 실제 과제 시간은 바꾸지 않습니다.
 
 ## 실제 참가자에게 전달하기
 
@@ -98,7 +243,7 @@ A·B·C와 함께 사용자 제공 25초 무음 영상 `workshop_person_and_robo
 python study/main/serve.py --upstream http://127.0.0.1:8772 --expected-model stable-audio-3/api --public-url https://study.example.org --port 8874 --out study/main/results/live-four --test-out study/main/results/team-test-v1 --recruitment-closed
 ```
 
-5. 공개 주소에서 실제 모델로 예비 진행을 마칩니다. 연구자 전용 비밀 링크를 열어 팀원별 모집 링크를 복사하고 예약 시간·연락 방법을 붙여 전달합니다. 여러 명이 동시에 참여할 수 있으며 음악 요청이 4건을 넘으면 대기합니다. 연구자 링크는 팀원끼리만 공유합니다.
+5. 공개 주소에서 실제 모델로 예비 진행을 마칩니다. 연구자 전용 비밀 링크를 열어 팀원별 모집 링크를 복사하고 예약 시간·연락 방법을 붙여 전달합니다. 여러 명이 동시에 참여할 수 있으며 음악 요청이 8건을 넘으면 대기합니다. 연구자 링크는 팀원끼리만 공유합니다.
 6. 연구자는 접속·남은 시간·저장·생성 상태·누락·도움 요청을 확인합니다. 상세 화면에서 의도·평가·행동 로그와 메모를 관리합니다. 제작 12명 완료 후 청취자 링크 4개를 발급합니다.
 7. JSON·CSV·음원 ZIP과 전체 백업을 내려받습니다. 서버와 터널은 터미널을 닫아도 유지되는 세션/서비스에서 운영합니다.
 

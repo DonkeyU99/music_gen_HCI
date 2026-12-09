@@ -37,7 +37,7 @@ class MusicSlots:
         return getattr(self.local, 'wait', 0)
 
 
-def configure(engine, concurrency=4):
+def configure(engine, concurrency=8):
     # Called once at startup. Only the remote API adapter is stateless per job;
     # local GPU engines must keep the team's original serial execution.
     if not isinstance(engine, shared.StabilityAPI):
@@ -66,7 +66,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8772)
     parser.add_argument('--engine', choices=['stability'], default='stability')
-    parser.add_argument('--music-concurrency', type=int, choices=range(1, 13), default=4)
+    parser.add_argument('--music-concurrency', type=int, choices=range(1, 13), default=8)
     args = parser.parse_args()
     key = os.environ.get('STABILITY_API_KEY')
     if not key:

@@ -1,6 +1,7 @@
 import {translate} from './i18n.js';
 import {ctx,$,el,page,json,button,setError,timeLeft,conditionName,setText,routePath} from './common.js';
 import {recruitmentSection,paintRecruitment} from './admin-recruitment.js';
+import {paintResults} from './admin-results.js';
 
 const steps={consent:'입장 전',guide:'전체 진행 안내',intro:'과제 안내',condition_guide:'과제 사용법',task:'음악 작업',intent:'의도 기록',ratings:'과제 평가',final:'전체 평가',done:'완료',e1:'어울림 평가',e2:'의도 평가',break:'휴식'};
 let refreshTimer,latest=null;
@@ -48,12 +49,11 @@ export async function renderAdmin(){
     try{const r=await json('/study/api/admin/listeners',{method:'POST',body:{id:lid.value}});showLink(r.url);await refresh();lid.value=nextId(latest.listeners,'L');}
     catch(err){setError(err);}finally{b.disabled=false;}
   };
-  page(el('div',{class:'row between'},el('div',{},el('div',{class:'eyebrow',text:'연구자 관리'}),el('h1',{text:'진행과 결과를 한눈에.'})),el('div',{class:'row'},button('새로고침',refresh,false),!ctx.preview?button('연구자 링크 복사',copyResearcherLink,false):null,!ctx.preview?button('로그아웃',async()=>{await json('/study/api/admin/logout',{method:'POST',body:{}});clearInterval(refreshTimer);accessRequired();},false):null)),
+  page(el('div',{class:'row between'},el('div',{},el('div',{class:'eyebrow',text:'연구자 관리'}),el('h1',{text:'진행과 결과를 한눈에.'})),el('div',{class:'row'},button('새로고침',refresh,false),!ctx.preview?button('관리자 공유 링크 복사',copyResearcherLink,false):null,!ctx.preview?button('로그아웃',async()=>{await json('/study/api/admin/logout',{method:'POST',body:{}});clearInterval(refreshTimer);accessRequired();},false):null)),
     !ctx.preview?el('div',{},el('p',{id:'researcherLinkStatus',class:'hint',text:'연구자 링크는 팀원끼리만 공유해 주세요. 참가자에게는 아래 모집 링크를 전달합니다.'}),
       el('input',{id:'researcherLinkFallback',class:'link-output',type:'text',hidden:true,readOnly:true,'aria-label':'연구자 전용 링크'})):null,
     el('div',{id:'stats',class:'stats'}),
     !ctx.testing?recruitmentSection():null,
-    el('section',{id:'teamTestingSection',class:'card',hidden:true}),
     Object.values(ctx.protocol.clips).some(c=>c.placeholder||!c.file)?el('p',{class:'connection-note',text:'네 번째 영상(D)이 아직 미정입니다. 체험에서는 대체 영상이 나오며 실제 수집 전에는 서로 다른 네 영상을 확정해야 합니다.'}):null,
     !ctx.testing?el('div',{class:'grid'},el('section',{class:'card'},el('h2',{text:'제작 참가자 초대'}),invite,sequence,
       el('p',{class:'hint',text:'일반 모집은 위의 팀원별 모집 링크를 사용합니다. 아래 직접 초대는 연구자가 특정 배정 칸을 지정해야 할 때만 사용합니다.'})),
@@ -74,6 +74,7 @@ export async function renderAdmin(){
       ...[['participants.csv','참가자 응답 CSV'],['listeners.csv','청취 평가 CSV'],['export.json','전체 기록 JSON'],['audio.zip','최종 음원 ZIP'],['events.jsonl','진행·오류 로그'],['backup.zip','전체 백업 ZIP']].map(([path,label])=>
         el('a',{href:'/study/api/admin/'+path,text:label,download:path}))),
       el('p',{class:'hint',text:'‘판단 불가’는 unknown, ‘해당 없음’은 na로 저장되며 숫자 점수와 분리됩니다. 음원 ZIP의 manifest.json으로 조건·영상·참가자를 연결할 수 있습니다.'})),
+    el('section',{id:'teamTestingSection',class:'card',hidden:true}),
     el('p',{class:'footer-note',text:`실험 ${overview.protocolVersion} · 편집기 ${overview.editorVersion.slice(0,10)} · 기록은 서버에 저장됩니다.`}));
   paint(overview);
   refreshTimer=setInterval(()=>refresh().catch(e=>{if(e.status===401){clearInterval(refreshTimer);accessRequired();}else setError(e);}),10000);
@@ -97,13 +98,7 @@ function paint(data){
       `${s.trials.filter(t=>t.final).length} / ${s.trials.filter(t=>Object.keys(t.ratings).length===6).length}`,
       new Date(s.updatedAt*1000).toLocaleTimeString(),el('div',{class:'row'},button('상세',()=>detail(s.id),false),copyLink(s.url),el('a',{href:s.url,target:'_blank',rel:'noopener',text:'열기'}))])):
       el('p',{class:'empty',text:'아직 참가자가 없습니다. 위에서 번호와 그룹을 지정해 링크를 만들어 주세요.'}));
-  $('results').replaceChildren(data.results.length?table(['참가자','과제','방식','영상','최종 버전','의도 / 평가','청취 평가 수','결과'],data.results.map(r=>[
-    r.participant,String(r.trial+1),conditionName(r.condition),ctx.protocol.clips[r.clip].title,r.final,
-    `${Object.keys(r.intentions).length}/2 · ${Object.keys(r.ratings).length}/6`,
-    String(data.listeners.filter(l=>l.ratings[r.resultId]?.E2!==undefined).length),
-    el('div',{class:'row'},el('a',{href:`/study/media/${r.resultId}.mp4`,target:'_blank',rel:'noopener',text:'재생'}),
-      el('a',{href:`/study/media/${r.resultId}.wav`,download:r.resultId+'.wav',text:'음원'}))])):
-    el('p',{class:'empty',text:'최종 음악을 선택하면 여기에 표시됩니다.'}));
+  paintResults(data,detail);
   $('listeners').replaceChildren(data.listeners.length?table(['번호','진행','단계','개인 링크'],data.listeners.map(s=>[
     s.id,`${s.index} / ${s.order.length}`,steps[s.step]||s.step,el('div',{class:'row'},copyLink(s.url),el('a',{href:s.url,target:'_blank',rel:'noopener',text:'열기'}))])):
     el('p',{class:'empty',text:'제작을 모두 마친 참가자의 결과물이 있으면 청취자 링크를 만들 수 있습니다.'}));
@@ -116,8 +111,8 @@ function accessRequired(invalid=false){
 async function copyResearcherLink(){
   const {url}=await json('/study/api/admin/access-link'),value=new URL(url,location.origin).href;
   const box=$('researcherLinkFallback');box.hidden=true;box.value='';
-  try{await navigator.clipboard.writeText(value);setText($('researcherLinkStatus'),'연구자 링크를 복사했어요. 팀원끼리만 공유해 주세요.');}
-  catch{box.hidden=false;box.value=value;box.focus();box.select();setText($('researcherLinkStatus'),'아래 연구자 링크를 복사해 팀원끼리만 공유해 주세요.');}
+  try{await navigator.clipboard.writeText(value);setText($('researcherLinkStatus'),'관리자 공유 링크를 복사했어요. 팀원끼리만 공유해 주세요.');}
+  catch{box.hidden=false;box.value=value;box.focus();box.select();setText($('researcherLinkStatus'),'아래 관리자 공유 링크를 복사해 팀원끼리만 공유해 주세요.');}
 }
 
 function participantStatus(s){
