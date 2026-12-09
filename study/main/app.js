@@ -1,8 +1,7 @@
 import {setupLanguageControl} from './i18n.js';
-import {ctx,$,el,page,json,button,setError,acceptResponse,startPresence,conditionName,setText} from './common.js';
+import {ctx,$,el,page,json,button,setError,acceptResponse,startPresence,conditionName,setText,routePath} from './common.js';
 import {renderParticipant,cleanupParticipant} from './participant.js';
 import {renderListener} from './listener.js';
-import {renderAdmin} from './admin.js';
 
 setupLanguageControl();
 
@@ -39,15 +38,23 @@ ctx.render=()=>{
 
 try {
   const config=await json('/study/config');
-  ctx.protocol=config.protocol;ctx.studyId=config.studyId;ctx.preview=config.preview;ctx.connectOnly=!!config.connectOnly;ctx.offset=config.serverTime*1000-Date.now();
+  ctx.testing=!!config.testing;ctx.protocol=config.protocol;ctx.studyId=config.studyId;ctx.preview=config.preview;ctx.connectOnly=!!config.connectOnly;ctx.offset=config.serverTime*1000-Date.now();
   $('previewBanner').hidden=!ctx.preview;
   if(config.connectOnly){$('previewBanner').hidden=false;setText($('previewBanner'),'서버 연결 확인 중 · 음악 생성은 아직 사용할 수 없습니다.');}
-  const path=location.pathname;
-  if(path.startsWith('/study/join/')||path.startsWith('/listen/')) {
+  if(ctx.testing){$('previewBanner').hidden=false;setText($('previewBanner'),'Version 1 · 팀원 테스트 · 실제 음악 API를 사용하며 본실험 기록과 분리됩니다.');}
+  const path=routePath();
+  if(path.startsWith('/study/recruit/')) {
+    const {renderRecruit}=await import('./recruit.js');
+    await renderRecruit(path.split('/').filter(Boolean).at(-1));
+    document.querySelector('.brand').removeAttribute('href');
+  } else if(path.startsWith('/study/join/')||path.startsWith('/listen/')) {
     ctx.token=path.split('/').filter(Boolean).at(-1);
     const data=await json('/study/api/session');acceptResponse(data);ctx.role=data.role;ctx.pending=data.pending;ctx.operation=data.operation;ctx.render();startPresence();
     document.querySelector('.brand').removeAttribute('href');
   } else if(path.startsWith('/admin')) {
-    setText($('contextLabel'),'연구자 관리');await renderAdmin();
+    setText($('contextLabel'),'연구자 관리');const {renderAdmin}=await import('./admin.js');await renderAdmin();
+  } else if(ctx.testing) {
+    const {renderTeamTesting}=await import('./team-testing.js');await renderTeamTesting();
   } else landing();
+  if(ctx.testing&&ctx.session&&ctx.role==='participant'){const {mountTestingNavigation}=await import('./team-testing.js');mountTestingNavigation();}
 } catch(err) { page(el('h1',{text:'페이지를 열지 못했어요'}),el('p',{text:'참여 링크와 연결 상태를 확인해 주세요.'}));setError(err); }

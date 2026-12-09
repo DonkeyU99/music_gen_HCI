@@ -1,5 +1,8 @@
 import {localizedText,setText,setTextAttribute,pruneTranslations} from './i18n.js';
 export {setText} from './i18n.js';
+export const basePath=document.querySelector('meta[name="study-base"]')?.content||'';
+export const routePath=()=>location.pathname.slice(basePath.length)||'/';
+export const studyUrl=path=>typeof path==='string'&&path.startsWith('/')&&!path.startsWith('//')&&basePath&&!path.startsWith(basePath+'/')?basePath+path:path;
 export const ctx = {protocol:null, session:null, token:'', preview:false, offset:0, render:null, renderId:0};
 export const $ = id => document.getElementById(id);
 export const conditionName = id => ctx.protocol.conditions[id].name;
@@ -11,7 +14,7 @@ export function el(tag, attrs = {}, ...children) {
     else if (key === 'translate') n.setAttribute(key,value);
     else if (['title','placeholder','aria-label'].includes(key)) setTextAttribute(n,key,value);
     else if (key.startsWith('aria-')) n.setAttribute(key,value);
-    else n[key] = value;
+    else n[key] = ['src','href'].includes(key)?studyUrl(value):value;
   }
   for (const child of children.flat(Infinity)) if (child != null) n.append(typeof child==='string'&&attrs.translate!=='no'?localizedText(child):child);
   return n;
@@ -36,7 +39,7 @@ export async function request(path, opts = {}) {
   }
   let r;
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
-  try { r = await fetch(path,{...opts,headers,body,signal:opts.signal||controller.signal}); }
+  try { r = await fetch(studyUrl(path),{...opts,headers,body,signal:opts.signal||controller.signal}); }
   catch { throw Object.assign(new Error('서버에 연결하지 못했습니다. 창을 닫지 말고 연결을 확인해 주세요.'),{network:true}); }
   finally{clearTimeout(timeout);}
   if (!r.ok) { const error = await r.json().catch(()=>({error:'서버에 연결하지 못했습니다.'})); throw Object.assign(new Error(error.error),{status:r.status}); }

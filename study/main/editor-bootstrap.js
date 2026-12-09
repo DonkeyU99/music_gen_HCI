@@ -1,7 +1,14 @@
 // Runs before the shared editor. Keep all adaptation confined to the study iframe.
 (() => {
+  const basePath=document.querySelector('meta[name="study-base"]')?.content||'';
+  window.__studyPath=path=>path.startsWith('/')&&!path.startsWith('//')&&basePath&&!path.startsWith(basePath+'/')?basePath+path:path;
   const query=new URLSearchParams(location.search),token=query.get('access'),trial=query.get('trial');
-  const originalFetch=window.fetch.bind(window);
+  const nativeFetch=window.fetch.bind(window);
+  const originalFetch=(input,options)=>{
+    const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href);
+    if(url.origin===location.origin)url.pathname=window.__studyPath(url.pathname);
+    return nativeFetch(input instanceof Request?new Request(url,input):url,options);
+  };
   const hide=document.createElement('style');hide.id='studyLoadingStyle';hide.textContent='body{visibility:hidden}';document.head.append(hide);
   window.__studyHealth=null;
   window.fetch=async(input,options={})=>{

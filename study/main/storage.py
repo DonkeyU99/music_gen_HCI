@@ -31,22 +31,23 @@ def short_text(value):
 
 
 class Store:
-    def __init__(self, root, protocol, editor_version, preview=False):
+    def __init__(self, root, protocol, editor_version, preview=False, testing=False):
         self.root = Path(root)
         self.protocol = copy.deepcopy(protocol)
         self.editor_version = editor_version
         self.preview = preview
+        self.testing = testing
         self.lock = threading.RLock()
         self.root.mkdir(parents=True, exist_ok=True)
         self.manifest = self.root / 'study.json'
         if self.manifest.exists():
             saved = json.loads(self.manifest.read_text())
             require(saved['protocol'] == protocol and saved['editorVersion'] == editor_version
-                    and saved['preview'] == preview,
+                    and saved['preview'] == preview and saved.get('testing', False) == testing,
                     '실험 설정 또는 편집기가 변경되었습니다. 기존 실험을 유지하거나 새 저장 폴더로 실행하세요.')
         else:
             self.write(self.manifest, {'protocol': protocol, 'editorVersion': editor_version,
-                                       'preview': preview, 'createdAt': time.time()})
+                                       'preview': preview, 'createdAt': time.time(), **({'testing':True} if testing else {})})
 
     def write(self, path, data):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -103,12 +104,12 @@ class Store:
             digest = hashlib.sha256(json.dumps([body.get('action'), body.get('data', {})], sort_keys=True).encode()).hexdigest()
             s['receipts'] = (s.get('receipts', []) + [{'id': body['requestId'], 'digest': digest}])[-24:]
 
-    def create_participant(self, ident, group):
+    def create_participant(self, ident, group, *, enrollment_key=None):
         with self.lock:
             require(re.fullmatch(r'P[0-9]{2,4}', ident), 'P01과 같은 번호를 입력해 주세요.')
             require(type(group) is int and 1 <= group <= len(self.protocol['groups']), '그룹을 확인해 주세요.')
             require(not self.path('participant', ident).exists(), '이미 발급된 번호입니다.', 409)
-            if not self.preview:
+            if not self.preview and not self.testing:
                 require(not any(p['group'] == group for p in self.all('participant')), '이미 사용한 배정 칸입니다. 빈 배정 칸을 선택해 주세요.', 409)
             trials = []
             for condition, clip in self.protocol['groups'][group - 1]:
@@ -121,6 +122,11 @@ class Store:
                  'preview': self.preview, 'editorVersion': self.editor_version,
                  'protocolVersion': self.protocol['version'], 'finalSurvey': {},
                  'guide': {'startedAt': None, 'completedAt': None}}
+            owner = next((r for r in self.protocol.get('researchers', []) if group in r['groups']), None)
+            if owner:
+                s.update(researcher=owner['id'], researcherName=owner['name'])
+            if enrollment_key:
+                s['enrollmentKey'] = enrollment_key
             self.write(self.path('participant', ident), s)
             return s
 
@@ -318,10 +324,12 @@ class Store:
                 result_id = s['order'][s['index']]
                 entry = s['ratings'].setdefault(result_id, {})
                 if action == 'e1':
-                    require(data.get('heard') is True or (data.get('playbackError') is True and data['value'] == 'unknown'),
-                            '영상과 음악을 끝까지 시청해 주세요.')
                     require('E1' not in entry, '확정한 E1 응답은 변경할 수 없습니다.', 409)
-                    entry.update(E1=data['value'], E1At=time.time(), playbackError=bool(data.get('playbackError')))
+                    watched = data.get('watchedSeconds', 0)
+                    duration = self.protocol['clips'][self.result(result_id)['clip']]['seconds']
+                    require(type(watched) in (int, float) and 0 <= watched <= duration + 1, '시청 기록을 확인해 주세요.')
+                    entry.update(E1=data['value'], E1At=time.time(), playbackError=bool(data.get('playbackError')),
+                                 heard=data.get('heard') is True, watchedSeconds=watched)
                     s['step'] = 'e2'
                 else:
                     has_timing = self.result(result_id)['hasTimingIntent']

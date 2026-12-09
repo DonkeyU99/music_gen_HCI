@@ -17,7 +17,7 @@ MODEL = 'stable-audio-3/api'
 
 
 def commands(python, music_port, study_port, out, enable_generation=False, public_url=None):
-    music = [python, str(ROOT / 'server.py'), '--engine', 'stability', '--port', str(music_port)]
+    music = [python, str(HERE / 'music_server.py'), '--engine', 'stability', '--port', str(music_port)]
     study = [python, str(HERE / 'serve.py'), '--upstream', f'http://127.0.0.1:{music_port}',
              '--port', str(study_port), '--expected-model', MODEL, '--out', str(out)]
     if not enable_generation:
@@ -46,6 +46,13 @@ def check():
     print(f'편집기: {ROOT / "index.html"}')
     print('편집기 SHA256: ' + hashlib.sha256((ROOT / 'index.html').read_bytes()).hexdigest())
     print('numpy · ffmpeg · ffprobe · 영상 파일 확인 완료. 외부 API는 호출하지 않았습니다.')
+    for key in ('STABILITY_API_KEY', 'STUDY_SECRET'):
+        print(f'{key}: {"설정됨" if os.environ.get(key) else "설정 필요"}')
+    print('추천용 언어 모델: MUSIC_GEN_LLM 설정과 API 또는 CLI 연결을 음악 서버에서 확인해 주세요.')
+    unfrozen = [clip_id for clip_id, c in protocol['clips'].items()
+                if c.get('file') and not (ROOT / 'samples/demo' / c['file']).with_suffix('.analysis.json').is_file()]
+    if unfrozen:
+        print('분석 결과 확인·확정 필요 영상: ' + ', '.join(unfrozen))
 
 
 def probe(port):
@@ -61,6 +68,7 @@ def probe(port):
     if editor != (ROOT / 'index.html').read_bytes():
         raise ValueError('음악 서버와 스터디 서버의 편집기 버전이 다릅니다.')
     print('음악 서버 연결 · Stability 모델 설정 · 편집기 버전 일치 확인 완료.')
+    print('추천용 언어 모델: ' + str(health.get('llm') or '꺼짐 — 실제 수집 전 추천 방식을 확인해 주세요.'))
     print('음악 생성·분석은 호출하지 않았으며, API 키의 유효성·크레딧은 검증하지 않았습니다.')
 
 
@@ -93,8 +101,8 @@ def main():
             os.chdir(ROOT)
             os.execv(sys.executable, music)
         else:
-            if len(os.environ.get('STUDY_SECRET', '')) < 32 or len(os.environ.get('STUDY_ADMIN_PASSWORD', '')) < 12:
-                raise ValueError('STUDY_SECRET(32자 이상)과 STUDY_ADMIN_PASSWORD(12자 이상)를 실행 환경에 등록해 주세요.')
+            if len(os.environ.get('STUDY_SECRET', '')) < 32:
+                raise ValueError('STUDY_SECRET(32자 이상)을 실행 환경에 등록해 주세요.')
             os.chdir(ROOT)
             os.execv(sys.executable, study)
     except (ValueError, OSError, urllib.error.URLError):

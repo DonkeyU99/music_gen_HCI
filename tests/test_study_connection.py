@@ -63,8 +63,7 @@ class StudyConnectionTests(unittest.TestCase):
                 raise AssertionError('This test permits loopback connections only.')
             return connect(sock, address)
         self.enterContext(patch.object(socket.socket, 'connect', loopback_only))
-        self.enterContext(patch.dict('os.environ', {'MUSIC_GEN_LLM': 'none', 'STUDY_SECRET': 'x' * 40,
-                                                  'STUDY_ADMIN_PASSWORD': 'local-test-password'}))
+        self.enterContext(patch.dict('os.environ', {'MUSIC_GEN_LLM': 'none', 'STUDY_SECRET': 'x' * 40}))
         self.temp = self.enterContext(tempfile.TemporaryDirectory())
         self.stub = self.start(LocalStability)
         self.stub.jobs = []

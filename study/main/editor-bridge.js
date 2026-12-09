@@ -82,7 +82,7 @@
   }
   async function init(data){
     if(initializing||initialized)return;initializing=true;config=data;offset=data.serverOffset||0;
-    locale=await import('/assets/i18n.js');locale.setLanguage(data.language||'ko',{persist:false});
+    locale=await import(window.__studyPath('/assets/i18n.js'));locale.setLanguage(data.language||'ko',{persist:false});
     const originalToast=toast;
     toast=function(){
       const message=S.err,label=S.busyLabel;
@@ -93,7 +93,7 @@
     if(typeof S!=='object'||typeof ui!=='function'||typeof addVersion!=='function'||!$('videoFile')?.onchange)throw Error('편집기 연결 규격이 바뀌었습니다. 연구자에게 알려 주세요.');
     for(let i=0;i<100&&!window.__studyHealth;i++)await new Promise(r=>setTimeout(r,100));
     if(!window.__studyHealth||window.__studyHealth.error||(!data.guide&&!data.preview&&!window.__studyHealth.model))throw Error('음악 서버를 확인하지 못했습니다. 연구자에게 알려 주세요.');
-    enforcePolicy=(await import('/assets/editor-policy.js')).installPolicy(data.conditions);
+    enforcePolicy=(await import(window.__studyPath('/assets/editor-policy.js'))).installPolicy(data.conditions);
     S.cond=data.trial.condition;$('pid').value='';
     originalUI=ui;ui=function(){originalUI();enforce();};
     originalRun=run;run=async function(kind,fn,label){
@@ -133,9 +133,9 @@
       stop=function(){observeListening();listening=null;originalStop();};
       play=function(...args){originalPlay(...args);if(S.playId==='v1')listening={from:args[1]||0,to:args[2]||S.dur,at:actx.currentTime};};
     }
-    if(data.guide){guide=(await import('/assets/editor-guide.js')).setupGuide({condition:data.guideCondition||'C1',onNavigate:step=>send('guide_navigate',{step})});guide.show(data.guideStep,data.guideAnchors);}
+    if(data.guide){guide=(await import(window.__studyPath('/assets/editor-guide.js'))).setupGuide({condition:data.guideCondition||'C1',onNavigate:step=>send('guide_navigate',{step})});guide.show(data.guideStep,data.guideAnchors);}
     else if(!data.preview){
-      recovery=(await import('/assets/editor-recovery.js')).setupRecovery(saveBeforeOperation);
+      recovery=(await import(window.__studyPath('/assets/editor-recovery.js'))).setupRecovery(saveBeforeOperation);
       const originalAdd=addVersion;addVersion=function(v){recovery.added(v);return originalAdd(v);};
     }
     initialized=true;log('study_policy',{condition:data.trial.condition,features:data.conditions[data.trial.condition].features,upstreamCondition:data.conditions[data.trial.condition].upstreamCondition});ui();document.getElementById('studyLoadingStyle')?.remove();

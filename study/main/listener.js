@@ -7,7 +7,7 @@ export function renderListener(){
     consent.onchange=()=>start.disabled=!consent.checked;
     page(el('div',{class:'eyebrow',text:'별도 청취 평가'}),el('h1',{text:'영상과 음악이 얼마나 어울리나요?'}),
       el('p',{class:'lead',text:`${s.count}개의 결과물을 보며 각각 2–3문항에 답합니다. 음악 취향만으로 판단하기보다 영상과의 어울림을 기준으로 평가해 주세요.`}),
-      el('div',{class:'card'},el('ol',{class:'numbered'},el('li',{text:'영상과 음악을 끝까지 시청하고 전체 어울림을 평가합니다.'}),
+      el('div',{class:'card'},el('ol',{class:'numbered'},el('li',{text:'영상과 음악을 보고 전체 어울림을 평가합니다.'}),
         el('li',{text:'그다음 제작자의 의도를 읽고 전체 음악 의도와, 해당할 때 장면·순간의 타이밍을 평가합니다.'}),
         el('li',{text:`${p.listenerBlockSize}개마다 쉬는 화면이 나옵니다. 같은 링크로 이어서 할 수 있습니다.`})),
         el('p',{class:'hint',text:'이어폰·헤드폰을 사용해 주세요. 응답은 평가자 번호로 저장되며 연구에 사용됩니다. 언제든 중단할 수 있고, 문의는 초대 메시지를 보낸 연구자에게 해 주세요.'}),
@@ -20,17 +20,16 @@ export function renderListener(){
   if(s.step==='done')return page(el('div',{class:'success-mark',text:'✓'}),el('h1',{text:'모든 평가가 저장됐어요.'}),
     el('p',{class:'lead',text:'참여해 주셔서 감사합니다. 이제 창을 닫아도 됩니다.'}));
   const first=s.step==='e1',video=media(s.resultId);
-  let heard=false,playbackError=false;
-  const question=scale(first?'E1':'E2',p.listenerRatings[first?'E1':'E2'],undefined,{disabled:first});
-  const hint=el('p',{class:'hint',text:first?'영상과 음악을 끝까지 시청하면 점수를 선택할 수 있어요.':'필요하면 영상을 다시 재생할 수 있어요.'});
-  const next=submit(first?'어울림 평가 확정하고 의도 보기':'저장하고 다음 결과물로');next.disabled=first;
-  const unlock=()=>{heard=true;question.querySelectorAll('input').forEach(x=>x.disabled=false);next.disabled=false;setText(hint,'전체 시청 완료 · 점수를 선택해 주세요.');};
+  let heard=false,playbackError=false,watchedSeconds=0;
+  const question=scale(first?'E1':'E2',p.listenerRatings[first?'E1':'E2']);
+  const hint=el('p',{class:'hint',text:'필요하면 영상을 다시 재생할 수 있어요.'});
+  const next=submit(first?'어울림 평가 확정하고 의도 보기':'저장하고 다음 결과물로');
   const checkWatched=()=>{
-    // Native played ranges count unique viewed intervals, including the last frame;
-    // seeking to the end or replaying one short section cannot satisfy this check.
+    // Record viewed intervals without blocking an answer on playback duration.
     let watched=0;
     for(let i=0;i<video.played.length;i++)watched+=video.played.end(i)-video.played.start(i);
-    if(Number.isFinite(video.duration)&&watched>=video.duration-.3)unlock();
+    watchedSeconds=watched;
+    if(Number.isFinite(video.duration)&&watched>=video.duration-.3)heard=true;
   };
   video.ontimeupdate=checkWatched;
   video.onended=checkWatched;
@@ -44,7 +43,7 @@ export function renderListener(){
     el('div',{class:'actions'},status(),next));
   form.onsubmit=async e=>{
     e.preventDefault();if(!form.reportValidity())return;next.disabled=true;
-    try{const values=formValues(form),value=values[first?'E1':'E2'];await act(s.step,{value,E3:values.E3,heard,playbackError});}
+    try{checkWatched();const values=formValues(form),value=values[first?'E1':'E2'];await act(s.step,{value,E3:values.E3,heard,watchedSeconds,playbackError});}
     catch(err){setError(err);next.disabled=false;}
   };
   page(el('div',{class:'eyebrow',text:`결과물 ${s.index+1} / ${s.count} · ${first?'1단계':'2단계'}`}),

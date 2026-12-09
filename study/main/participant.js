@@ -149,6 +149,12 @@ export function renderParticipant() {
   if(s.step==='consent') {
     const check=el('input',{type:'checkbox'}),start=button('동의하고 시작하기',()=>act('consent',{agree:true}));start.disabled=true;
     check.onchange=()=>start.disabled=!check.checked;
+    const resumeLink=el('input',{value:location.href,readOnly:true,hidden:true,'aria-label':'이어하기 링크'});
+    const resumeStatus=el('span',{class:'hint','aria-live':'polite'});
+    const copyResume=button('이어하기 링크 복사',async()=>{
+      try{await navigator.clipboard.writeText(location.href);setText(resumeStatus,'링크를 복사했어요. 다시 참여할 때 사용해 주세요.');}
+      catch{resumeLink.hidden=false;resumeLink.focus();resumeLink.select();}
+    },false);
     page(el('div',{class:'eyebrow',text:'참여 안내'}),el('h1',{text:'짧은 영상에 어울리는 음악을 만들어 주세요.'}),
       el('p',{class:'lead',text:'짧은 영상 4개에 각각 다른 방식으로 음악을 만듭니다. 각 작업을 마친 뒤 원했던 음악과 작업 경험에 대해 짧게 답해 주세요.'}),
       el('p',{class:'hint',text:'안내와 설문을 포함해 전체 약 45~60분을 예상합니다. 진행 속도와 생성 대기에 따라 달라질 수 있습니다.'}),
@@ -158,7 +164,8 @@ export function renderParticipant() {
           el('li',{text:'음악 결과, 입력한 설명, 사용 기록과 설문 응답은 참가자 번호로 저장되며 연구에 사용됩니다.'}),
           el('li',{text:'원하지 않으면 언제든 참여를 중단할 수 있어요. 문의는 초대 메시지를 보낸 연구자에게 해 주세요.'})),
         el('label',{class:'check'},check,'위 내용을 읽었고 연구 참여에 동의합니다.'),el('div',{class:'actions'},start)),
-      el('p',{class:'footer-note',text:'네 과제 중 세 과제는 첫 입력부터 각각 최대 7분입니다. 추천·생성 대기도 포함되며, 사용법 안내와 설문은 별도입니다.'}));
+      el('p',{class:'footer-note',text:'네 과제 중 세 과제는 첫 입력부터 각각 최대 7분입니다. 추천·생성 대기도 포함되며, 사용법 안내와 설문은 별도입니다.'}),
+      el('div',{class:'row'},copyResume,resumeStatus),resumeLink);
   } else if(s.step==='guide'&&p.guide[0]?.id==='overview') {
     const overview=p.guide[0],done=button('첫 과제 확인하기',()=>act('guide_done',{acknowledged:true}));done.id='guideDone';
     page(el('div',{class:'eyebrow',text:'전체 진행 안내'}),el('h1',{text:overview.title}),el('p',{class:'lead',text:overview.description}),
@@ -227,7 +234,6 @@ export function renderParticipant() {
     page(el('div',{class:'eyebrow',text:'전체 경험 평가'}),el('h1',{text:'네 가지 방식을 모두 경험했어요.'}),wireForm(form,'final'));
   } else {
     page(el('div',{class:'success-mark',text:'✓'}),el('h1',{text:'참여해 주셔서 감사합니다.'}),
-      el('p',{class:'lead',text:'네 과제의 음악, 의도와 설문 응답이 모두 저장됐어요. 이제 창을 닫아도 됩니다.'}),
-      ctx.preview?el('p',{class:'footer-note'},el('a',{href:'/admin/',text:'연구자 화면에서 결과 확인하기'})):null);
+      el('p',{class:'lead',text:'네 과제의 음악, 의도와 설문 응답이 모두 저장됐어요. 이제 창을 닫아도 됩니다.'}));
   }
 }

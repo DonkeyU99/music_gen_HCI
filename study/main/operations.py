@@ -94,12 +94,19 @@ class Operations:
                 require(op.get('fingerprint') == fingerprint and op['status'] in ('running', 'ready', 'saved'),
                         '이미 처리된 생성입니다. 화면을 다시 불러와 주세요.', 409)
                 return op
-            require(self.app.operation_lock.acquire(blocking=False), '다른 참가자의 음악을 만드는 중입니다. 잠시 후 다시 시도해 주세요.', 409)
-            op.update(status='running', fingerprint=fingerprint, startedAt=time.time())
-            self.save(op)
             with self.app.active_lock:
+                require(participant not in self.app.active, '이 참가자의 이전 생성이 끝난 뒤 다시 시도해 주세요.', 409)
                 self.app.active.add(participant)
-            threading.Thread(target=self.work, args=(op, path, body, ctype), daemon=True).start()
+            try:
+                op.update(status='running', fingerprint=fingerprint, startedAt=time.time())
+                self.save(op)
+                threading.Thread(target=self.work, args=(op, path, body, ctype), daemon=True).start()
+            except Exception:
+                with self.app.active_lock:
+                    self.app.active.discard(participant)
+                op.update(status='failed', completedAt=time.time(), error='생성을 시작하지 못했습니다. 연구자에게 알려 주세요.')
+                self.save(op)
+                raise
             return op
 
     def work(self, op, path, body, ctype):
@@ -113,6 +120,7 @@ class Operations:
                 result = r.read()
                 require(result[:4] == b'RIFF', '음악 서버가 올바른 음원을 반환하지 않았습니다.', 502)
                 model = r.headers.get('X-Model', '')
+                queue_wait = max(0, float(r.headers.get('X-Music-Queue-Seconds', '0')))
             with self.store.lock:
                 dest = self.path(ident).with_suffix('.bin')
                 tmp = dest.with_suffix('.tmp')
@@ -121,7 +129,7 @@ class Operations:
                 os.replace(tmp, dest)
                 op = self.get(ident)
                 trial = self.store.get('participant', participant)['trials'][op['trial']]
-                op.update(status='ready', completedAt=time.time(), model=model,
+                op.update(status='ready', completedAt=time.time(), model=model, queueWaitSeconds=queue_wait,
                           deadlineOverrunSeconds=max(0, time.time() - trial['deadline']) if trial['deadline'] else 0)
                 self.save(op)
                 self.store.audit('operation_ready', participant, operation=ident, trial=op['trial'])
@@ -134,7 +142,6 @@ class Operations:
         finally:
             with self.app.active_lock:
                 self.app.active.discard(participant)
-            self.app.operation_lock.release()
 
     def grounded(self, ident, participant, result):
         with self.store.lock:

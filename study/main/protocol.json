@@ -1,5 +1,5 @@
 {
-  "version": "main-study-guide-clarity-15",
+  "version": "main-study-team-recruitment-16",
   "title": "영상에 맞는 음악 만들기",
   "revisionSeconds": 420,
   "listenerBlockSize": 12,
@@ -846,5 +846,43 @@
       "F3_timeline",
       "타임라인에서 구간을 골라 그 부분의 음악만 수정하는 기능"
     ]
+  ],
+  "researchers": [
+    {
+      "id": "dongkyu",
+      "name": "R1",
+      "groups": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "id": "jian",
+      "name": "R2",
+      "groups": [
+        4,
+        5,
+        6
+      ]
+    },
+    {
+      "id": "jaehwi",
+      "name": "R3",
+      "groups": [
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "id": "gyubin",
+      "name": "R4",
+      "groups": [
+        10,
+        11,
+        12
+      ]
+    }
   ]
 }

@@ -241,7 +241,7 @@ class StudyStateTests(unittest.TestCase):
         self.assertNotIn('intentions', view)
         self.assertNotIn('condition', view)
         self.assertNotIn('participant', view)
-        view = self.store.update_listener('L01', {'revision': view['revision'], 'action': 'e1', 'data': {'value': 5, 'heard': True}})
+        view = self.store.update_listener('L01', {'revision': view['revision'], 'action': 'e1', 'data': {'value': 5, 'heard': False, 'watchedSeconds': 2.5}})
         self.assertEqual(view['intentions']['I1'], '차분함')
         with self.assertRaises(StudyError):
             self.store.update_listener('L01', {'revision': view['revision'], 'action': 'e1', 'data': {'value': 2, 'heard': True}})
@@ -249,6 +249,8 @@ class StudyStateTests(unittest.TestCase):
         loaded = self.store.get('listener', 'L01')
         self.assertEqual(loaded['order'], order)
         self.assertEqual(loaded['ratings'][order[0]]['E1'], 5)
+        self.assertFalse(loaded['ratings'][order[0]]['heard'])
+        self.assertEqual(loaded['ratings'][order[0]]['watchedSeconds'], 2.5)
         self.assertEqual(loaded['ratings'][order[0]]['E2'], 5)
         self.assertEqual(loaded['ratings'][order[0]]['E3'], 'na')
 
@@ -267,7 +269,7 @@ class StudyHTTPTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        with patch.dict('os.environ', {'STUDY_SECRET': 'x' * 40, 'STUDY_ADMIN_PASSWORD': 'test-password-for-study'}):
+        with patch.dict('os.environ', {'STUDY_SECRET': 'x' * 40}):
             self.app = App(self.tmp.name, upstream='http://127.0.0.1:1', connect_only=True)
         self.app.connect_only = False
         self.app.store.create_participant('P01', 1)
@@ -284,7 +286,7 @@ class StudyHTTPTests(unittest.TestCase):
         return urllib.request.urlopen(req)
 
     def test_second_server_cannot_write_the_same_study_folder(self):
-        with patch.dict('os.environ', {'STUDY_SECRET':'x'*40,'STUDY_ADMIN_PASSWORD':'test-password-for-study'}):
+        with patch.dict('os.environ', {'STUDY_SECRET':'x'*40}):
             with self.assertRaises(StudyError) as error:
                 App(self.tmp.name, upstream='http://127.0.0.1:1', connect_only=True)
         self.assertEqual(error.exception.status, 409)
