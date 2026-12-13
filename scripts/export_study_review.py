@@ -225,6 +225,8 @@ def report(data):
 
 ## 바로 보기
 
+**다운로드 없이 보기:** 연구자에게 받은 결과 전용 공유 링크를 열면 영상·음악·질문·답변을 볼 수 있습니다. 기존 관리자 인증이 있는 브라우저에서는 [웹 결과 화면](https://hci-music-study.ngrok.app/results/)으로 들어갈 수 있습니다. 공유 링크는 조회 권한만 제공하고 인증값은 Git에 저장하지 않습니다.
+
 **GitHub에서 바로 읽기:** [마지막 설문·선호 답변](final_survey_answers.md) · [과제별 질문·답변](task_answers.md). 질문별로 모든 참가자의 답변을 묶었습니다.
 
 1. 이 저장소의 `study/user-study-plan` 브랜치를 내려받습니다.
@@ -246,6 +248,8 @@ git pull --ff-only
 | [설문 요약 CSV](ratings_summary.csv) | 조건별 문항의 유효 응답 수, 평균, 중앙값, 범위 |
 | [개인별 대응 비교 CSV](paired_comparisons.csv) | 동일 참가자의 C4−C2, C4−C3 점수 차이를 요약 |
 | [전체 결과 JSON](results.json) | 위 자료를 다시 분석하거나 뷰어로 읽을 수 있는 구조화된 자료 |
+| [자료 사전](data_dictionary.md) | 연결 키, 문항, 척도, 결측값, 과제·조건·영상의 의미 |
+| [분석용 표와 재현 코드 안내](analysis/README.md) | 개인별 대응 비교, 과제 평정, 기능 평정, 선호와 요약표 |
 | [최종 음원 폴더](audio/) | 선택된 최종 음악 48개, 검토용 MP3 |
 
 MP3는 공유·재생용 압축 사본입니다. 원본 float32 음원은 서버에 그대로 보존되어 있고, [관리자 페이지](https://hci-music-study.ngrok.app/admin/)에서 기존 연구자 인증으로 WAV·ZIP을 받을 수 있습니다. 새 음악을 생성하지 않았습니다.
@@ -286,6 +290,14 @@ MP3는 공유·재생용 압축 사본입니다. 원본 float32 음원은 서버
 - P909·P910·P911은 연구자가 승인하여 본실험에 포함한 참가자입니다. 조건·영상 배정과 응답을 유지했고, 테스트 안내에 노출된 출처는 JSON의 `importedFromTeamTest`에 남겨 두었습니다.
 
 ## 공유본 재생성
+
+팀원이 Git 자료만으로 분석표를 다시 만들려면 다음 명령을 사용합니다. Python 표준 라이브러리만 필요하며 서버·API 연결 없이 실행됩니다.
+
+```sh
+python scripts/analyze_study_results.py --input reports/main-study-2026-12-13/results.json
+```
+
+아래는 운영자가 서버 원본으로 공유본을 다시 만들 때만 쓰는 명령입니다.
 
 ```sh
 python scripts/export_study_review.py --source study/main/results/live-four --output reports/main-study-2026-12-13

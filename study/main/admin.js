@@ -9,9 +9,9 @@ window.addEventListener('hashchange',()=>{
   if(['/admin','/admin/'].includes(routePath())&&location.hash.startsWith('#access='))renderAdmin().catch(setError);
 });
 function chooseSlot(counts){const min=Math.min(...counts),slots=counts.map((n,i)=>n===min?i+1:null).filter(Boolean);return slots[crypto.getRandomValues(new Uint32Array(1))[0]%slots.length];}
-function copyLink(url){
+function copyLink(url,label='링크 복사'){
   const value=new URL(url,location.origin).href;
-  return button('링크 복사',async()=>{$('inviteOutput').value=value;try{await navigator.clipboard.writeText(value);}catch{const box=$('inviteOutput');box.value=value;box.focus();box.select();}},false);
+  return button(label,async()=>{$('inviteOutput').value=value;try{await navigator.clipboard.writeText(value);}catch{const box=$('inviteOutput');box.value=value;box.focus();box.select();}},false);
 }
 function table(headers,rows){
   return el('div',{class:'table-wrap'},el('table',{},el('thead',{},el('tr',{},headers.map(x=>el('th',{text:x})))),
@@ -68,6 +68,9 @@ export async function renderAdmin(){
       '공개 주소가 설정되지 않았습니다. 외부에 전달하기 전에 공개 주소를 설정하거나 공개 주소의 연구자 화면에서 링크를 복사해 주세요.'}):null,
     el('section',{class:'card'},el('h2',{text:'참가자 진행'}),el('div',{id:'participants'})),
     el('section',{id:'participantDetail',class:'card',hidden:true}),
+    overview.reviewUrl?el('section',{class:'card'},el('h2',{text:'제작 실험 결과 공유'}),
+      el('p',{class:'hint',text:'최종 음악·영상·질문·답변을 다운로드 없이 확인하는 화면입니다. 이 링크로는 실험 기록을 수정하거나 관리자 기능을 사용할 수 없습니다. 팀원끼리 공유해 주세요.'}),
+      el('div',{class:'row'},el('a',{href:overview.reviewUrl,target:'_blank',rel:'noopener noreferrer',text:'결과 화면 열기'}),copyLink(overview.reviewUrl,'결과 공유 링크 복사'))):null,
     el('section',{class:'card'},el('h2',{text:'최종 결과물'}),el('div',{id:'results'})),
     el('section',{class:'card'},el('h2',{text:'청취 평가'}),el('div',{id:'listeners'})),
     el('section',{class:'card'},el('h2',{text:'결과 내려받기'}),el('div',{class:'row'},

@@ -15,6 +15,8 @@
 <button data-view="participant" aria-pressed="false">참가자별 음악·답변</button>
 <button data-view="question" aria-pressed="false">문항별 답변</button>
 </nav>
+<p><button id="shareOnline" hidden>결과 공유 링크 복사</button> <span id="shareStatus" class="muted" role="status"></span></p>
+<input id="shareFallback" type="text" readonly hidden aria-label="결과 공유 링크" style="width:100%">
 </header>
 <main>
 <div class="toolbar" id="filters" hidden>
@@ -90,7 +92,7 @@ function overview(){
   for(const[value,label]of[[data.participants.length,'완료한 참가자'],[data.participants.reduce((n,p)=>n+p.trials.length,0),'최종 음악'],[data.participants.length,'마지막 설문·선호 응답']])append(cards,append(el('div',null,{class:'card'}),el('strong',value),el('p',label)));
   append(out,cards,el('p','12명이 네 조건을 모두 경험했습니다. 점수는 참가자의 자기 평가이며, 별도 청취 평가 결과는 아직 포함하지 않습니다.',{class:'note'}));
   const downloads=append(el('div',null,{class:'downloads'}));
-  for(const[path,label]of[['question_answers.csv','질문·답변 CSV'],['final_results.csv','과제별 최종 결과 CSV'],['final_survey.csv','마지막 설문 CSV'],['results.json','전체 결과 JSON']])append(downloads,el('a',label,{href:path,download:''}));
+  for(const[path,label]of[['question_answers.csv','질문·답변 CSV'],['final_results.csv','과제별 최종 결과 CSV'],['final_survey.csv','마지막 설문 CSV'],['results.json','전체 결과 JSON'],['data_dictionary.md','자료 사전'],['analysis/trial_ratings_long.csv','분석용 과제 평정 CSV']])append(downloads,el('a',label,{href:path,download:''}));
   append(out,downloads);
   const preference=append(el('article',null),el('h2','다시 쓰고 싶은 방식'));
   const q=data.questions.find(q=>q.id==='F1');
@@ -137,6 +139,18 @@ function render(){
   $('content').replaceChildren(({overview,participant,question})[state.view]());
 }
 $('stamp').textContent='공유본 생성: '+data.generatedAt.slice(0,19).replace('T',' ')+' (한국 시간)';
+if(location.protocol!=='file:'&&location.pathname.startsWith('/results/')){
+  $('shareOnline').hidden=false;
+  $('shareOnline').onclick=async()=>{
+    try{
+      const response=await fetch('/results/share-link');
+      if(!response.ok)throw Error('연구자에게 받은 공유 링크로 다시 열어 주세요.');
+      const result=await response.json();
+      try{await navigator.clipboard.writeText(result.url);$('shareStatus').textContent='팀원에게 전달할 링크를 복사했습니다.';}
+      catch{$('shareFallback').hidden=false;$('shareFallback').value=result.url;$('shareFallback').select();$('shareStatus').textContent='아래 주소를 복사해 주세요.';}
+    }catch(error){$('shareStatus').textContent=error.message;}
+  };
+}
 for(const p of data.participants)option($('person'),p.id,p.id+' · '+p.researcherName+' 모집');
 for(const q of data.questions)option($('question'),q.id,questionLabel(q.id)+' · '+q.question);
 for(const[c,v]of Object.entries(data.conditions))option($('condition'),c,c+' · '+v.name);

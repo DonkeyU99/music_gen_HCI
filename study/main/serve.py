@@ -39,6 +39,7 @@ if __package__:
     from .policy import features, open_task, validate_live_clips
     from .recruitment import Recruitment
     from .team_testing import TeamTesting
+    from .review import Review
 else:
     from admin_access import access_token, access_url
     from storage import Store, StudyError, require
@@ -46,6 +47,7 @@ else:
     from policy import features, open_task, validate_live_clips
     from recruitment import Recruitment
     from team_testing import TeamTesting
+    from review import Review
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -72,7 +74,7 @@ def wav_bytes(raw):
 
 
 class App:
-    def __init__(self, out, preview=False, upstream=None, seconds=None, expected_model=None, connect_only=False, public_url=None, preview_templates=False, protocol_path=None, testing=False, recruitment_closed=False):
+    def __init__(self, out, preview=False, upstream=None, seconds=None, expected_model=None, connect_only=False, public_url=None, preview_templates=False, protocol_path=None, testing=False, recruitment_closed=False, review_dir=None):
         self.preview, self.upstream = preview, upstream.rstrip('/') if upstream else None
         self.expected_model, self.connect_only = expected_model, connect_only
         self.preview_templates = preview_templates
@@ -127,6 +129,8 @@ class App:
         self.active_lock = threading.Lock()
         self.operations = Operations(self)
         self.study_id = hashlib.sha256(self.store.manifest.read_bytes()).hexdigest()[:20]
+        require(not review_dir or (not preview and not testing), '결과 공유 화면은 본실험 서버에서만 연결합니다.')
+        self.review = Review(review_dir, ROOT) if review_dir else None
         if preview and not secret:
             self.secret = hashlib.sha256(self.store.manifest.read_bytes() + b'local-preview').digest()
         self.recruitment = Recruitment(self)
@@ -135,7 +139,8 @@ class App:
                                              (HERE / 'serve.py').read_bytes() + (HERE / 'storage.py').read_bytes() +
                                              (HERE / 'operations.py').read_bytes() + (HERE / 'recruitment.py').read_bytes() +
                                              (HERE / 'admin_access.py').read_bytes() + (HERE / 'team_testing.py').read_bytes() +
-                                             (HERE / 'music_server.py').read_bytes() + (HERE / 'final-survey.json').read_bytes()).hexdigest()
+                                             (HERE / 'music_server.py').read_bytes() + (HERE / 'final-survey.json').read_bytes() +
+                                             (HERE / 'review.py').read_bytes()).hexdigest()
         self.store.audit('server_started', None, preview=preview, editorVersion=self.editor_hash, wrapperVersion=self.wrapper_version)
 
     def music_health(self):
@@ -319,6 +324,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def route_request(self, method):
         app, store, p = self.app, self.app.store, self.route
+        if p == '/results' or p.startswith('/results/'):
+            require(app.review is not None, '결과 공유 화면이 연결되지 않았습니다.', 404)
+            return app.review.handle(self, method, p)
         if app.test_access and app.test_access.handle(self, method, p):
             return
         if method == 'GET' and (p in ('/', '/study/', '/admin/', '/admin')
@@ -597,6 +605,7 @@ class Handler(BaseHTTPRequestHandler):
                               'teamTestAdminUrl':app.team_test.admin_url() if app.team_test else None,
                               'feedback':app.test_access.feedback() if app.test_access else [],
                               'participantImports':app.participant_imports(),
+                              'reviewUrl':app.review.share_url(app) if app.review else None,
                               'editorSource': app.editor_source, 'wrapperVersion': app.wrapper_version, 'publicUrl': app.public_url, 'connectOnly': app.connect_only})
         m = re.fullmatch(r'participants/(P[0-9]{2,4})(\.json|/note|/help-resolved|/recruitment-stop)', path)
         if m:
@@ -736,11 +745,12 @@ def main():
     ap.add_argument('--connect-only', action='store_true', help='Allow health checks but block all model POST requests')
     ap.add_argument('--public-url', help='Public HTTPS origin for invitation links, without a path')
     ap.add_argument('--test-out', type=Path, help='Separate real-API team testing store mounted at /try')
+    ap.add_argument('--review-dir', type=Path, help='Read-only Git result snapshot to share at /results/')
     ap.add_argument('--recruitment-closed', action='store_true', help='Pause new main-study enrollment during team review')
     ap.add_argument('--revision-seconds', type=int, help='Preview tests only; normal duration is 420 seconds')
     args = ap.parse_args()
     out = args.out or HERE / 'results' / ('preview' if args.preview else 'live')
-    Handler.app = App(out, args.preview, args.upstream, args.revision_seconds, args.expected_model, args.connect_only, args.public_url, args.preview_templates, args.protocol, recruitment_closed=args.recruitment_closed)
+    Handler.app = App(out, args.preview, args.upstream, args.revision_seconds, args.expected_model, args.connect_only, args.public_url, args.preview_templates, args.protocol, recruitment_closed=args.recruitment_closed, review_dir=args.review_dir)
     if args.test_out:
         require(not args.preview and args.test_out.resolve() != out.resolve(), '팀원 테스트 기록은 본실험과 분리해 주세요.')
         Handler.test_app = App(args.test_out, upstream=args.upstream, expected_model=args.expected_model, public_url=args.public_url, protocol_path=args.protocol, testing=True)
