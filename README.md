@@ -4,6 +4,10 @@
 `study/user-study-plan` 브랜치의 [스터디 로컬 실행 안내](study/main/README.md#다른-컴퓨터에서-로컬-실행)를 먼저 읽으세요.
 모의 실행과 실제 API 실행의 준비·인증·시작 순서가 있습니다. 아래 설명은 원본 음악 편집기 중심입니다.
 
+**수집한 제작 실험 결과를 함께 보려면:** [최종 결과 공유본](reports/main-study-2026-12-13/README.md)을 확인하세요.
+완료자 12명의 최종 음악 48개, 과제별 평가, 마지막 설문·선호와 질문 원문을 담았습니다.
+저장소를 내려받아 `reports/main-study-2026-12-13/index.html`을 열면 서버나 API 키 없이 음악과 답변을 볼 수 있습니다.
+
 A browser prototype for a human-computer-interaction study: **can a timeline-based, iterative editing
 interface help non-musician video creators fit generated music to the key moments of their video, with
 more control and satisfaction than re-prompting the whole track?**

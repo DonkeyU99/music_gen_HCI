@@ -1,6 +1,6 @@
 import {translate} from './i18n.js';
-import {ctx,$,el,page,json,button,setError,timeLeft,conditionName,setText,routePath} from './common.js';
-import {recruitmentSection,paintRecruitment} from './admin-recruitment.js';
+import {ctx,$,el,page,json,button,setError,timeLeft,conditionName,setText,routePath,timerContinuesNotice,resumeNotice,breakNotice} from './common.js';
+import {recruitmentSection,paintRecruitment,replacementControls} from './admin-recruitment.js';
 import {paintResults} from './admin-results.js';
 
 const steps={consent:'입장 전',guide:'전체 진행 안내',intro:'과제 안내',condition_guide:'과제 사용법',task:'음악 작업',intent:'의도 기록',ratings:'과제 평가',final:'전체 평가',done:'완료',e1:'어울림 평가',e2:'의도 평가',break:'휴식'};
@@ -93,7 +93,7 @@ function paint(data){
     data.participants.length?table(['번호',ctx.testing?'테스터':'모집 담당','배정 칸','현재 과제','단계','연결 / 확인 필요','남은 과제 시간','음원 / 설문','마지막 저장','관리'],data.participants.map(s=>[
       s.id,el('span',{text:s.testerName||s.researcherName||'—',translate:'no'}),String(s.group),s.step==='done'?`${s.trials.length} / ${s.trials.length}`:`${s.trialIndex+1}/${s.trials.length} · ${conditionName(s.trials[s.trialIndex].condition)}`,
       s.operations?.some(o=>o.status==='running')?'음악 생성 중':steps[s.step]||s.step,
-      el('div',{},participantStatus(s),s.trials.some(t=>t.noOutput)?el('p',{class:'attention',text:'음악 없는 과제 있음'}):null),
+      el('div',{},participantStatus(s),s.recruitmentStop?.confirmed?el('p',{class:'hint',text:'중단 확인됨 · 이어하기 유지'}):null,s.trials.some(t=>t.noOutput)?el('p',{class:'attention',text:'음악 없는 과제 있음'}):null),
       s.step==='task'&&s.trials[s.trialIndex].deadline?timeLeft(s.trials[s.trialIndex].deadline):'—',
       `${s.trials.filter(t=>t.final).length} / ${s.trials.filter(t=>Object.keys(t.ratings).length===6).length}`,
       new Date(s.updatedAt*1000).toLocaleTimeString(),el('div',{class:'row'},button('상세',()=>detail(s.id),false),copyLink(s.url),el('a',{href:s.url,target:'_blank',rel:'noopener',text:'열기'}))])):
@@ -131,9 +131,19 @@ async function detail(id){
   const stamp=el('span',{class:'hint'});
   const save=button('메모 저장',async()=>{await json(`/study/api/admin/participants/${id}/note`,{method:'POST',body:{note:note.value}});setText(stamp,'메모 저장 완료');await refresh();});
   const clear=button('도움 요청 확인 완료',async()=>{await json(`/study/api/admin/participants/${id}/help-resolved`,{method:'POST',body:{}});await refresh();setText(stamp,'도움 요청을 확인한 것으로 기록했어요.');},false);
+  const confirmed=data.recruitmentStop?.confirmed===true;
+  const replacement=!ctx.testing?replacementControls(s,confirmed,async e=>{
+    const message=confirmed?'중단 확인을 취소할까요? 기존 참가자와 대체 참가자의 기록·이어하기는 그대로 유지됩니다.':
+      '이 참가자의 중단 의사를 확인했나요? 확인하면 이 배정 칸의 대체 모집을 허용합니다. 기존 참가자의 기록·이어하기는 그대로 유지됩니다.';
+    if(!window.confirm(translate(message)))return;
+    const b=e.currentTarget;b.disabled=true;
+    try{await json(`/study/api/admin/participants/${id}/recruitment-stop`,{method:'POST',body:{confirmed:!confirmed}});await refresh();await detail(id);}
+    catch(err){setError(err);}finally{b.disabled=false;}
+  }):null;
   box.hidden=false;
   box.replaceChildren(el('div',{class:'row between'},el('h2',{text:`${id} · 배정 칸 ${s.group}`}),button('닫기',()=>{box.hidden=true;},false)),
     el('p',{},participantStatus(s)),el('div',{class:'row'},el('a',{href:`/study/api/admin/participants/${id}.json`,download:`${id}.json`,text:'이 참가자의 응답·로그 받기'}),clear),
+    replacement,
     ...s.trials.map((t,i)=>el('details',{class:'trial-detail',open:i===s.trialIndex},
       el('summary',{text:`과제 ${i+1} · ${conditionName(t.condition)} · ${ctx.protocol.clips[t.clip].title} · ${t.final?'최종 '+t.final:'진행 전 / 진행 중'}`}),
       el('p',{class:'hint',text:`저장 버전 ${t.versions.length}개 · 의도 ${Object.keys(t.intentions).length}/2 · 평가 ${Object.keys(t.ratings).length}/6 · 대기 ${Math.round((t.snapshot.waitingMs||0)/1000)}초`}),
@@ -156,6 +166,7 @@ async function copyInvitation(){
   const url=$('inviteOutput').value;if(!url)throw Error('먼저 개인 링크를 발급하거나 링크 복사를 눌러 주세요.');
   const listener=url.includes('/listen/'),recruit=url.includes('/study/recruit/');
   const message=translate(`${listener?'영상과 음악을 듣고 어울림을 평가하는 연구':'짧은 영상 네 개에 음악을 만드는 연구'} 참여를 부탁드립니다.\n\n${url}\n\n소리가 나는 PC 브라우저와 이어폰·헤드폰을 준비해 주세요. 화면 안내에 따라 진행하면 결과와 응답은 자동 저장됩니다. 중간에 창을 닫았다면 같은 개인 링크로 이어갈 수 있습니다. 문제가 생기면 이 메시지에 답장해 주세요.`)
+    +(!listener?'\n\n'+[timerContinuesNotice,resumeNotice,breakNotice].map(text=>translate(text)).join('\n'):'')
     +(recruit?'\n\n'+translate('예약한 시간에 참여 시작을 눌러 주세요. 발급되는 이어하기 링크는 본인만 사용합니다.'): '');
   try{await navigator.clipboard.writeText(message);setText($('inviteCopyStatus'),'안내문을 복사했어요. 예약 시간과 연락 방법을 덧붙여 보내 주세요.');}
   catch{const box=$('inviteCopyFallback');box.hidden=false;box.value=message;box.focus();box.select();}

@@ -1,4 +1,4 @@
-import {setText,translate,onLanguageChange} from './i18n.js';
+import {setText,translate,onLanguageChange,localizedCueText} from './i18n.js';
 // A guided example inside the shared editor. No model requests or study results.
 export function setupGuide({condition=null,onNavigate=()=>{}}={}) {
   const offersSuggestions=!!COND[condition||'C1'].suggest;
@@ -45,15 +45,15 @@ export function setupGuide({condition=null,onNavigate=()=>{}}={}) {
   function note(id,title,text){
     const box=document.createElement('div');box.id=id;box.className='study-guide-note';
     const heading=document.createElement('strong');setText(heading,title);
-    const body=document.createElement('span');setText(body,text);box.append(heading,body);return box;
+    const body=document.createElement('span');if(text.includes('▼'))body.append(localizedCueText(text));else setText(body,text);box.append(heading,body);return box;
   }
   const feelingNote=note('studyGuideFeeling','필수 · 원하는 느낌이나 요청',
     offersSuggestions?'원하는 느낌이나 요청을 자유롭게 적고, 필요하면 키워드로 덧붙일 수 있습니다.':'원하는 느낌이나 요청을 자유롭게 적어 주세요.');
   $('intent').previousElementSibling.before(feelingNote);
-  const suggestNote=note('studyGuideSuggest','선택 · Turn into prompts for my clip',
-    '바로 위 버튼으로 추천을 받습니다. 추천을 생략하고 Write the script로 넘어가도 됩니다.');
+  const suggestNote=note('studyGuideSuggest','Turn into prompts for my clip · 추천 확인 후 반영은 선택',
+    '입력한 느낌과 영상 정보를 바탕으로 설명 후보를 받습니다. 마음에 드는 후보가 있으면 골라 사용해도 됩니다.');
   suggestNote.classList.add('study-guide-optional-note');$('suggestBtn').closest('.row').after(suggestNote);
-  const resultNote=note('studyGuideResults','선택 · 추천 결과 예시',
+  const resultNote=note('studyGuideResults','추천 결과 예시 · 반영은 선택',
     '고른 후보는 Prompt for v1에 들어갑니다. Write the script는 이 내용과 입력한 느낌·영상 정보를 함께 반영해 최종 설명을 정리해 줍니다.');
   resultNote.classList.add('study-guide-optional-note');$('sugg').before(resultNote);
   const recommendations=document.createElement('div');recommendations.id='studyGuideRecommendations';
@@ -61,7 +61,7 @@ export function setupGuide({condition=null,onNavigate=()=>{}}={}) {
   $('scriptBox').prepend(note('studyGuideScript','최종 설명 예시 · 직접 수정은 선택',
     'Write the script가 자동으로 채운 설명을 확인합니다. 새로 작성할 필요는 없습니다.'));
   const generateNote=note('studyGuideGenerate','필수 · 설명 확인 → 음악 생성',
-    offersSuggestions?'Write the script로 설명을 확인한 뒤 Generate v1을 눌러 음악을 만듭니다. 추천은 생략해도 됩니다.':'Write the script로 설명을 확인한 뒤 Generate v1을 눌러 음악을 만듭니다.');
+    offersSuggestions?'추천을 확인하고 사용할 내용만 골라 주세요. Write the script로 설명을 확인한 뒤 Generate v1을 눌러 음악을 만듭니다.':'Write the script로 설명을 확인한 뒤 Generate v1을 눌러 음악을 만듭니다.');
   generateNote.classList.add('study-guide-generate');$('gen').before(generateNote);
   const rangeNote=note('studyGuideRange','아래 음악 파형을 마우스로 드래그해 보세요.',
     '빨간색 ▼는 영상의 주요 순간을 가리킵니다. 이 예시의 ‘점프’처럼 음악을 맞추고 싶은 시점을 참고해 구간을 골라 보세요.');
@@ -90,7 +90,7 @@ export function setupGuide({condition=null,onNavigate=()=>{}}={}) {
   $('change').closest('.slider').id='studyGuideChange';
   $('abrupt').closest('.slider').id='studyGuideEdges';
   if(offersSuggestions)targets.seed=['#intent','#studyGuideKeywordBlock','#studyGuideSuggestBlock','#gen'];
-  style.textContent+='#studyGuideSuggestBlock{margin-top:24px}#studyGuideSuggestBlock .row{margin-top:0}';
+  style.textContent+='#studyGuideKeywordBlock{margin-top:20px}#studyGuideSuggestBlock{margin-top:24px}#studyGuideSuggestBlock .row{margin-top:0}#studyGuideEditIdeas{margin-top:20px}';
   const chipExamples=()=>[
     {text:translate('따뜻함'),why:translate('안내용 예시'),group:'Feeling'},
     {text:translate('춤추는 호랑이'),why:translate('안내용 예시'),group:'You see'},
@@ -219,7 +219,7 @@ export function setupGuide({condition=null,onNavigate=()=>{}}={}) {
     document.querySelectorAll('.study-guide-target').forEach(n=>n.classList.remove('study-guide-target','study-guide-optional'));
     const nodes=targets[step].map(selector=>document.querySelector(selector));
     if(nodes.some(n=>!n))throw Error('편집기 화면이 바뀌어 안내 위치를 찾지 못했습니다. 연구자에게 알려 주세요.');
-    nodes.forEach(n=>{n.classList.add('study-guide-target');if((['keywords','suggest','range_keywords','edit_ideas','edit_recommendations'].includes(step)||['studyGuideKeywordBlock','studyGuideSuggestBlock','studyGuideEditRecommendations'].includes(n.id))&&!['gen','instr'].includes(n.id))n.classList.add('study-guide-optional');});
+    nodes.forEach(n=>{n.classList.add('study-guide-target');if((['range_keywords','edit_ideas','edit_recommendations'].includes(step)||n.id==='studyGuideEditRecommendations')&&!['gen','instr'].includes(n.id))n.classList.add('study-guide-optional');});
     markAnchors(anchors);
     const y=Math.min(...nodes.map(n=>n.getBoundingClientRect().top+scrollY));
     scrollTo(0,step==='choose'?0:Math.max(0,y-20));

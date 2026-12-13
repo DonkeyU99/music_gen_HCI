@@ -37,6 +37,7 @@ class Store:
         self.editor_version = editor_version
         self.preview = preview
         self.testing = testing
+        self.transferred = lambda: {}
         self.lock = threading.RLock()
         self.root.mkdir(parents=True, exist_ok=True)
         self.manifest = self.root / 'study.json'
@@ -48,6 +49,14 @@ class Store:
         else:
             self.write(self.manifest, {'protocol': protocol, 'editorVersion': editor_version,
                                        'preview': preview, 'createdAt': time.time(), **({'testing':True} if testing else {})})
+        # Supplementary final questions are versioned without changing existing invitation signatures.
+        self.final_survey = json.loads(Path(__file__).with_name('final-survey.json').read_text())
+        survey_path = self.root / 'surveys' / (self.final_survey['version'] + '.json')
+        if survey_path.exists():
+            require(json.loads(survey_path.read_text()) == self.final_survey,
+                    '추가 설문 문항이 변경되었습니다. 설문 버전을 갱신해 주세요.')
+        else:
+            self.write(survey_path, self.final_survey)
 
     def write(self, path, data):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,9 +76,10 @@ class Store:
         require(path.exists(), '참여 링크를 확인해 주세요.', 404)
         return json.loads(path.read_text())
 
-    def all(self, role):
+    def all(self, role, include_transferred=False):
         with self.lock:
-            return [json.loads(p.read_text()) for p in sorted((self.root / role).glob('*.json'))]
+            excluded = self.transferred() if role == 'participant' and not include_transferred else {}
+            return [json.loads(p.read_text()) for p in sorted((self.root / role).glob('*.json')) if p.stem not in excluded]
 
     def audit(self, event, participant, **details):
         with self.lock:
@@ -104,13 +114,76 @@ class Store:
             digest = hashlib.sha256(json.dumps([body.get('action'), body.get('data', {})], sort_keys=True).encode()).hexdigest()
             s['receipts'] = (s.get('receipts', []) + [{'id': body['requestId'], 'digest': digest}])[-24:]
 
+    def recruitment_capacity(self, researcher):
+        path = self.root / 'recruitment-capacity.json'
+        settings = json.loads(path.read_text()) if path.exists() else {}
+        require(isinstance(settings, dict), '추가 모집 설정을 확인해 주세요.')
+        extra = settings.get('additionalPerResearcher', 0)
+        require(type(extra) is int and extra >= 0, '추가 모집 인원을 확인해 주세요.')
+        overrides = settings.get('additionalByResearcher', {})
+        require(isinstance(overrides, dict) and all(
+            key in {r['id'] for r in self.protocol.get('researchers', [])}
+            and type(value) is int and value >= 0 for key, value in overrides.items()),
+            '담당자별 추가 모집 인원을 확인해 주세요.')
+        extra = overrides.get(researcher['id'], extra)
+        return len(researcher['groups']) + extra
+
+    def recruitment_stops(self):
+        # Separate researcher decisions from participant progress and resumable state.
+        with self.lock:
+            return {p.stem: json.loads(p.read_text()) for p in (self.root / 'recruitment-stops').glob('P*.json')}
+
+    def set_recruitment_stop(self, ident, confirmed):
+        require(type(confirmed) is bool, '중단 확인 여부를 확인해 주세요.')
+        require(not self.testing, '팀원 테스트에는 대체 모집 설정을 사용하지 않습니다.', 409)
+        with self.lock:
+            s = self.get('participant', ident)
+            require(any(s['group'] in r['groups'] for r in self.protocol.get('researchers', [])),
+                    '모집 담당자의 배정 칸을 확인해 주세요.')
+            if confirmed:
+                require(not any(p['group'] == s['group'] and p['step'] == 'done' for p in self.all('participant')),
+                        '이미 완료자가 있는 배정 칸입니다. 대체 모집이 필요하지 않습니다.', 409)
+            path = self.root / 'recruitment-stops' / (ident + '.json')
+            previous = self.recruitment_stops().get(ident, {})
+            if previous.get('confirmed', False) == confirmed:
+                return previous
+            value = {'participant': ident, 'group': s['group'], 'confirmed': confirmed, 'updatedAt': time.time()}
+            self.write(path, value)
+            self.audit('recruitment_stop_confirmed' if confirmed else 'recruitment_stop_retracted', ident, group=s['group'])
+            return value
+
+    def recruitment_available(self, researcher):
+        with self.lock:
+            participants = [p for p in self.all('participant') if p['group'] in researcher['groups']]
+            if len(participants) >= self.recruitment_capacity(researcher):
+                return []
+            stops = self.recruitment_stops()
+            eligible = []
+            for slot in researcher['groups']:
+                occupants = [p for p in participants if p['group'] == slot]
+                # Empty slots are open. An occupied slot needs explicit confirmation
+                # for EVERY occupant; a new replacement reserves it immediately.
+                if all(p['step'] != 'done' and stops.get(p['id'], {}).get('confirmed') is True for p in occupants):
+                    eligible.append(slot)
+            return eligible
+
     def create_participant(self, ident, group, *, enrollment_key=None):
         with self.lock:
             require(re.fullmatch(r'P[0-9]{2,4}', ident), 'P01과 같은 번호를 입력해 주세요.')
             require(type(group) is int and 1 <= group <= len(self.protocol['groups']), '그룹을 확인해 주세요.')
             require(not self.path('participant', ident).exists(), '이미 발급된 번호입니다.', 409)
+            owner = next((r for r in self.protocol.get('researchers', []) if group in r['groups']), None)
             if not self.preview and not self.testing:
-                require(not any(p['group'] == group for p in self.all('participant')), '이미 사용한 배정 칸입니다. 빈 배정 칸을 선택해 주세요.', 409)
+                participants = self.all('participant')
+                if enrollment_key and owner:
+                    require(sum(p['group'] in owner['groups'] for p in participants) < self.recruitment_capacity(owner),
+                            '이 초대의 모집이 마감되었습니다. 초대해 준 연구자에게 알려 주세요.', 409)
+                    require(not any(p['group'] == group and p['step'] == 'done' for p in participants),
+                            '이미 완료자가 있는 배정 칸입니다. 모집 링크에서 다시 시작해 주세요.', 409)
+                    require(group in self.recruitment_available(owner),
+                            '이 배정 칸은 참여 중이거나 중단 확인을 기다리고 있습니다.', 409)
+                else:
+                    require(not any(p['group'] == group for p in participants), '이미 사용한 배정 칸입니다. 빈 배정 칸을 선택해 주세요.', 409)
             trials = []
             for condition, clip in self.protocol['groups'][group - 1]:
                 trials.append({'condition': condition, 'clip': clip, 'features': copy.deepcopy(self.protocol['conditions'][condition]['features']), 'upstreamCondition': self.protocol['conditions'][condition]['upstreamCondition'], 'versions': [], 'snapshot': {},
@@ -122,7 +195,6 @@ class Store:
                  'preview': self.preview, 'editorVersion': self.editor_version,
                  'protocolVersion': self.protocol['version'], 'finalSurvey': {},
                  'guide': {'startedAt': None, 'completedAt': None}}
-            owner = next((r for r in self.protocol.get('researchers', []) if group in r['groups']), None)
             if owner:
                 s.update(researcher=owner['id'], researcherName=owner['name'])
             if enrollment_key:
@@ -254,7 +326,23 @@ class Store:
                 require(step == 'final' and data.get('F1') in dict(self.protocol['preference'])
                         and short_text(data.get('F2')), '선호 방식과 이유를 적어 주세요.')
                 require(all(rating(data.get(k)) or data.get(k) == 'unused' for k, _ in self.protocol['featureRatings']), '두 기능의 경험에 응답해 주세요.')
-                s.update(finalSurvey={'F1': data['F1'], 'F2': data['F2'].strip(), **{k: data[k] for k, _ in self.protocol['featureRatings']}}, step='done', completedAt=time.time())
+                extra = {}
+                survey_version = data.get('finalSurveyVersion')
+                keys = [q['id'] for q in self.final_survey['questions']]
+                if survey_version is not None or any(k in data for k in keys + ['F5_noTimingAttempt']):
+                    require(survey_version == self.final_survey['version'], '설문 화면을 새로 불러와 주세요.', 409)
+                    no_timing = data.get('F5_noTimingAttempt')
+                    require(type(no_timing) is bool, '장면에 맞춰 본 경험을 확인해 주세요.')
+                    for question in self.final_survey['questions']:
+                        key, value = question['id'], data.get(question['id'], '')
+                        require(isinstance(value, str) and len(value.strip()) <= 2000, '경험 응답은 각 2,000자 이내로 적어 주세요.')
+                        require(not question['required'] or (key == 'F5_timingExperience' and no_timing) or short_text(value),
+                                '처음 요청을 정리한 경험과 장면에 맞춰 본 경험에 응답해 주세요.')
+                        extra[key] = '' if key == 'F5_timingExperience' and no_timing else value.strip()
+                    extra['F5_noTimingAttempt'] = no_timing
+                # A form opened before this update may still submit the original final questions.
+                s.update(finalSurvey={'F1': data['F1'], 'F2': data['F2'].strip(), **{k: data[k] for k, _ in self.protocol['featureRatings']}, **extra},
+                         finalSurveyVersion=survey_version or 'legacy', step='done', completedAt=time.time())
             else:
                 raise StudyError('지원하지 않는 동작입니다.')
             s.update(revision=s['revision'] + 1, updatedAt=time.time())

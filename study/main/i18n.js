@@ -22,8 +22,19 @@ export function translate(source,locale=language){
 }
 function paint(binding){
   const value=translate(binding.source);
-  if(binding.attribute){if(binding.node.getAttribute(binding.attribute)!==value)binding.node.setAttribute(binding.attribute,value);}
+  if(binding.cue){
+    if(binding.node.textContent!==value){
+      const parts=value.split('▼'),content=[parts.shift()];
+      for(const part of parts){const cue=document.createElement('span');cue.className='timeline-cue-symbol';cue.style.color='#c2410c';cue.textContent='▼';content.push(cue,part);}
+      binding.node.replaceChildren(...content);
+    }
+  }
+  else if(binding.attribute){if(binding.node.getAttribute(binding.attribute)!==value)binding.node.setAttribute(binding.attribute,value);}
   else if(binding.node.nodeValue!==value)binding.node.nodeValue=value;
+}
+export function localizedCueText(source){
+  const node=document.createElement('span'),binding={node,source:String(source),cue:true};
+  bindings.add(binding);paint(binding);return node;
 }
 export function localizedText(source){
   const node=document.createTextNode(''),binding={node,source:String(source)};

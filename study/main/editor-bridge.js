@@ -5,6 +5,7 @@
   const CHANNEL='music-study-v1';
   let config=null,initializing=false,initialized=false,committing=false,heard=false,listening=null,heardRanges=[];
   let known=new Set(),lastState='',originalUI,originalRun,offset=0,guide=null,recovery=null,locale=null,enforcePolicy=()=>{};
+  let finishPanel=null,finishHint=null,finishButton=null,reviewButton=null,generationActions=null;
   const parentSaves=new Map();let saveSerial=0;
   function saveBeforeOperation(){
     return new Promise((resolve,reject)=>{const id=++saveSerial;
@@ -33,6 +34,33 @@
     if(config.trial.condition==='C1')return !S.versions.length;
     return !!config.trial.deadline&&tickNow()<config.trial.deadline*1000;
   }
+  function setupFinishActions(){
+    const style=document.createElement('style');
+    style.textContent='.study-finish-panel{border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:14px;margin-top:12px}.study-finish-panel p{margin:0 0 10px;font-size:14px;line-height:1.6;color:#334155}.study-finish-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.study-finish-actions .study-finish-button{flex:1;background:#2563eb;border-color:#2563eb;color:white;min-height:42px}.study-finish-actions .study-finish-button:hover:not(:disabled){background:#1d4ed8}.study-finish-actions button:disabled{cursor:default;opacity:.5}.study-generation-actions{margin-left:auto;min-width:0}.study-generation-actions.has-finish{width:460px;max-width:100%}.study-generation-actions>#gen{width:100%}';
+    document.head.append(style);
+    generationActions=el('div','study-generation-actions');generationActions.id='studyGenerationActions';
+    $('gen').before(generationActions);generationActions.append($('gen'));
+    finishPanel=el('div','study-finish-panel');finishPanel.id='studyFinishPanel';finishPanel.hidden=true;
+    finishHint=el('p');finishHint.id='studyFinishHint';
+    finishButton=el('button','study-finish-button');finishButton.id='studyFinishButton';finishButton.type='button';finishButton.onclick=accept;
+    reviewButton=el('button');reviewButton.id='studyReviewButton';reviewButton.type='button';
+    reviewButton.onclick=()=>{if(!reviewButton.disabled){go('version',S.view);play(cur().buffer,0);}};
+    const actions=el('div','study-finish-actions');actions.append(finishButton,reviewButton);finishPanel.append(finishHint,actions);
+  }
+  function updateFinishActions(){
+    if(!finishPanel)return;
+    const version=cur(),seed=S.screen==='seed';
+    finishPanel.hidden=!initialized||!version||!['seed','version'].includes(S.screen);
+    generationActions.classList.toggle('has-finish',seed&&!finishPanel.hidden);
+    if(finishPanel.hidden)return;
+    const action=seed?$('gen'):can('range')?$('edit'):$('toSeed');
+    if(finishPanel.previousElementSibling!==action)action.after(finishPanel);
+    locale.setText(finishHint,can('regen')?'다시 만들기는 선택입니다. 지금 음악이 마음에 들면 이 버전으로 과제를 마칠 수 있습니다.':
+      can('range')?'추가 수정은 선택입니다. 지금 음악이 마음에 들면 이 버전으로 과제를 마칠 수 있습니다.':'음악을 확인한 뒤 이 버전으로 과제를 마칠 수 있습니다.');
+    locale.setText(finishButton,`${version.id} 음악으로 완료`);
+    locale.setText(reviewButton,'현재 음악 다시 듣기');reviewButton.hidden=!seed;
+    finishButton.disabled=reviewButton.disabled=!!(S.busy||committing||recovery?.locked);
+  }
   function enforce(){
     if(!config)return;
     if(!config.guide)S.cond=config.trial.condition;
@@ -54,6 +82,7 @@
     if(!canModify())for(const button of document.querySelectorAll('#seedChips button,#editChips button,#sugg button,#editSugg button'))button.disabled=true;
     if(window.__studyHealth?.studyConnectOnly&&$('suggestBtn'))$('suggestBtn').disabled=true;
     if($('doneNote'))$('doneNote').hidden=true;
+    updateFinishActions();
   }
   function report(){
     if(!initialized)return;
@@ -94,6 +123,7 @@
     for(let i=0;i<100&&!window.__studyHealth;i++)await new Promise(r=>setTimeout(r,100));
     if(!window.__studyHealth||window.__studyHealth.error||(!data.guide&&!data.preview&&!window.__studyHealth.model))throw Error('음악 서버를 확인하지 못했습니다. 연구자에게 알려 주세요.');
     enforcePolicy=(await import(window.__studyPath('/assets/editor-policy.js'))).installPolicy(data.conditions);
+    if(!data.guide)setupFinishActions();
     S.cond=data.trial.condition;$('pid').value='';
     originalUI=ui;ui=function(){originalUI();enforce();};
     originalRun=run;run=async function(kind,fn,label){

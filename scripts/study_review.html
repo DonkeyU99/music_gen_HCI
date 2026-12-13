@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>제작 실험 최종 결과 · 질문과 답변</title>
+<style>
+:root{font:16px/1.65 system-ui,sans-serif;color:#172033;background:#f5f7fb}*{box-sizing:border-box}body{margin:0}header,main{max-width:1180px;margin:auto;padding:24px}header h1{margin:8px 0}p{margin:8px 0}.muted{color:#596579;font-size:14px}.toolbar{display:flex;flex-wrap:wrap;gap:16px;align-items:end;margin:20px 0}label{display:grid;gap:4px;font-size:14px}select,input,button{font:inherit;border:1px solid #c6d0de;background:white;border-radius:7px;padding:9px 12px}input{max-width:100%}button{cursor:pointer}nav{display:flex;gap:8px;flex-wrap:wrap}nav button[aria-pressed=true]{background:#2258d4;color:white;border-color:#2258d4}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.card,article{background:white;border:1px solid #dce3ed;border-radius:10px;padding:22px;margin:16px 0}.card strong{font-size:26px}h2{font-size:22px;margin:4px 0 14px}h3{font-size:18px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;border-bottom:1px solid #e5e9f0;padding:12px;vertical-align:top}th{background:#f2f5fa}td{white-space:pre-wrap;overflow-wrap:anywhere}.scroll{overflow-x:auto}.pill{display:inline-block;border-radius:5px;background:#edf2ff;color:#244aa2;padding:2px 7px;font-size:13px;margin-right:6px}.question{font-weight:650}.answer{white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid #7298f2;padding:10px 16px;background:#f8faff;margin:10px 0}.answer-row{padding:14px 0;border-top:1px solid #e6eaf0}.note{background:#eef3ff;border-left:4px solid #7298f2;padding:14px 18px;margin:16px 0}details{margin:14px 0}summary{cursor:pointer}a{color:#2258d4}img{max-width:100%;height:auto}.empty{padding:32px;text-align:center;color:#596579}footer{padding:20px 0;color:#596579;font-size:13px}[hidden]{display:none!important}.player{max-width:720px;margin:20px 0}.player video{display:block;width:100%;max-height:380px;background:#10141b;border-radius:8px}.playback{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}.seek{width:100%;padding:0}.volume{width:100px;padding:0}.downloads{display:flex;flex-wrap:wrap;gap:16px}.toolbar select{max-width:100%}#questionLabel{max-width:100%}#question{max-width:600px}
+@media(max-width:650px){header,main{padding:16px}.cards{grid-template-columns:1fr}.card{margin:0;padding:16px}.toolbar{align-items:stretch}.toolbar label{width:100%}article{padding:16px}th,td{padding:8px}.toolbar select{width:100%}}
+</style>
+<header>
+<p class="muted">팀 공동 검토 · 제작 실험 최종 결과</p><h1>음악 결과와 참가자의 답변</h1>
+<p id="stamp" class="muted"></p>
+<p>최종 음악, 과제별 평가, 마지막 설문과 선호를 모았습니다. 질문과 답변을 함께 확인하세요.</p>
+<nav aria-label="결과 보기 방식">
+<button data-view="overview" aria-pressed="true">전체 요약</button>
+<button data-view="participant" aria-pressed="false">참가자별 음악·답변</button>
+<button data-view="question" aria-pressed="false">문항별 답변</button>
+</nav>
+</header>
+<main>
+<div class="toolbar" id="filters" hidden>
+<label id="personLabel">참가자<select id="person"></select></label>
+<label id="questionLabel">문항<select id="question"></select></label>
+<label>조건<select id="condition"><option value="">전체 조건</option></select></label>
+<label>답변에서 찾기<input id="search" type="search" placeholder="예: 장면, 추천, 어려움"></label>
+</div>
+<div id="content"></div>
+<footer>수집된 결과의 공유 사본입니다. 참가자 기록을 수정하지 않습니다. 음악은 검토용 MP3이며 원본 음원은 서버에 보존되어 있습니다.</footer>
+</main>
+<script type="application/json" id="data">__STUDY_DATA__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('data').textContent), $=id=>document.getElementById(id);
+const state={view:'overview'}, players=new Set();
+function el(tag,text,attrs={}) {
+  const node=document.createElement(tag);
+  if(text!==null)node.textContent=String(text);
+  for(const[key,value]of Object.entries(attrs))node.setAttribute(key,value);
+  return node;
+}
+function append(parent,...children){parent.append(...children.filter(Boolean));return parent;}
+function table(headers,rows){
+  const wrap=el('div',null,{class:'scroll'}),t=el('table',null);
+  append(t,append(el('thead',null),append(el('tr',null),...headers.map(h=>el('th',h)))));
+  const body=el('tbody',null);
+  for(const row of rows)append(body,append(el('tr',null),...row.map(v=>el('td',v??'—'))));
+  return append(wrap,append(t,body));
+}
+function option(select,value,label){select.append(el('option',label,{value}));}
+function questionLabel(id){return ({hasTimingIntent:'I2 · 시점 의도',F3_prompt:'F3 · 프롬프트 추천',F3_timeline:'F3 · 구간 수정',F4_initialExperience:'F4',F5_timingExperience:'F5',F6_improvements:'F6',F5_noTimingAttempt:'F5 · 시도 여부'})[id]||id;}
+function raw(value){return value===null||value===undefined?'없음':typeof value==='string'?value:JSON.stringify(value);}
+function answer(row){
+  const box=el('div',null,{class:'answer-row'});
+  append(box,append(el('p',null,{class:'question'}),el('span',questionLabel(row.questionId),{class:'pill'}),el('span',row.question)),el('div',row.answerText,{class:'answer'}));
+  if(row.scale)append(box,el('p',row.scale,{class:'muted'}));
+  if(raw(row.answer)!==row.answerText)append(box,el('p','저장된 값: '+raw(row.answer),{class:'muted'}));
+  return box;
+}
+function matches(row){
+  return (!$('condition').value||row.scope==='final'||row.condition===$('condition').value)&&
+    (!$('search').value||[row.answerText,row.question,row.participant].join(' ').toLowerCase().includes($('search').value.toLowerCase()));
+}
+function player(trial){
+  const box=el('div',null,{class:'player'}),video=el('video',null,{src:trial.video,preload:'metadata',playsinline:''});
+  const audio=el('audio',null,{src:trial.audio,preload:'metadata'});
+  const button=el('button','영상과 음악 함께 재생'),time=el('span','0:00 / 0:25',{class:'muted'});
+  const seek=el('input',null,{type:'range',min:0,max:data.clips[trial.clip].seconds,step:.05,value:0,class:'seek','aria-label':'재생 위치'});
+  const volume=el('input',null,{type:'range',min:0,max:1,step:.05,value:1,class:'volume','aria-label':'음악 볼륨'});
+  const error=el('p','',{class:'muted',role:'status'});
+  video.muted=true;
+  function pause(){audio.pause();video.pause();button.textContent='영상과 음악 함께 재생';}
+  players.add(pause);
+  button.onclick=async()=>{
+    if(!video.paused){pause();return;}
+    for(const stop of players)stop();
+    if(video.ended||video.currentTime>=data.clips[trial.clip].seconds-.05)video.currentTime=0;
+    audio.currentTime=video.currentTime;
+    try{await Promise.all([audio.play(),video.play()]);button.textContent='일시 정지';error.textContent='';}
+    catch(e){pause();error.textContent='재생하지 못했습니다. 저장소의 samples/demo와 audio 폴더를 함께 내려받았는지 확인해 주세요.';}
+  };
+  const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+  video.ontimeupdate=()=>{seek.value=video.currentTime;time.textContent=clock(video.currentTime)+' / '+clock(data.clips[trial.clip].seconds);if(!video.paused&&Math.abs(audio.currentTime-video.currentTime)>.2)audio.currentTime=video.currentTime;};
+  video.onended=pause;
+  seek.oninput=()=>{video.currentTime=Number(seek.value);audio.currentTime=video.currentTime;};
+  volume.oninput=()=>{audio.volume=Number(volume.value);};
+  video.onerror=audio.onerror=()=>{pause();error.textContent='재생 파일을 찾지 못했습니다. 저장소 폴더 구조를 유지해 주세요.';};
+  return append(box,video,audio,seek,append(el('div',null,{class:'playback'}),button,time,append(el('label',null),el('span','볼륨'),volume),el('a','최종 음악 받기',{href:trial.audio,download:''})),error);
+}
+function overview(){
+  const out=el('div',null),cards=el('div',null,{class:'cards'});
+  for(const[value,label]of[[data.participants.length,'완료한 참가자'],[data.participants.reduce((n,p)=>n+p.trials.length,0),'최종 음악'],[data.participants.length,'마지막 설문·선호 응답']])append(cards,append(el('div',null,{class:'card'}),el('strong',value),el('p',label)));
+  append(out,cards,el('p','12명이 네 조건을 모두 경험했습니다. 점수는 참가자의 자기 평가이며, 별도 청취 평가 결과는 아직 포함하지 않습니다.',{class:'note'}));
+  const downloads=append(el('div',null,{class:'downloads'}));
+  for(const[path,label]of[['question_answers.csv','질문·답변 CSV'],['final_results.csv','과제별 최종 결과 CSV'],['final_survey.csv','마지막 설문 CSV'],['results.json','전체 결과 JSON']])append(downloads,el('a',label,{href:path,download:''}));
+  append(out,downloads);
+  const preference=append(el('article',null),el('h2','다시 쓰고 싶은 방식'));
+  const q=data.questions.find(q=>q.id==='F1');
+  append(preference,table(['선택','인원'],Object.entries(q.options).map(([key,label])=>[label,data.participants.filter(p=>p.finalSurvey.F1===key).length])));
+  append(preference,el('p','선택한 이유와 구체적인 경험은 ‘문항별 답변’에서 F2·F4·F5·F6로 확인하세요.',{class:'muted'}));
+  append(out,preference);
+  const stats=append(el('article',null),el('h2','과제별 자기 평가 · 중앙값 (유효 응답 수)'));
+  append(stats,table(['문항',...Object.keys(data.conditions)],['P1','P2','P3','P4','P5','P6'].map(q=>[q,...Object.keys(data.conditions).map(c=>{const r=data.ratingSummary.find(x=>x.condition===c&&x.questionId===q);return r.median+' (n='+r.n+')';})])));
+  append(stats,el('p','P2는 특정 시점 의도가 있고 숫자로 응답한 경우만 포함합니다. 해당 없음·판단 불가는 0점으로 처리하지 않았습니다.',{class:'muted'}),el('img',null,{src:'ratings.png',alt:'문항별 참가자 점수와 중앙값'}));
+  append(out,stats);
+  const conditions=append(el('article',null),el('h2','조건과 질문'));
+  append(conditions,table(['조건','설명'],Object.entries(data.conditions).map(([c,v])=>[c+' · '+v.name,v.description])),table(['문항','질문 원문'],data.questions.filter(q=>/^P\d$/.test(q.id)).map(q=>[q.id,q.question])));
+  append(out,conditions);return out;
+}
+function participant(){
+  const p=data.participants.find(p=>p.id===$('person').value),out=el('div',null);
+  append(out,el('h2',p.id+' · '+p.researcherName+' 모집 · 배정 칸 '+p.group));let shown=0;
+  for(const t of p.trials){
+    if($('condition').value&&t.condition!==$('condition').value)continue;
+    const rows=data.answers.filter(r=>r.participant===p.id&&r.scope==='trial'&&r.order===t.order&&matches(r));
+    if(!rows.length)continue;shown+=rows.length;
+    const section=append(el('article',null),el('h2','과제 '+t.order+' · '+t.condition+' · '+data.clips[t.clip].title),el('p',data.conditions[t.condition].name+' · 최종 선택 '+t.final,{class:'muted'}),player(t));
+    append(section,...rows.map(answer),append(el('details',null),el('summary','최종 버전에 사용된 음악 생성 설명'),el('p',t.finalPrompt||'기록 없음',{class:'answer'})));
+    append(out,section);
+  }
+  const finalRows=data.answers.filter(r=>r.participant===p.id&&r.scope==='final'&&matches(r));
+  if(finalRows.length){shown+=finalRows.length;append(out,append(el('article',null),el('h2','마지막 전체 설문'),...finalRows.map(answer)));}
+  if(!shown)append(out,el('p','검색 조건에 맞는 응답이 없습니다.',{class:'empty'}));
+  return out;
+}
+function question(){
+  const q=data.questions.find(q=>q.id===$('question').value),rows=data.answers.filter(r=>r.questionId===q.id&&matches(r));
+  const out=append(el('article',null),el('h2',questionLabel(q.id)+' · '+q.question));
+  if(q.scale)append(out,el('p',q.scale,{class:'muted'}));
+  append(out,el('p',rows.length+'개 응답'+(q.scope==='final'?' · 마지막 설문은 조건 필터와 관계없이 표시합니다.':''),{class:'muted'}));
+  for(const r of rows)append(out,append(el('section',null,{class:'answer-row'}),el('strong',r.participant+(r.scope==='trial'?' · 과제 '+r.order+' · '+r.condition+' · '+data.clips[r.clip].title:' · 마지막 전체 설문')),el('div',r.answerText,{class:'answer'}),el('p','저장된 값: '+raw(r.answer),{class:'muted'})));
+  if(!rows.length)append(out,el('p','검색 조건에 맞는 응답이 없습니다.',{class:'empty'}));
+  return out;
+}
+function render(){
+  for(const stop of players)stop();players.clear();
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===state.view));
+  $('filters').hidden=state.view==='overview';$('personLabel').hidden=state.view!=='participant';$('questionLabel').hidden=state.view!=='question';
+  $('content').replaceChildren(({overview,participant,question})[state.view]());
+}
+$('stamp').textContent='공유본 생성: '+data.generatedAt.slice(0,19).replace('T',' ')+' (한국 시간)';
+for(const p of data.participants)option($('person'),p.id,p.id+' · '+p.researcherName+' 모집');
+for(const q of data.questions)option($('question'),q.id,questionLabel(q.id)+' · '+q.question);
+for(const[c,v]of Object.entries(data.conditions))option($('condition'),c,c+' · '+v.name);
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{state.view=b.dataset.view;render();});
+for(const id of ['person','question','condition'])$(id).onchange=render;
+$('search').oninput=render;render();
+</script>
+</html>

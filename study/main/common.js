@@ -6,6 +6,9 @@ export const studyUrl=path=>typeof path==='string'&&path.startsWith('/')&&!path.
 export const ctx = {protocol:null, session:null, token:'', preview:false, offset:0, render:null, renderId:0};
 export const $ = id => document.getElementById(id);
 export const conditionName = id => ctx.protocol.conditions[id].name;
+export const timerContinuesNotice='7분 제한이 있는 과제는 시작 후 창을 닫거나 연결이 끊겨도 시간이 계속 흐릅니다. 다시 접속해도 시간이 초기화되지 않습니다.';
+export const resumeNotice='같은 개인 링크로 돌아오면 저장된 진행 상태부터 이어갈 수 있습니다. 시간이 끝난 과제에서는 새로 생성·수정할 수 없으며, 저장된 음악 선택과 설문을 진행할 수 있습니다.';
+export const breakNotice='쉬어 가려면 현재 과제와 설문을 마친 뒤, 다음 과제를 시작하기 전에 쉬어 주세요. 사용법 안내와 설문에는 시간 제한이 없습니다.';
 export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
   for (const [key,value] of Object.entries(attrs)) {
@@ -95,6 +98,7 @@ export function formValues(form) {
   const out=Object.fromEntries(new FormData(form));
   for(const [k,v] of Object.entries(out)) if(/^(?:[PE][1-6]|F3_prompt|F3_timeline)$/.test(k)&&/^[1-7]$/.test(v)) out[k]=Number(v);
   if(form.elements.noTiming){out.hasTimingIntent=out.noTiming!=='on';if(!out.hasTimingIntent)out.I2='특정 시점 의도 없음';}
+  if(form.elements.F5_noTimingAttempt){out.F5_noTimingAttempt=form.elements.F5_noTimingAttempt.checked;if(out.F5_noTimingAttempt)out.F5_timingExperience='';}
   return out;
 }
 export function localKey() { return `main-study:${ctx.studyId}:${ctx.role}:${ctx.session.id}:${ctx.session.trialIndex}:${ctx.session.step}`; }

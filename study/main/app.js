@@ -1,5 +1,5 @@
 import {setupLanguageControl} from './i18n.js';
-import {ctx,$,el,page,json,button,setError,acceptResponse,startPresence,conditionName,setText,routePath} from './common.js';
+import {ctx,$,el,page,json,button,setError,acceptResponse,startPresence,conditionName,setText,routePath,timerContinuesNotice,resumeNotice,breakNotice} from './common.js';
 import {renderParticipant,cleanupParticipant} from './participant.js';
 import {renderListener} from './listener.js';
 
@@ -9,8 +9,8 @@ function landing() {
   setText($('contextLabel'),ctx.preview?'개발 미리보기':'사용자 스터디');
   const hero=el('div',{class:'hero'},
     el('h1',{text:'영상에 어울리는 음악을,\n직접 만들어 보는 시간.'}),
-    el('p',{class:'lead',text:ctx.preview?'실험의 입장부터 음악 작업, 설문과 결과 확인까지 직접 진행해 볼 수 있어요.':'연구자에게 받은 개인 링크로 참여해 주세요. 같은 링크로 돌아오면 진행 중인 과제를 이어갈 수 있어요.'}));
-  if(!ctx.preview) return page(hero);
+    el('p',{class:'lead',text:ctx.preview?'실험의 입장부터 음악 작업, 설문과 결과 확인까지 직접 진행해 볼 수 있어요.':'연구자에게 받은 개인 링크로 참여해 주세요.'}));
+  if(!ctx.preview) return page(hero,el('p',{},el('strong',{text:timerContinuesNotice})),el('p',{class:'hint',text:resumeNotice}),el('p',{class:'hint',text:breakNotice}));
   const group=el('select',{'aria-label':'미리보기 그룹'},ctx.protocol.groups.map((_,i)=>el('option',{value:i+1,text:`그룹 ${i+1}`})));
   const sequence=el('p',{class:'hint'});
   const update=()=>{setText(sequence,ctx.protocol.groups[Number(group.value)-1].map(([c,v])=>`${conditionName(c)} · ${ctx.protocol.clips[v].title}`).join(' → '));};
@@ -38,6 +38,7 @@ ctx.render=()=>{
 
 try {
   const config=await json('/study/config');
+  ctx.finalSurvey=config.finalSurvey;
   ctx.testing=!!config.testing;ctx.protocol=config.protocol;ctx.studyId=config.studyId;ctx.preview=config.preview;ctx.connectOnly=!!config.connectOnly;ctx.offset=config.serverTime*1000-Date.now();
   $('previewBanner').hidden=!ctx.preview;
   if(config.connectOnly){$('previewBanner').hidden=false;setText($('previewBanner'),'서버 연결 확인 중 · 음악 생성은 아직 사용할 수 없습니다.');}

@@ -46,7 +46,8 @@ class Operations:
     def all(self, participant=None):
         with self.store.lock:
             ops = [json.loads(p.read_text()) for p in self.root.glob('*.json')]
-            return sorted([o for o in ops if participant is None or o['participant'] == participant], key=lambda o:o['createdAt'])
+            excluded = self.store.transferred()
+            return sorted([o for o in ops if o['participant'] not in excluded and (participant is None or o['participant'] == participant)], key=lambda o:o['createdAt'])
 
     def pending(self, participant, trial):
         return next((o for o in reversed(self.all(participant)) if o['trial'] == trial and o['status'] in

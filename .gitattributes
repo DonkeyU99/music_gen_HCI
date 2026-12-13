@@ -1,0 +1,2 @@
+# Multiline survey answers preserve participants' whitespace verbatim.
+reports/main-study-*/*.csv text eol=lf whitespace=-blank-at-eol

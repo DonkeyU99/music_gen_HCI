@@ -37,7 +37,7 @@ class TeamTesting:
         owner = next((r for r in self.app.protocol['researchers'] if r['id'] == tester), None)
         require(owner, '테스트 담당자를 선택해 주세요.')
         with self.store.lock:
-            rows = self.store.all('participant')
+            rows = self.store.all('participant', include_transferred=True)
             old = next((s for s in rows if s.get('testRequest') == request), None)
             if old:
                 require(old['group'] == group and old['tester'] == tester, '같은 시작 요청의 내용이 다릅니다.', 409)

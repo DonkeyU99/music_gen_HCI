@@ -79,6 +79,7 @@ class App:
         self.testing, self.base_path = testing, '/try' if testing else ''
         self.recruitment_closed = recruitment_closed
         self.team_test = None
+        self.main_study = None
         require(not testing or not preview, '팀원 테스트는 별도 실제 수집 공간에서 실행합니다.')
         require(not preview_templates or (preview and upstream and urlparse(upstream).hostname in ('localhost','127.0.0.1','::1')),
                 '예시 추천은 로컬 미리보기 서버에서만 사용할 수 있습니다.')
@@ -111,6 +112,7 @@ class App:
         self.editor = (ROOT / 'index.html').read_bytes()
         self.editor_hash = hashlib.sha256(self.editor).hexdigest()
         Path(out).mkdir(parents=True, exist_ok=True)
+        require(not (Path(out) / 'participant-import.pending.json').exists(), '미완료 참가자 반영 기록을 먼저 복구해 주세요.', 503)
         self.lease = (Path(out) / '.server.lock').open('a')
         try:
             fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -133,7 +135,7 @@ class App:
                                              (HERE / 'serve.py').read_bytes() + (HERE / 'storage.py').read_bytes() +
                                              (HERE / 'operations.py').read_bytes() + (HERE / 'recruitment.py').read_bytes() +
                                              (HERE / 'admin_access.py').read_bytes() + (HERE / 'team_testing.py').read_bytes() +
-                                             (HERE / 'music_server.py').read_bytes()).hexdigest()
+                                             (HERE / 'music_server.py').read_bytes() + (HERE / 'final-survey.json').read_bytes()).hexdigest()
         self.store.audit('server_started', None, preview=preview, editorVersion=self.editor_hash, wrapperVersion=self.wrapper_version)
 
     def music_health(self):
@@ -167,10 +169,20 @@ class App:
     def resolve(self, token):
         ident = token.split('.')[0]
         role = 'participant' if ident.startswith('P') else 'listener'
-        require(re.fullmatch(r'[PL][0-9]{2,4}', ident)
-                and hmac.compare_digest(token, self.token(role, ident)), '참여 링크를 확인해 주세요.', 401)
+        valid = hmac.compare_digest(token, self.token(role, ident))
+        if role == 'participant' and self.team_test and ident in self.participant_imports():
+            valid = valid or hmac.compare_digest(token, self.team_test.token(role, ident))
+        require(re.fullmatch(r'[PL][0-9]{2,4}', ident) and valid, '참여 링크를 확인해 주세요.', 401)
         self.store.get(role, ident)
         return role, ident
+
+    def participant_imports(self):
+        path = self.store.root / 'participant-imports.json'
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def attach_team_test(self, app):
+        self.team_test, app.main_study = app, self
+        app.store.transferred = self.participant_imports
 
     def admin_url(self):
         return access_url(self.public_url + self.base_path, self.secret, self.study_id)
@@ -281,6 +293,18 @@ class Handler(BaseHTTPRequestHandler):
             self.app = type(self).test_app
             self.route = self.route[4:] or '/'
         try:
+            if self.app.main_study:
+                token = self.headers.get('Authorization', '').removeprefix('Bearer ') or self.query.get('access', [''])[0]
+                if self.route.startswith('/study/join/'):
+                    token = self.route.rsplit('/', 1)[-1]
+                main = self.app.main_study
+                if token.split('.')[0] in main.participant_imports():
+                    main.resolve(token)
+                    if method == 'GET' and self.route.startswith('/study/join/'):
+                        return self.send(302, b'', headers={'Location':self.route})
+                    # An already-open test tab also saves to the canonical main record.
+                    self.app = main
+                    self.path = self.path[4:]
             if method != 'GET':
                 origin = self.headers.get('Origin')
                 require(not origin or urlparse(origin).netloc == self.headers.get('Host'), '다른 사이트의 요청은 허용하지 않습니다.', 403)
@@ -306,6 +330,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, self.asset(name), mimetypes.guess_type(name)[0] or 'text/plain')
         if method == 'GET' and p == '/study/config':
             return self.json({'protocol': app.protocol, 'preview': app.preview, 'studyId': app.study_id,
+                              'finalSurvey': store.final_survey,
                               'testing':app.testing, 'basePath':app.base_path, 'recruitmentClosed':app.recruitment_closed,
                               'connectOnly': app.connect_only, 'previewTemplates':app.preview_templates, 'serverTime': time.time()})
         if method == 'POST' and p == '/study/api/preview':
@@ -549,7 +574,9 @@ class Handler(BaseHTTPRequestHandler):
         if method == 'GET' and path == 'overview':
             participants = store.all('participant')
             listeners = store.all('listener')
+            recruitment_stops = store.recruitment_stops()
             for s in participants:
+                s['recruitmentStop'] = recruitment_stops.get(s['id'])
                 s['url'] = app.invite_url('participant', s['id'])
                 s['monitor'] = store.monitor('participant', s['id'])
                 s['operations'] = [{k:o[k] for k in ('id','trial','kind','status','createdAt')} for o in app.operations.all(s['id'])]
@@ -569,15 +596,20 @@ class Handler(BaseHTTPRequestHandler):
                               'teamTestUrl':app.team_test.test_access.url() if app.team_test else None,
                               'teamTestAdminUrl':app.team_test.admin_url() if app.team_test else None,
                               'feedback':app.test_access.feedback() if app.test_access else [],
+                              'participantImports':app.participant_imports(),
                               'editorSource': app.editor_source, 'wrapperVersion': app.wrapper_version, 'publicUrl': app.public_url, 'connectOnly': app.connect_only})
-        m = re.fullmatch(r'participants/(P[0-9]{2,4})(\.json|/note|/help-resolved)', path)
+        m = re.fullmatch(r'participants/(P[0-9]{2,4})(\.json|/note|/help-resolved|/recruitment-stop)', path)
         if m:
             s = store.get('participant', m[1])
             if method == 'GET' and m[2] == '.json':
-                return self.json({'session':s, 'monitor':store.monitor('participant', m[1]), 'operations':app.operations.all(m[1])},
+                return self.json({'session':s, 'monitor':store.monitor('participant', m[1]), 'operations':app.operations.all(m[1]),
+                                  'recruitmentStop':store.recruitment_stops().get(m[1])},
                                  headers={'Content-Disposition':f'attachment; filename="{m[1]}.json"'})
             require(method == 'POST', '지원하지 않는 요청입니다.', 405)
-            if m[2] == '/note':
+            if m[2] == '/recruitment-stop':
+                b = json.loads(self.body(12000))
+                return self.json({'recruitmentStop':store.set_recruitment_stop(m[1], b.get('confirmed'))})
+            elif m[2] == '/note':
                 b = json.loads(self.body(12000))
                 require(isinstance(b.get('note'), str) and len(b['note']) <= 2000, '메모는 2000자 이내로 적어 주세요.')
                 store.monitor('participant', m[1], {'note':b['note'], 'noteAt':time.time()})
@@ -631,7 +663,11 @@ class Handler(BaseHTTPRequestHandler):
             b = json.loads(self.body())
             role = 'participant' if path == 'participants' else 'listener'
             if role == 'participant':
-                s = store.create_participant(b.get('id', '').strip().upper(), int(b.get('group', 0)))
+                ident = b.get('id', '').strip().upper()
+                if 'replacementOf' in b:
+                    s = app.recruitment.invite_replacement(b['replacementOf'], ident)
+                else:
+                    s = store.create_participant(ident, int(b.get('group', 0)))
             else:
                 s = store.create_listener(b.get('id', '').strip().upper())
             return self.json({'id': s['id'], 'url': app.invite_url(role, s['id'])})
@@ -640,8 +676,11 @@ class Handler(BaseHTTPRequestHandler):
             headers = {'Content-Disposition': f'attachment; filename="{path}"'}
             if path == 'export.json':
                 return self.json({'protocol': app.protocol, 'editorVersion': app.editor_hash,
+                                  'finalSurveyDefinition': store.final_survey,
                                   'wrapperVersion': app.wrapper_version, 'preview': app.preview, 'participants': participants,
                                   'listeners': listeners, 'operations':app.operations.all(),
+                                  'recruitmentStops':store.recruitment_stops(),
+                                  'participantImports':app.participant_imports(),
                                   'monitor':{s['id']:store.monitor('participant', s['id']) for s in participants}}, headers=headers)
             if path == 'audio.zip':
                 out = io.BytesIO()
@@ -657,6 +696,7 @@ class Handler(BaseHTTPRequestHandler):
                 cols = ['participant', 'researcher', 'researcherName', 'group', 'order', 'condition', 'clip', 'resultId', 'final', 'guideStartedAt', 'guideCompletedAt', 'startedAt',
                         'revisionStartedAt', 'deadline', 'endedAt', 'overrunSeconds', 'noOutput', 'noOutputReason', 'versions', 'I1', 'I2', 'hasTimingIntent', 'upstreamCondition']
                 cols += [x[0] for x in app.protocol['ratings']] + ['F1', 'F2', 'F3_prompt', 'F3_timeline', 'preview', 'editorVersion', 'protocolVersion']
+                cols += ['finalSurveyVersion'] + [q['id'] for q in store.final_survey['questions']] + ['F5_noTimingAttempt']
                 rows = []
                 for s in participants:
                     for i, t in enumerate(s['trials']):
@@ -664,6 +704,7 @@ class Handler(BaseHTTPRequestHandler):
                                      'participant': s['id'], 'group': s['group'], 'order': i + 1,
                                      'researcher': s.get('researcher', ''), 'researcherName': s.get('researcherName', ''),
                                      'versions': len(t['versions']), 'preview': s['preview'],
+                                     'finalSurveyVersion': s.get('finalSurveyVersion', 'legacy' if s['finalSurvey'] else ''),
                                      'editorVersion': s['editorVersion'], 'protocolVersion': s['protocolVersion']})
             else:
                 cols = ['listener', 'order', 'resultId', 'participant', 'condition', 'clip', 'E1', 'E2', 'E3', 'E1At', 'E2At', 'E3At', 'heard', 'watchedSeconds', 'preview']
@@ -703,7 +744,7 @@ def main():
     if args.test_out:
         require(not args.preview and args.test_out.resolve() != out.resolve(), '팀원 테스트 기록은 본실험과 분리해 주세요.')
         Handler.test_app = App(args.test_out, upstream=args.upstream, expected_model=args.expected_model, public_url=args.public_url, protocol_path=args.protocol, testing=True)
-        Handler.app.team_test = Handler.test_app
+        Handler.app.attach_team_test(Handler.test_app)
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     print(f'Study {"preview (mock music)" if args.preview else "live"}: http://localhost:{args.port}/', flush=True)
     print(f'Results: {out}', flush=True)

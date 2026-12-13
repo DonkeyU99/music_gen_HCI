@@ -1,5 +1,5 @@
-import {ctx,$,el,page,button,act,queue,mutate,request,setError,progress,scale,wireForm,draftValues,submit,status,saved,media,timeLeft,now,presence,conditionName,setText} from './common.js';
-import {getLanguage,onLanguageChange} from './i18n.js';
+import {ctx,$,el,page,button,act,queue,mutate,request,setError,progress,scale,wireForm,draftValues,submit,status,saved,media,timeLeft,now,presence,conditionName,setText,timerContinuesNotice,resumeNotice,breakNotice} from './common.js';
+import {getLanguage,onLanguageChange,localizedCueText} from './i18n.js';
 
 let frame=null, timer=null, autosave=null, ready=false, pending=new Map(), serial=0, state={}, guide=false,guideIndex=0,guideMoving=false,guideRendered=-1;
 export function cleanupParticipant() {
@@ -16,10 +16,19 @@ function rpc(type,data={}) {
   });
 }
 function currentTrial(){return ctx.session.trials[ctx.session.trialIndex];}
-function guideSteps(){return ctx.session.step==='condition_guide'?ctx.protocol.conditionGuides[currentTrial().condition]:ctx.protocol.guide;}
+function conditionSteps(condition){
+  const steps=ctx.protocol.conditionGuides[condition];
+  if(!ctx.protocol.conditions[condition].features.suggest)return steps;
+  // Display copy is shared by recommendation conditions; stored assignment/link metadata stays immutable.
+  return steps.map(step=>step.id==='seed'?{...step,instructions:[step.instructions[0],
+    'Suggest keywords from my clip을 눌러 영상에 맞는 키워드를 확인해 주세요. 마음에 드는 키워드를 누르면 입력칸에 들어가며, 반영하지 않아도 됩니다.',
+    'Turn into prompts for my clip을 눌러 설명 후보를 확인해 주세요. 후보를 고르면 Prompt for v1에 들어가며, 아무것도 고르지 않아도 됩니다.',
+    step.instructions[3]],notes:[]}:step);
+}
+function guideSteps(){return ctx.session.step==='condition_guide'?conditionSteps(currentTrial().condition):ctx.protocol.guide;}
 function guideOffset(index=guideIndex){return guideSteps().slice(0,index).reduce((sum,step)=>sum+(step.instructions?.length||1),0);}
 function guideAnchors(index=guideIndex){return (guideSteps()[index].anchors||[]).map(anchor=>({...anchor,number:anchor.number+guideOffset(index)}));}
-const revisionEndNotice='7분이 끝나면 새 요청은 멈춥니다. 이미 생성 중인 음악은 완성 후 저장되며, 저장된 버전 중 최종 음악을 골라 주세요.';
+const revisionEndNotice='7분이 끝나면 새로 생성·수정할 수 없습니다. 이미 생성 중인 음악은 완성 후 선택할 수 있습니다. 저장된 음악 중 최종 음악을 고른 뒤 설문으로 넘어가 주세요.';
 async function checkpoint() {
   if(!ready||guide||ctx.session.step!=='task')return;
   return queue(async()=>{
@@ -95,10 +104,11 @@ function hud() {
       const offset=guideOffset();$('guideInstructions').start=offset+1;
       $('guideInstructions').replaceChildren(...(step.instructions||[step.description]).map((text,i)=>el('li',{},
         el('span',{class:'guide-number','aria-hidden':'true',text:offset+i+1}),el('span',{text}))));
-      $('guideNotes').replaceChildren(...(step.notes||[]).map(text=>el('p',{class:'hint',text})));
+      $('guideNotes').replaceChildren(...(step.notes||[]).map(text=>el('p',{class:'hint'},text.includes('▼')?localizedCueText(text):text)));
       const notice=last?step.startNotice:null;
       $('guideTiming').hidden=!notice;
-      $('guideTiming').replaceChildren(...(notice?[el('strong',{text:notice.title}),el('p',{text:notice.body}),el('p',{text:notice.end})]:[]));
+      $('guideTiming').replaceChildren(...(notice?[el('strong',{text:notice.title}),el('p',{text:notice.body}),
+        el('p',{},el('strong',{text:timerContinuesNotice})),el('p',{text:revisionEndNotice}),el('p',{text:breakNotice})]:[]));
       document.querySelectorAll('.guide-parent-marker').forEach(n=>n.remove());
       for(const anchor of guideAnchors())if(anchor.frame==='parent'){
         const target=document.querySelector(anchor.target);
@@ -136,12 +146,13 @@ function top(title,description) {
 }
 function conditionHelp() {
   const condition=currentTrial().condition;
-  const steps=ctx.protocol.conditionGuides[condition].flatMap(step=>step.instructions).filter(text=>!text.includes('예시')&&!text.includes('지금은')&&!text.includes('아래 버튼'));
+  const steps=conditionSteps(condition).flatMap(step=>step.instructions).filter(text=>!text.includes('예시')&&!text.includes('지금은')&&!text.includes('아래 버튼'));
   const helpNote=el('p',{class:'hint',hidden:true,text:'연구자 화면에 문제 발생을 표시했어요. 초대 메시지로도 상황을 알려 주세요.'});
   const help=button('연구자에게 문제 알리기',async()=>{await presence(true);helpNote.hidden=false;},false);
   return el('details',{class:'help'},el('summary',{text:'사용법 보기'}),
     el('ol',{},steps.map(text=>el('li',{text}))),
-    el('p',{class:'hint',text:'문제가 생기면 초대 메시지를 보낸 연구자에게 알려 주세요. 같은 링크로 돌아오면 저장된 작업을 이어갈 수 있으며, 과제 시간은 초기화되지 않습니다.'}),help,helpNote);
+    el('p',{class:'hint',text:'문제가 생기면 초대 메시지를 보낸 연구자에게 알려 주세요.'}),
+    el('p',{class:'hint',text:timerContinuesNotice}),el('p',{class:'hint',text:resumeNotice}),el('p',{class:'hint',text:breakNotice}),help,helpNote);
 }
 
 export function renderParticipant() {
@@ -157,14 +168,15 @@ export function renderParticipant() {
     },false);
     page(el('div',{class:'eyebrow',text:'참여 안내'}),el('h1',{text:'짧은 영상에 어울리는 음악을 만들어 주세요.'}),
       el('p',{class:'lead',text:'짧은 영상 4개에 각각 다른 방식으로 음악을 만듭니다. 각 작업을 마친 뒤 원했던 음악과 작업 경험에 대해 짧게 답해 주세요.'}),
-      el('p',{class:'hint',text:'안내와 설문을 포함해 전체 약 45~60분을 예상합니다. 진행 속도와 생성 대기에 따라 달라질 수 있습니다.'}),
+      el('p',{class:'hint',text:'안내와 설문을 포함해 전체 약 15~30분을 예상합니다. 진행 속도와 생성 대기에 따라 달라질 수 있습니다.'}),
       el('section',{class:'card'},el('h2',{text:'시작하기 전에'}),
         el('ul',{class:'numbered'},el('li',{text:'소리가 나는 PC 브라우저와 이어폰 또는 헤드폰을 준비해 주세요.'}),
           el('li',{text:'음악 전문 지식은 필요하지 않아요. 정답보다 본인이 원하는 결과를 만들어 주세요.'}),
           el('li',{text:'음악 결과, 입력한 설명, 사용 기록과 설문 응답은 참가자 번호로 저장되며 연구에 사용됩니다.'}),
           el('li',{text:'원하지 않으면 언제든 참여를 중단할 수 있어요. 문의는 초대 메시지를 보낸 연구자에게 해 주세요.'})),
         el('label',{class:'check'},check,'위 내용을 읽었고 연구 참여에 동의합니다.'),el('div',{class:'actions'},start)),
-      el('p',{class:'footer-note',text:'네 과제 중 세 과제는 첫 입력부터 각각 최대 7분입니다. 추천·생성 대기도 포함되며, 사용법 안내와 설문은 별도입니다.'}),
+      el('p',{class:'footer-note',text:'네 과제 중 세 과제는 각각 최대 7분입니다. 사용법 안내를 마치고 작업 화면이 준비되면 시간이 시작되며, 입력·추천·생성 대기도 포함됩니다.'}),
+      el('p',{},el('strong',{text:timerContinuesNotice})),el('p',{class:'hint',text:resumeNotice}),el('p',{class:'hint',text:breakNotice}),
       el('div',{class:'row'},copyResume,resumeStatus),resumeLink);
   } else if(s.step==='guide'&&p.guide[0]?.id==='overview') {
     const overview=p.guide[0],done=button('첫 과제 확인하기',()=>act('guide_done',{acknowledged:true}));done.id='guideDone';
@@ -192,7 +204,9 @@ export function renderParticipant() {
       el('p',{id:'guideLoading',class:'loading',text:'편집기 안내를 준비하고 있어요…'}),editor(true));hud();
   } else if(s.step==='intro') {
     page(...top(conditionName(t.condition),p.conditions[t.condition].description),
-      el('p',{class:'hint',text:t.condition==='C1'?'이번 과제는 한 번만 생성하며, 시간 제한은 없습니다.':'이번 과제는 첫 입력부터 최대 7분입니다. 생성 대기도 포함되며, 사용법 안내와 설문은 별도입니다.'}),
+      el('p',{class:'hint',text:t.condition==='C1'?'이번 과제는 한 번만 생성하며, 시간 제한은 없습니다.':'이번 과제는 최대 7분입니다. 사용법 안내를 마치고 작업 화면이 준비되면 시간이 시작되며, 입력과 음악 생성 대기도 포함됩니다.'}),
+      t.condition!=='C1'?el('p',{},el('strong',{text:timerContinuesNotice})):null,
+      el('p',{class:'hint',text:breakNotice}),
       el('section',{class:'card'},el('span',{class:'pill',text:'25초 영상'}),
         p.clips[t.clip].placeholder?el('p',{class:'hint',text:'체험용 대체 영상입니다. 실제 연구의 네 번째 영상은 선정 후 연결합니다.'}):null,
         el('video',{class:'media',src:'/clips/'+p.clips[t.clip].file,controls:true,muted:true,preload:'metadata'}),
@@ -224,13 +238,25 @@ export function renderParticipant() {
       el('div',{class:'actions'},status(),submit(s.trialIndex<s.trials.length-1?'저장하고 다음 과제로':'저장하고 전체 평가로')));
     page(...top('방금 만든 결과와 경험을 평가해 주세요.','최종 음악과 방금 사용한 방식을 기준으로 답해 주세요.'),t.resultId?media(t.resultId):el('p',{class:'hint',text:'완성된 음악이 없는 과제입니다. 음악 결과를 평가할 수 없는 문항은 ‘판단 불가’를 골라 주세요.'}),wireForm(form,'ratings'));
   } else if(s.step==='final') {
-    const values=draftValues(s.finalDraft),form=el('form',{class:'card'},
+    const values=draftValues(s.finalDraft),survey=ctx.finalSurvey;
+    const noTiming=el('input',{type:'checkbox',name:'F5_noTimingAttempt',checked:values.F5_noTimingAttempt===true});
+    const experiences=el('section',{id:'finalExperiences',class:'final-experiences','aria-labelledby':'experienceTitle'},
+      el('h2',{id:'experienceTitle',text:survey.title}),el('p',{class:'hint',text:survey.hint}),
+      survey.questions.map(q=>el('div',{class:'experience-question'},
+        el('label',{class:'field',htmlFor:q.id},q.title,el('span',{class:'hint',id:q.id+'Hint',text:q.text})),
+        q.id==='F5_timingExperience'?el('label',{class:'check'},noTiming,survey.noTimingLabel):null,
+        el('textarea',{id:q.id,name:q.id,required:q.required,maxLength:2000,rows:3,value:values[q.id]||'',
+          'aria-describedby':q.id+'Hint',placeholder:'짧게 적어 주셔도 괜찮습니다.'}))));
+    const form=el('form',{class:'card'},
+      el('input',{type:'hidden',name:'finalSurveyVersion',value:survey.version}),
       el('label',{class:'field',text:'비슷한 영상을 다시 작업한다면 어떤 방식을 가장 쓰고 싶나요?'}),
       el('div',{class:'choice-list'},p.preference.map(([v,text])=>el('label',{},el('input',{type:'radio',name:'F1',value:v,checked:values.F1===v,required:true}),text))),
       el('label',{class:'field'},'그렇게 답한 가장 큰 이유를 간략히 적어 주세요.',el('textarea',{name:'F2',required:true,maxLength:2000,value:values.F2||''})),
       el('h2',{text:'각 기능은 원하는 음악을 만드는 데 어떤 영향을 주었나요?'}),
       p.featureRatings.map(([key,title])=>scale(key,title,values[key],{feature:true})),
+      experiences,
       el('div',{class:'actions'},status(),submit('응답을 저장하고 마치기')));
+    noTiming.onchange=()=>{const field=form.elements.F5_timingExperience;field.disabled=noTiming.checked;field.required=!noTiming.checked;};noTiming.onchange();
     page(el('div',{class:'eyebrow',text:'전체 경험 평가'}),el('h1',{text:'네 가지 방식을 모두 경험했어요.'}),wireForm(form,'final'));
   } else {
     page(el('div',{class:'success-mark',text:'✓'}),el('h1',{text:'참여해 주셔서 감사합니다.'}),
