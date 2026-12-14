@@ -9,6 +9,7 @@
 저장소를 내려받아 `reports/main-study-2026-12-13/index.html`을 열면 서버나 API 키 없이 음악과 답변을 볼 수 있습니다.
 다운로드 없이 보려면 연구자에게 받은 **결과 전용 공유 링크**를 사용하세요. 기존 관리자 인증이 있는 브라우저에서는 [웹 결과 화면](https://hci-music-study.ngrok.app/results/)으로 들어갈 수 있습니다.
 Git 자료로 직접 분석하려면 [자료 사전](reports/main-study-2026-12-13/data_dictionary.md)과 [분석용 표·재현 안내](reports/main-study-2026-12-13/analysis/README.md)를 읽으세요.
+조건별 차이·선호 이유·서술 응답을 함께 해석한 [2026-12-14 분석 보고서](reports/main-study-2026-12-13/findings-2026-12-14/README.md)도 확인할 수 있습니다.
 
 A browser prototype for a human-computer-interaction study: **can a timeline-based, iterative editing
 interface help non-musician video creators fit generated music to the key moments of their video, with
