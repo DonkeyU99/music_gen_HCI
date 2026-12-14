@@ -90,7 +90,7 @@ python scripts/analyze_study_results.py --input reports/main-study-2026-12-13/re
 
 `rawScore`는 원래 응답이며 `score`는 분석할 수 있는 숫자만 담습니다. 제외값은 빈 칸이고, **0점이 아닙니다**. `no_timing_intent`는 타이밍 의도가 없는 과제의 P2를 요약에서 제외했다는 뜻입니다. 대응 차이는 두 점수가 모두 유효할 때만 계산합니다.
 
-분석 단위는 12명의 참가자입니다. 각 사람이 네 조건을 경험했으므로 48개의 독립 관측으로 검정하지 마세요. 이 폴더는 기초 분석표입니다. 추가 대응 검정·민감도 검토·서술 응답 1차 분류는 [2026-12-14 분석 보고서](../findings-2026-12-14/README.md)에 별도로 정리했습니다. [자료 사전](../data_dictionary.md), [질문과 답변](../question_answers.csv), [전체 결과 요약](../README.md)을 함께 확인하세요.
+분석 단위는 12명의 참가자입니다. 각 사람이 네 조건을 경험했으므로 48개의 독립 관측으로 검정하지 마세요. 이 폴더는 기초 분석표입니다. 추가 대응 검정·민감도 검토·서술 응답 1차 분류는 [2026-12-14 분석 보고서](<../../../docs/user_study_results(KOR).md>)에 별도로 정리했습니다. [자료 사전](../data_dictionary.md), [질문과 답변](../question_answers.csv), [전체 결과 요약](../README.md)을 함께 확인하세요.
 ''')
     return {name:len(rows) for name,rows in tables.items()}
 
